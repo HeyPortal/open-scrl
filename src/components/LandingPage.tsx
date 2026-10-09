@@ -10,6 +10,7 @@ import { CreatePanel } from './landing/CreatePanel';
 import { HomeHeader } from './landing/HomeHeader';
 import { ProjectsSection, type View } from './landing/ProjectsSection';
 import { Footer } from './landing/Footer';
+import { ProjectTransfer } from './ProjectTransfer';
 
 const VIEW_KEY = 'open-scrl:project-view';
 
@@ -92,6 +93,11 @@ export function LandingPage() {
               </Suspense>
             </details>
           </CreatePanel>
+
+          <div className="home-backup-bar">
+            <p className="home-backup-note">Projects stay in this browser. Keep a backup to move devices or protect your work.</p>
+            <ProjectTransfer />
+          </div>
 
           <ProjectsSection
             total={projects.length}

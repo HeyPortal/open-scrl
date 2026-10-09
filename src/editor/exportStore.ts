@@ -15,6 +15,7 @@ interface ExportState {
   fraction: number | null;
   error: string | null;
   outcome: 'idle' | 'complete' | 'cancelled';
+  lastFiles: File[];
   settings: ExportSettings;
   setSettings: (settings: Partial<ExportSettings>) => void;
   cancel: () => void;
@@ -32,16 +33,17 @@ export const useExport = create<ExportState>((set, get) => {
     const job = new AbortController();
     controller = job;
     const releaseActivity = editorActivity.begin();
-    set({ exporting: true, cancelling: false, progress: 'Preparing…', fraction: null, error: null, outcome: 'idle' });
+    set({ exporting: true, cancelling: false, progress: 'Preparing…', fraction: null, error: null, outcome: 'idle', lastFiles: [] });
     const report = (progress: string, fraction?: number) => {
       if (!job.signal.aborted) set({ progress, fraction: fraction ?? null });
     };
     try {
       const request = { ...options, signal: job.signal };
-      if (kind === 'carousel') await exportInstagramCarousel(doc, report, request);
-      else await exportSlide(doc, index, request, report);
+      const files = kind === 'carousel'
+        ? await exportInstagramCarousel(doc, report, request)
+        : await exportSlide(doc, index, request, report);
       if (job.signal.aborted) throw new DOMException('Export cancelled.', 'AbortError');
-      set({ outcome: 'complete' });
+      set({ outcome: 'complete', lastFiles: files ?? [] });
       useToasts.getState().addToast('Your download is ready.', 'success');
     } catch (error) {
       if (job.signal.aborted || (error instanceof Error && error.name === 'AbortError')) set({ outcome: 'cancelled' });
@@ -57,9 +59,9 @@ export const useExport = create<ExportState>((set, get) => {
     }
   };
   return {
-    exporting: false, cancelling: false, progress: '', fraction: null, error: null, outcome: 'idle',
+    exporting: false, cancelling: false, progress: '', fraction: null, error: null, outcome: 'idle', lastFiles: [],
     settings: DEFAULT_EXPORT_SETTINGS,
-    setSettings: (settings) => set({ settings: { ...get().settings, ...settings } }),
+    setSettings: (settings) => set({ settings: { ...get().settings, ...settings }, lastFiles: [] }),
     cancel: () => {
       if (!controller) return;
       set({ cancelling: true, progress: 'Cancelling…' });

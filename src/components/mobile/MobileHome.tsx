@@ -10,6 +10,7 @@ import { BLANK, useHomeActions } from '../home/useHomeActions';
 import { useNow } from '../home/useNow';
 import { NewCarouselCard } from './home/NewCarouselCard';
 import { ProjectList } from './home/ProjectList';
+import { ProjectTransfer } from '../ProjectTransfer';
 import './home/home.css';
 
 /** Scroll distance (px) after which the large title hands over to the compact bar. */
@@ -134,6 +135,11 @@ export default function MobileHome() {
             now={now}
             onOpen={(project) => { mobileHaptic('selection'); void actions.open(project); }}
           />
+
+          <div className="home-phone-backup">
+            <p>Restore a project backup (.openscrl) saved from another device.</p>
+            <ProjectTransfer />
+          </div>
 
           <footer className="home-phone-footer">
             <Lock size={12} strokeWidth={2.25} aria-hidden />

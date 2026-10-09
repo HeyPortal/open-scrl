@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'node:path';
+import { nativeImages } from './native/server';
 
 const base = process.env.SCRL_BASE_PATH ?? '/';
 
@@ -9,6 +10,7 @@ export default defineConfig({
   base,
   plugins: [
     react({ compiler: false }),
+    nativeImages(),
     VitePWA({
       registerType: 'prompt',
       injectRegister: null,
@@ -49,7 +51,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    host: true,
+    host: '127.0.0.1',
   },
   worker: { format: 'es' },
   experimental: { bundledDev: false },

@@ -260,7 +260,8 @@ test.describe('phone home', () => {
     const scroller = page.locator('[data-home-scroll]');
     await scroller.evaluate((el) => el.scrollTo(0, el.scrollHeight));
     await expect(pill(page)).toBeVisible();
-    await page.getByLabel('Search projects').focus();
+    // Keep the scroll position: the test is about the keyboard, not about focus scrolling the search into view.
+    await page.getByLabel('Search projects').evaluate((el: HTMLElement) => el.focus({ preventScroll: true }));
     await expect(pill(page)).toBeHidden();
     await page.getByLabel('Search projects').blur();
     await expect(pill(page)).toBeVisible();

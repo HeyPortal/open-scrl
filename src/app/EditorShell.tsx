@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Grid3x3, Image, Keyboard, Layers, Palette, Shapes, SlidersHorizontal, Type, X } from 'lucide-react';
+import { Download, Grid3x3, Image, Keyboard, Layers, Palette, Shapes, SlidersHorizontal, Type, X } from 'lucide-react';
 import { Canvas } from '@/components/canvas/Canvas';
 import { Inspector } from '@/components/Inspector';
 import { LayersPanel } from '@/components/LayersPanel';
@@ -38,6 +38,7 @@ export default function EditorShell() {
   const dragHandlers = useEditorShellEvents();
   const panel = useEditorSession((s) => s.leftPanel);
   const panelOpen = useEditorSession((s) => s.leftPanelOpen);
+  const overlay = useEditorSession((s) => s.overlay);
   // The library card animates its width open and closed, so the canvas frame (and its fit) glides
   // instead of jumping. It stays mounted, inert, until its closing animation ends.
   const [panelMounted, setPanelMounted] = useState(panelOpen);
@@ -62,6 +63,7 @@ export default function EditorShell() {
       <nav className="studio-dock studio-glass" aria-label="Tools">
         {TOOLS.map(({ id, label, Icon }) => <button key={id} className={`studio-tool ${panelOpen && panel === id ? 'studio-tool-active' : ''}`} aria-label={label} data-tip={label} aria-pressed={panelOpen && panel === id} onClick={() => { const session = useEditorSession.getState(); if (panelOpen && panel === id) session.setLeftPanelOpen(false); else session.setLeftPanel(id); }}><Icon size={20} strokeWidth={1.75} aria-hidden /></button>)}
         <span className="studio-dock-divider" aria-hidden />
+        <button className={`studio-tool ${overlay === 'export' ? 'studio-tool-active' : ''}`} aria-label="Export" data-tip="Export" aria-pressed={overlay === 'export'} onClick={() => runStudioAction('export-carousel')}><Download size={18} aria-hidden /></button>
         <button className="studio-tool" aria-label="Keyboard shortcuts" data-tip="Keyboard shortcuts  ?" onClick={() => runStudioAction('shortcuts')}><Keyboard size={18} aria-hidden /></button>
       </nav>
       {panelMounted && <aside className="studio-left-panel studio-glass" data-state={panelOpen ? 'open' : 'closing'} inert={!panelOpen} aria-hidden={!panelOpen || undefined} aria-label={`${TOOLS.find((tool) => tool.id === panel)?.label ?? 'Tools'} panel`} onAnimationEnd={(event) => { if (event.target === event.currentTarget && event.animationName === 'studio-panel-close' && !useEditorSession.getState().leftPanelOpen) setPanelMounted(false); }}>
