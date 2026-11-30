@@ -9,6 +9,13 @@ struct BlendGroupSection: View {
     private var joins: [Layer] { Array(members.dropFirst()) }
     private var activeJoin: Layer? { joins.first { $0.id == joinID } ?? joins.first }
     private var matching: Bool { !controller.analyzingSeamLayerIDs.isEmpty }
+    /// The shape every join shares, or empty when they differ or one is custom.
+    private var groupShape: String {
+        let shapes = Set(members.compactMap { $0.image?.seamBlend }.map { blend in
+            SeamShapePreset.allCases.first { $0.matches(blend) }?.rawValue ?? ""
+        })
+        return shapes.count == 1 ? shapes.first! : ""
+    }
 
     var body: some View {
         Section("Blended Photos") {
@@ -64,6 +71,12 @@ struct BlendGroupSection: View {
             }, set: { if let value = SeamEdgeStyle(rawValue: $0) { controller.updateBlendGroup(\.edgeStyle, value: value) } })) {
                 Text("Mixed").tag("")
                 ForEach(SeamEdgeStyle.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+            }
+            Picker("All Shapes", selection: Binding(get: { groupShape }, set: {
+                if let preset = SeamShapePreset(rawValue: $0) { controller.applyBlendGroupShape(preset) }
+            })) {
+                Text("Custom").tag("")
+                ForEach(SeamShapePreset.allCases) { Text($0.title).tag($0.rawValue) }
             }
             Button(matching ? "Matching All Joins…" : "Update All Matches", systemImage: "wand.and.stars") { controller.updateBlendGroupMatches() }
                 .controlSize(.small)

@@ -161,7 +161,9 @@ final class EditorController {
 
     func beginGesture() { document.beginGesture() }
     func beginCanvasGesture() { document.beginGesture(canvasPreview: true) }
-    func endGesture(_ name: String) { document.endGesture(name, undoManager: undoManager) }
+    /// Returns whether the gesture changed the project and registered an undo step.
+    @discardableResult
+    func endGesture(_ name: String) -> Bool { document.endGesture(name, undoManager: undoManager) }
     func cancelGesture() { document.cancelGesture() }
 
     // MARK: - Selection

@@ -75,12 +75,34 @@ while keeping the group selected. Select a photo in the strip to crop or replace
 Escape to return to the group. **Separate Photos** removes the effects and ungroups the
 photos in one undoable step. Existing adjacent linked photos become a blend group when selected.
 
-Choose **Clean**, **Organic**, or **Glow** edges in the inspector. Adjust the
-width, position, color strength, or alignment; Seamless can match colors **Near Seam** or
-across the **Whole Photo**. Existing saved blends keep their original appearance until the
-blend settings or either photo's geometry are edited, or **Update Match** is used. The
-upgrade and edit undo together. Keep the foreground directly above its partner in Layers
-for the new effects; an intervening visible layer uses the original feather to preserve it.
+Each join has its own controls:
+
+- **Shape.** Pick **Straight**, **Diagonal**, **Arc**, **Wave**, or **Sweep**, then fine-tune
+  **Tilt**, **Curve**, **Wave**, and **Taper**. Shapes are measured against the overlap, so a
+  full tilt always runs corner to corner. **Overlap** moves the photo, and every later photo
+  in the blend, to give a shape more room, then matches the join again in the same undo
+  step. **Flip Shape** mirrors the tilt, curve, and taper. A Blend Group's **All Shapes**
+  applies one shape to every join.
+- **Edge.** Choose **Clean**, **Organic** (drifts like mist), **Brush** (dry-brush streaks),
+  **Grain** (a fine dissolve), or **Glow**. Textured edges have **Roughness**,
+  **Texture Size**, and **Vary Texture**, which draws a new variation of the texture and
+  wave. Textures stay attached to the photo at every zoom and export size.
+- **Photo Aware.** **Protect People and Objects** keeps subjects found by **Update Match**
+  whole, in the photo they belong to. The cut also routes around them. **Adaptive Width**
+  widens the transition through calm areas, like sky and water, and tightens it through
+  detail. **Light and Shadow** lets darker areas win near the seam, so a silhouette stands in
+  front of the other photo's sky, or lets brighter areas win.
+- **Match.** Width and position sit with the blend style. **Color and Alignment** holds the
+  blended side, color strength, detail following, and alignment. Seamless can match colors
+  **Near Seam** or across the **Whole Photo**.
+
+New blends turn on both photo-aware options. Matching runs Vision's subject and person
+segmentation once, on each photo in its own frame, and saves small masks with the join.
+Playback and export never run Vision. Existing saved blends keep their original appearance
+until the blend settings or either photo's geometry are edited, or **Update Match** is
+used. They open with a straight seam and photo awareness off. The upgrade and edit undo
+together. Keep the foreground directly above its partner in Layers for the new effects; an
+intervening visible layer uses the original feather to preserve it.
 
 Moving the whole group preserves its matches; uniform group resizing also scales them.
 Choose **Update Match** after changing an individual photo's placement, crop, or mask.

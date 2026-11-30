@@ -244,14 +244,49 @@ enum SeamRenderer {
         return pixels.image()
     }
 
+    /// Pass one `subjects` cache to every join of a matching run, so a photo shared by two
+    /// joins runs Vision once.
     static func analyze(foreground: SceneItem, target: SceneItem, edge: SeamEdge, images: ImageProviding,
-                        assets: [String: MediaAsset]) -> SeamAnalysis? {
+                        assets: [String: MediaAsset], subjects: SeamSubjects.Cache? = nil) -> SeamAnalysis? {
         let scale = min(1, 256 / max(foreground.layer.width, foreground.layer.height))
         let w = max(4, Int(foreground.layer.width * scale)), h = max(4, Int(foreground.layer.height * scale))
         guard let a = raster(foreground, relativeTo: foreground, width: w, height: h, assets: assets, images: images),
               let b = raster(target, relativeTo: foreground, width: w, height: h, assets: assets, images: images),
               let overlap = b.overlapBounds() else { return nil }
         var result = SeamAnalysis(foreground: SeamSource(foreground.layer), background: SeamSource(target.layer), edge: edge)
+        // People and objects in each photo, found in its own frame and mapped into the
+        // foreground's space. Their coverage at the analysis size steers the cut around them.
+        let cache = subjects ?? SeamSubjects.Cache()
+        let foregroundMask = cache.mask(for: foreground, images: images, assets: assets)
+        let partnerMask = cache.mask(for: target, images: images, assets: assets)
+        var subjectCost: [Double]?
+        let fore = foregroundMask.flatMap { SeamSubjects.coverage($0, relativeTo: foreground, width: w, height: h) }
+        let back = partnerMask.flatMap { SeamSubjects.coverage($0, relativeTo: foreground, width: w, height: h) }
+        if fore != nil || back != nil {
+            subjectCost = (0..<(w * h)).map { Double(max(fore?[$0] ?? 0, back?[$0] ?? 0)) / 255 }
+        }
+        // Only subjects that reach the overlap (with a little room for the soft matte) affect
+        // the blend, so only those are saved and drawn.
+        let near = overlap.insetBy(dx: -3, dy: -3).intersection(CGRect(x: 0, y: 0, width: w, height: h)).integral
+        func touchesOverlap(_ values: [UInt8]?) -> Bool {
+            guard let values, !near.isNull else { return false }
+            for y in Int(near.minY)..<Int(near.maxY) {
+                for x in Int(near.minX)..<Int(near.maxX) where values[y * w + x] >= 32 { return true }
+            }
+            return false
+        }
+        let stored = SeamSubjects.storageSize(for: foreground.layer)
+        if touchesOverlap(fore), let mask = foregroundMask,
+           let values = SeamSubjects.coverage(mask, relativeTo: foreground, width: stored.width, height: stored.height) {
+            result.foregroundSubjects = Data(values)
+        }
+        if touchesOverlap(back), let mask = partnerMask,
+           let values = SeamSubjects.coverage(mask, relativeTo: foreground, width: stored.width, height: stored.height) {
+            result.partnerSubjects = Data(values)
+        }
+        if result.foregroundSubjects != nil || result.partnerSubjects != nil {
+            result.subjectWidth = stored.width; result.subjectHeight = stored.height
+        }
         let shift = alignment(a, b, overlap: overlap)
         result.shiftX = shift.x / scale; result.shiftY = shift.y / scale; result.alignmentFound = shift.found
         var sumA = SIMD3<Double>(repeating: 0), sumB = sumA, squaresA = sumA, squaresB = sumA
@@ -276,13 +311,15 @@ enum SeamRenderer {
             result.bias[c] = clamp(meanB[c] - meanA[c] * gain, -0.25, 0.25)
         }
         if let regions = SeamRegions.make(a, b, overlap: overlap, edge: edge, globalShift: SIMD2(shift.x, shift.y),
-                                          globalGain: result.gain, globalBias: result.bias, linear: linear, encoded: encoded) {
+                                          globalGain: result.gain, globalBias: result.bias, linear: linear, encoded: encoded,
+                                          subjects: subjectCost) {
             result.regionGain = regions.gain.flatMap { [$0.x, $0.y, $0.z] }
             result.regionBias = regions.bias.flatMap { [$0.x, $0.y, $0.z] }
             result.regionShift = regions.shift.flatMap { [$0.x / scale, $0.y / scale] }
             result.path = regions.path
             result.softPath = regions.softPath
             result.sameScene = regions.sameScene
+            result.widthProfile = regions.widthProfile
         }
         return result
     }

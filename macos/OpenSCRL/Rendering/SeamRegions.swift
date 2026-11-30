@@ -11,6 +11,8 @@ struct SeamRegions {
     var path: [Double]
     var softPath: [Double]
     var sameScene: Bool
+    /// Transition width multipliers per row: wider through calm areas, tighter through detail.
+    var widthProfile: [Double]
 
     /// The overlap, addressed along the seam (rows) and across it (columns).
     private struct Grid {
@@ -31,7 +33,7 @@ struct SeamRegions {
 
     static func make(_ a: SeamRenderer.Pixels, _ b: SeamRenderer.Pixels, overlap: CGRect, edge: SeamEdge,
                      globalShift: SIMD2<Double>, globalGain: [Double], globalBias: [Double],
-                     linear: [Double], encoded: [UInt8]) -> SeamRegions? {
+                     linear: [Double], encoded: [UInt8], subjects: [Double]? = nil) -> SeamRegions? {
         let grid = Grid(a: a, b: b, rect: overlap.integral, horizontal: edge.isHorizontal)
         let rows = grid.rows, cols = grid.cols
         guard rows >= 3, cols >= 3 else { return nil }
@@ -112,12 +114,21 @@ struct SeamRegions {
         let gradB = gradient(blur(partnerLuma, rows: rows, cols: cols), rows: rows, cols: cols)
         let detail = zip(gradA, gradB).map { max($0, $1) }
 
+        // People and objects found in either photo. Both cuts route around them, so a
+        // subject is never split between the photos.
+        var subject = [Double](repeating: 0, count: rows * cols)
+        if let subjects, subjects.count == a.width * a.height {
+            for j in 0..<(rows * cols) {
+                let p = grid.point(j / cols, j % cols)
+                subject[j] = subjects[p.y * a.width + p.x]
+            }
+        }
         // Seamless: cut where both photos agree and detail is low, so moving or misaligned
         // content is never cross-faded into a ghost.
         var stitchCost = [Double](repeating: 1000, count: rows * cols)
         for j in 0..<(rows * cols) where valid[j] {
             let col = j % cols
-            stitchCost[j] = difference[j] + 0.8 * detail[j] + 0.25 * abs((Double(col) + 0.5) / Double(cols) - 0.5)
+            stitchCost[j] = difference[j] + 0.8 * detail[j] + 0.25 * abs((Double(col) + 0.5) / Double(cols) - 0.5) + 6 * subject[j]
         }
         // Soft: cross through calm areas (sky, water, mist), where a wider transition reads
         // as atmosphere rather than a double exposure.
@@ -125,7 +136,25 @@ struct SeamRegions {
         var softCost = [Double](repeating: 1000, count: rows * cols)
         for j in 0..<(rows * cols) where valid[j] {
             let col = j % cols
-            softCost[j] = 2 * calm[j] + 0.35 * abs((Double(col) + 0.5) / Double(cols) - 0.5)
+            softCost[j] = 2 * calm[j] + 0.35 * abs((Double(col) + 0.5) / Double(cols) - 0.5) + 6 * subject[j]
+        }
+        // Adaptive width: rows calmer than is typical for this seam get a wider transition,
+        // and detailed rows a tighter one.
+        var rowDetail = [Double?](repeating: nil, count: rows)
+        for row in 0..<rows {
+            var sum = 0.0, n = 0.0
+            for col in 0..<cols where valid[row * cols + col] { sum += calm[row * cols + col]; n += 1 }
+            if n > 0 { rowDetail[row] = sum / n }
+        }
+        let known = rowDetail.compactMap { $0 }.sorted()
+        var widthProfile: [Double] = []
+        if !known.isEmpty {
+            let median = known[known.count / 2]
+            let raw: [Double] = rowDetail.map { value in
+                guard let value else { return 1 }
+                return clamp(((median + 0.004) / (value + 0.004)).squareRoot(), 0.6, 1.6)
+            }
+            widthProfile = smoothed(raw.map { SIMD2($0, 0) }, sigma: 3).map { clamp($0.x, 0.6, 1.6) }
         }
         let path = cheapestPath(stitchCost, rows: rows, cols: cols, low: 0.15, high: 0.85, smoothing: 2)
         let softPath = cheapestPath(softCost, rows: rows, cols: cols, low: 0.2, high: 0.8, smoothing: 3)
@@ -145,7 +174,8 @@ struct SeamRegions {
         let sameScene = correlation > 0.15 && Double(plausible) >= Double(count) * 0.6
         // Different photos have no detail to align; local shifts there are coincidences.
         if !sameScene { shift = [SIMD2<Double>](repeating: globalShift, count: count) }
-        return SeamRegions(gain: gain, bias: bias, shift: shift, path: path, softPath: softPath, sameScene: sameScene)
+        return SeamRegions(gain: gain, bias: bias, shift: shift, path: path, softPath: softPath, sameScene: sameScene,
+                           widthProfile: widthProfile)
     }
 
     /// Each region searches near the global translation and keeps its own result only when
