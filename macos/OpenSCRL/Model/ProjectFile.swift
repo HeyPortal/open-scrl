@@ -23,14 +23,20 @@ struct ProjectFile: Codable {
     var updatedAt: Double
     var assets: [MediaAsset]?
     var generator: String?
+    /// How the Mac package stores media. 2 links media that isn't on a slide; older
+    /// projects have none. The web schema doesn't include it.
+    var packageVersion: Int?
 
     static let currentSchemaVersion = 2
+    static let currentPackageVersion = 2
 
     enum DecodeError: LocalizedError {
         case unsupportedVersion(Int)
+        case newerPackage(Int)
         var errorDescription: String? {
             switch self {
             case .unsupportedVersion(let v): "This project uses unsupported schema version \(v)."
+            case .newerPackage: "This project was saved by a newer version of Open-SCRL. Update the app to open it."
             }
         }
     }
@@ -54,10 +60,12 @@ struct ProjectFile: Codable {
         updatedAt = project.updatedAt.timeIntervalSince1970 * 1000
         assets = project.assets
         generator = "Open-SCRL for Mac"
+        packageVersion = Self.currentPackageVersion
     }
 
     func makeProject() throws -> Project {
         guard schemaVersion == Self.currentSchemaVersion else { throw DecodeError.unsupportedVersion(schemaVersion) }
+        if let packageVersion, packageVersion > Self.currentPackageVersion { throw DecodeError.newerPackage(packageVersion) }
         var project = Project(format: format, name: name)
         project.id = id
         project.slides = slideOrder.compactMap { slideID in

@@ -29,6 +29,7 @@ final class MediaPlayback {
         case .gif:
             Task { [weak self] in
                 let frames = await Task.detached(priority: .userInitiated) { () -> AnimatedFrames? in
+                    await media.prepare(asset)
                     guard let data = media.data(for: asset), let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
                     return AnimatedFrames(source: source, maxPixel: maxPixel)
                 }.value
@@ -36,8 +37,11 @@ final class MediaPlayback {
                 self.frames = frames
             }
         case .video:
-            guard let url = media.fileURL(for: asset) else { return }
-            Task { await startVideo(url: url, maxPixel: maxPixel) }
+            Task { [weak self] in
+                await media.prepare(asset)
+                guard let self, !self.stopped, let url = media.fileURL(for: asset) else { return }
+                await self.startVideo(url: url, maxPixel: maxPixel)
+            }
         case .image:
             break
         }

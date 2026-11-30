@@ -141,7 +141,10 @@ extension EditorController {
                 do {
                     var imported = try await MediaImporter.importData(bytes, type: type, name: asset.name, into: document.media)
                     imported.name = asset.name
+                    // Media copied from another project keeps its link to the original.
+                    if asset.isLinked { imported.origin = asset.origin }
                     if let existing = (project.assets + added).first(where: { $0.hash == imported.hash }) {
+                        document.media.discard(imported.id)
                         remapped[asset.id] = existing.id
                     } else {
                         added.append(imported)

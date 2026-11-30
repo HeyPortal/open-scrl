@@ -112,7 +112,10 @@ final class EditorController {
     var renameRequest: String?
     var analyzingSeamLayerID: String?
     var analyzingSeamLayerIDs: Set<String> = []
+    /// Linked media whose original can't be found right now.
+    var missingMediaIDs: Set<String> = []
     @ObservationIgnored var seamAnalysisTask: Task<Void, Never>?
+    @ObservationIgnored var mediaLinkTask: Task<Void, Never>?
 
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
     @ObservationIgnored var exportTask: Task<Void, Never>?
@@ -651,22 +654,31 @@ final class EditorController {
         Task { await importMediaNow(urls, placement: placement) }
     }
 
-    /// Imports files, then places them in one undoable step.
-    func importMediaNow(_ urls: [URL], placement: MediaPlacement) async {
+    /// Imports files, then places them in one undoable step. Files on disk are linked;
+    /// `photosIDs` marks files the Photos picker provided, which link to the Photos library.
+    func importMediaNow(_ urls: [URL], placement: MediaPlacement, photosIDs: [URL: String] = [:]) async {
         guard !urls.isEmpty else { return }
         isImporting = true
         defer { isImporting = false }
         var added: [MediaAsset] = []
         var usable: [MediaAsset] = []
+        var relinked: [String: MediaOrigin] = [:]
         var duplicates = 0, failed: [String] = [], skipped = 0
         for url in urls {
             guard MediaImporter.isSupported(url) else { skipped += 1; continue }
             do {
-                let asset = try await MediaImporter.importFile(at: url, into: document.media)
+                let asset = try await MediaImporter.importFile(at: url, into: document.media, photosID: photosIDs[url])
                 if let existing = (project.assets + added).first(where: { $0.hash == asset.hash }) {
                     duplicates += 1
                     usable.append(existing)
-                    try? FileManager.default.removeItem(at: document.media.workDirectory.appending(path: asset.fileName))
+                    document.media.discard(asset.id)
+                    // Importing an original again links media that was copied in, pasted, or
+                    // whose original went missing.
+                    if asset.origin?.kind == .file, let origin = asset.origin, existing.origin?.kind != .photos,
+                       existing.origin?.kind != .file || missingMediaIDs.contains(existing.id) {
+                        relinked[existing.id] = origin
+                        document.media.register(existing.id, original: url, origin: origin)
+                    }
                     continue
                 }
                 added.append(asset)
@@ -675,7 +687,11 @@ final class EditorController {
                 failed.append(url.lastPathComponent)
             }
         }
-        let placed = place(added: added, usable: usable, placement: placement)
+        let placed = place(added: added, usable: usable, placement: placement, relinked: relinked)
+        if !relinked.isEmpty {
+            missingMediaIDs.subtract(relinked.keys)
+            document.images.retryFailed()
+        }
         reportImport(added: added.count, duplicates: duplicates, failed: failed, skipped: skipped,
                      placement: placement, placed: placed, total: usable.count)
     }
@@ -684,6 +700,7 @@ final class EditorController {
         do {
             let asset = try await MediaImporter.importData(data, type: type, name: name, into: document.media)
             if let existing = project.assets.first(where: { $0.hash == asset.hash }) {
+                document.media.discard(asset.id)
                 place(added: [], usable: [existing], placement: placement)
             } else {
                 place(added: [asset], usable: [asset], placement: placement)
@@ -694,14 +711,15 @@ final class EditorController {
     }
 
     @discardableResult
-    private func place(added: [MediaAsset], usable: [MediaAsset], placement: MediaPlacement) -> Int {
+    private func place(added: [MediaAsset], usable: [MediaAsset], placement: MediaPlacement, relinked: [String: MediaOrigin] = [:]) -> Int {
         guard !usable.isEmpty else { return 0 }
         var newSelection: String?
         var placed = 0
         let project = self.project
-        let actionName = added.isEmpty ? "Add Photo" : added.count == 1 ? "Import Media" : "Import \(added.count) Media Files"
+        let actionName = added.isEmpty ? (relinked.isEmpty ? "Add Photo" : "Link Media") : added.count == 1 ? "Import Media" : "Import \(added.count) Media Files"
         perform(actionName) { p in
             p.assets.append(contentsOf: added)
+            for i in p.assets.indices { if let origin = relinked[p.assets[i].id] { p.assets[i].origin = origin } }
             switch placement {
             case .libraryOnly:
                 break
