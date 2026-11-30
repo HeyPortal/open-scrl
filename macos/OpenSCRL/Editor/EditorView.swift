@@ -21,7 +21,12 @@ struct ProjectWindow: View {
             .onDisappear { PhonePreviewWindow.close(for: controller) }
             .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidUndoChange)) { _ in controller.validateSelection() }
             .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidRedoChange)) { _ in controller.validateSelection() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                // A drive may have been reconnected, or an original put back.
+                controller.refreshMediaLinks()
+            }
             .onAppear {
+                controller.refreshMediaLinks()
                 AppActions.shared.openWindow = openWindow
                 AppActions.shared.newDocument = newDocument
                 if !document.pendingMedia.isEmpty {
@@ -57,7 +62,7 @@ struct EditorView: View {
                 controller.importMedia(urls, placement: controller.fileImporterPlacement)
             }
         }
-        .fileDialogMessage("Choose photos, GIFs or videos. They’re copied into this project.")
+        .fileDialogMessage("Choose photos, GIFs or videos. They stay where they are; the ones on your slides are saved in this project.")
         .fileDialogConfirmationLabel("Import")
         .sheet(isPresented: Binding(get: { controller.document.needsFormatChoice }, set: { controller.document.needsFormatChoice = $0 })) {
             FormatChooserSheet(controller: controller)

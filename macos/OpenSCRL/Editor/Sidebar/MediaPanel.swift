@@ -61,7 +61,7 @@ struct MediaPanel: View {
                     .buttonStyle(.glassProminent)
                     .disabled(controller.isImporting)
 
-                    PhotosPicker(selection: $photoSelection, matching: .any(of: [.images, .videos]), photoLibrary: .shared()) {
+                    PhotosPicker(selection: $photoSelection, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current, photoLibrary: .shared()) {
                         Label("Photos", systemImage: "photo.on.rectangle.angled").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.glass)
@@ -69,10 +69,12 @@ struct MediaPanel: View {
                 }
                 .controlSize(.large)
 
-                Text("Or drop photos, GIFs, and videos here or onto the canvas. Media is copied into the project file.")
+                Text("Or drop photos, GIFs, and videos here or onto the canvas. Media on your slides is saved in the project; the rest stays linked to the originals.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+
+                storageNotices
 
                 if let message = controller.importMessage {
                     HStack(alignment: .top, spacing: 8) {
@@ -147,10 +149,15 @@ struct MediaPanel: View {
             photoSelection = []
             Task {
                 var urls: [URL] = []
+                var photosIDs: [URL: String] = [:]
                 for item in items {
-                    if let file = try? await item.loadTransferable(type: PickedMediaFile.self) { urls.append(file.url) }
+                    if let file = try? await item.loadTransferable(type: PickedMediaFile.self) {
+                        urls.append(file.url)
+                        // Linked to the Photos library, so it isn't stored unless it's on a slide.
+                        photosIDs[file.url] = item.itemIdentifier
+                    }
                 }
-                await controller.importMediaNow(urls, placement: .libraryOnly)
+                await controller.importMediaNow(urls, placement: .libraryOnly, photosIDs: photosIDs)
                 for url in urls { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
             }
         }
@@ -158,6 +165,41 @@ struct MediaPanel: View {
 }
 
 extension MediaPanel {
+    /// Media on slides that the last save couldn't store, and copies from older versions
+    /// that could be removed.
+    @ViewBuilder private var storageNotices: some View {
+        let unstored = controller.document.unstoredMediaIDs.intersection(controller.project.usedAssetIDs)
+        if !unstored.isEmpty {
+            let fromPhotos = controller.project.assets.contains { unstored.contains($0.id) && $0.origin?.kind == .photos }
+            notice("exclamationmark.triangle",
+                   (unstored.count == 1 ? "1 item on your slides isn’t saved in the project because its original can’t be read."
+                       : "\(unstored.count) items on your slides aren’t saved in the project because their originals can’t be read.")
+                   + (fromPhotos ? " Items from Photos need access to your Photos library." : " Right-click a missing item to locate it."))
+        }
+        let copies = controller.unusedCopies
+        if !copies.isEmpty {
+            let bytes = ByteCountFormatter.string(fromByteCount: Int64(copies.reduce(0) { $0 + $1.size }), countStyle: .file)
+            VStack(alignment: .leading, spacing: 6) {
+                notice("internaldrive",
+                       copies.count == 1 ? "1 item that isn’t on a slide is stored in this project (\(bytes))."
+                           : "\(copies.count) items that aren’t on a slide are stored in this project (\(bytes)).")
+                Button("Remove Unused Copies…") { controller.removeUnusedCopies() }
+                    .controlSize(.small)
+            }
+        }
+    }
+
+    private func notice(_ symbol: String, _ message: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: symbol)
+            Text(message).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .font(.caption)
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.quaternary.opacity(0.6)))
+    }
+
     /// Display-only ordering and shape filter; neither touches the project or undo history.
     private var sortAndFilterControls: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -218,6 +260,9 @@ struct MediaTile: View {
     @ViewBuilder private var picture: some View {
         if let image {
             Image(decorative: image, scale: 1).resizable().scaledToFill()
+        } else if storage == .missing || controller.document.images.failedToLoad(asset.id) {
+            Image(systemName: "photo.badge.exclamationmark").font(.title2).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity).background(.quaternary)
         } else {
             ProgressView().controlSize(.small)
         }
@@ -251,6 +296,32 @@ struct MediaTile: View {
         }
     }
 
+    private var storage: MediaStorage { controller.storage(of: asset, used: used) }
+
+    /// How the media is saved, when it isn't simply stored in the project.
+    @ViewBuilder private var storageBadge: some View {
+        switch storage {
+        case .stored:
+            EmptyView()
+        case .linked:
+            badge("link", .white, help: "Linked to \(controller.originDescription(asset) ?? "its original"). Not stored in the project.")
+        case .missing:
+            badge("exclamationmark.triangle.fill", .yellow, help: controller.missingHelp(asset))
+        case .notSaved:
+            badge("doc.on.clipboard", .white, help: "Pasted media is saved only while it’s on a slide.")
+        }
+    }
+
+    private func badge(_ symbol: String, _ color: Color, help: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 9, weight: .semibold))
+            .foregroundStyle(color)
+            .padding(4)
+            .background(.black.opacity(0.6), in: Circle())
+            .padding(4)
+            .help(help)
+    }
+
     @ViewBuilder private var removeButton: some View {
         if hovering {
             Button { controller.removeAsset(asset.id) } label: {
@@ -272,6 +343,7 @@ struct MediaTile: View {
             .overlay(alignment: .bottomLeading) { kindBadge }
             .overlay(alignment: .topLeading) { usedBadge }
             .overlay(alignment: .topTrailing) { removeButton }
+            .overlay(alignment: .bottomTrailing) { storageBadge }
             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
@@ -298,6 +370,12 @@ struct MediaTile: View {
             Button(layer.isEmptyImageSlot ? "Fill “\(layer.name)”" : "Replace Photo in “\(layer.name)”", systemImage: "photo.badge.arrow.down") {
                 controller.assign(asset, to: layer.id)
             }
+        }
+        if controller.canShowOriginal(asset) {
+            Button("Show in Finder", systemImage: "folder") { controller.showOriginal(asset) }
+        }
+        if controller.canLocate(asset) {
+            Button("Locate Original…", systemImage: "magnifyingglass") { controller.locateOriginal(asset) }
         }
         Divider()
         Button("Remove from Project", systemImage: "trash", role: .destructive) { controller.removeAsset(asset.id) }

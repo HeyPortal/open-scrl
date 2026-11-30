@@ -43,6 +43,7 @@ extension EditorController {
             do {
                 let asset = try await MediaImporter.importFile(at: url, into: document.media)
                 if let existing = (project.assets + added).first(where: { $0.hash == asset.hash }) {
+                    document.media.discard(asset.id)
                     assets.append(existing)
                 } else {
                     added.append(asset)

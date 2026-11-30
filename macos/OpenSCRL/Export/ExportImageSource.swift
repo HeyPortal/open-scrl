@@ -48,8 +48,15 @@ final class ExportImageSource: GPUImageProviding, @unchecked Sendable {
         return CIImage(cgImage: image)
     }
 
-    /// Loads first frames for videos (used when a still of an animated slide is needed).
+    /// Makes linked media readable, fetching Photos originals when needed.
+    func prepareMedia(for assets: [MediaAsset]) async {
+        for asset in assets { await media.prepare(asset) }
+    }
+
+    /// Makes media readable and loads first frames for videos (used when a still of an
+    /// animated slide is needed).
     func preparePosters(for assets: [MediaAsset]) async {
+        await prepareMedia(for: assets)
         for asset in assets where asset.mediaKind == .video && cache[asset.id] == nil {
             if let url = media.fileURL(for: asset), let poster = await ImageDecoding.videoFrame(url: url, maxPixel: nil) {
                 cache[asset.id] = (Int(max(asset.width, asset.height)), poster,

@@ -14,6 +14,8 @@ final class ImageCache: GPUImageProviding {
     @ObservationIgnored private let media: MediaStore
     @ObservationIgnored private var entries: [String: [Int: Entry]] = [:]
     @ObservationIgnored private var pending: Set<String> = []
+    /// Media that couldn't be read, so redraws don't retry it constantly.
+    @ObservationIgnored private var failed: [String: Date] = [:]
     @ObservationIgnored private var clock: UInt64 = 0
     @ObservationIgnored private var totalBytes = 0
     @ObservationIgnored private var revisionScheduled = false
@@ -93,25 +95,55 @@ final class ImageCache: GPUImageProviding {
         return loaded[key]?.image
     }
 
+    /// Whether the last attempt to read the media failed.
+    func failedToLoad(_ assetID: String) -> Bool {
+        _ = revision
+        return failed.keys.contains { $0.hasPrefix(assetID + "#") }
+    }
+
+    /// Tries media that couldn't be read again, for example after a drive is reconnected.
+    func retryFailed() {
+        guard !failed.isEmpty else { return }
+        failed = [:]
+        scheduleRevision()
+    }
+
     private func load(_ asset: MediaAsset, tier: Int) {
         let key = "\(asset.id)#\(tier)"
         guard !pending.contains(key) else { return }
+        if let time = failed[key], Date().timeIntervalSince(time) < MediaStore.retryInterval { return }
         pending.insert(key)
         let media = self.media
         Task.detached(priority: .userInitiated) { [self] in
-            let image: CGImage?
-            if asset.mediaKind == .video {
-                if let url = media.fileURL(for: asset) {
-                    image = await ImageDecoding.videoFrame(url: url, maxPixel: tier)
-                } else { image = nil }
-            } else if let data = media.data(for: asset) {
-                image = ImageDecoding.decode(data: data, maxPixel: tier)
+            var image: CGImage?
+            // Library previews of linked Photos items come from Photos' own small versions,
+            // so showing the library never downloads full originals.
+            let preview = tier <= 512 && asset.origin?.kind == .photos && !media.hasBytes(asset)
+            if preview {
+                image = await media.photosThumbnail(for: asset, edge: tier)
             } else {
-                image = nil
+                // Linked media resolves here; Photos originals are fetched on first use.
+                await media.prepare(asset)
+                if asset.mediaKind == .video {
+                    if let url = media.fileURL(for: asset) { image = await ImageDecoding.videoFrame(url: url, maxPixel: tier) }
+                } else if let url = media.readableURL(for: asset), let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
+                    // Reading from the file decodes only what the size needs.
+                    image = ImageDecoding.decode(source, maxPixel: tier)
+                } else if let data = media.data(for: asset) {
+                    image = ImageDecoding.decode(data: data, maxPixel: tier)
+                }
             }
+            let result = image
             await MainActor.run {
                 self.pending.remove(key)
-                if let image { self.store(image, assetID: asset.id, tier: tier) }
+                if let result {
+                    self.failed[key] = nil
+                    self.store(result, assetID: asset.id, tier: tier)
+                } else {
+                    self.failed[key] = Date()
+                    // Lets the Media panel show the item as unavailable.
+                    self.scheduleRevision()
+                }
             }
         }
     }
