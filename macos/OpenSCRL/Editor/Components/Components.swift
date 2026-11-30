@@ -304,6 +304,8 @@ struct GestureSlider: View {
     var display: String
     var controller: EditorController
     var undoName: String
+    /// Runs after a drag that changed the project, once its undo step is registered.
+    var onEnd: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -327,7 +329,7 @@ struct GestureSlider: View {
     }
 
     private func edit(_ editing: Bool) {
-        if editing { controller.beginGesture() } else { controller.endGesture(undoName) }
+        if editing { controller.beginGesture() } else if controller.endGesture(undoName) { onEnd?() }
     }
 }
 

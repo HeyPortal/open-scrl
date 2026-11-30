@@ -130,6 +130,8 @@ struct SeamBlendChecks {
         expect(SeamBlend(targetLayerID: reference.id, analysis: match).resolvedStyle == .seamless, "Automatic selects Seamless for shared scenes")
         expect(abs(match.shiftX + 6) <= 1 && abs(match.shiftY - 4) <= 1, "Registration translation has the correct direction")
         expect(!match.path.isEmpty && match.path.allSatisfy { (0...1).contains($0) }, "Content-aware seam produces a valid path")
+        expect(match.widthProfile.count == match.path.count && match.widthProfile.allSatisfy { (0.6...1.6).contains($0) },
+               "Matching measures an adaptive width along the seam")
         fixtures.images["bright"] = picture(96, 96) { x, y in pattern(x, y) * 1.15 + SIMD3(repeating: 0.06) }
         let bright = layer("bright")
         var colors = matchAssets; colors["bright"] = asset("bright")
@@ -194,9 +196,11 @@ struct SeamBlendChecks {
                "Saved Torn Paper blends reopen as Clean without losing the blend")
         var styled = blended
         styled.slides[0].layers[1].image?.seamBlend = SeamBlend(targetLayerID: "red", analysis: match, style: .seamless,
-                                                             edgeStyle: .glow, colorReach: .wholePhoto)
+                                                             edgeStyle: .glow, colorReach: .wholePhoto, tilt: 0.3, curve: -0.4,
+                                                             wave: 0.2, waveCount: 3, taper: 0.25, roughness: 1.4, textureScale: 2,
+                                                             seed: 7, luminosity: 0.5, protectSubjects: true, adaptiveWidth: true)
         expect(try ProjectFile.decode(ProjectFile(project: styled).encoded()).makeProject().hasSameContent(as: styled),
-               "Style overrides, glow edges, whole-photo matching, and regional data survive project saves")
+               "Style overrides, glow edges, whole-photo matching, shapes, textures, photo awareness, and regional data survive project saves")
         let upgradeDocument = ProjectDocument(format: project.format)
         upgradeDocument.perform("Legacy fixture", undoManager: nil) {
             $0 = project; $0.slides[0].layers[1].image?.seamBlend = originalBlend
@@ -258,6 +262,117 @@ struct SeamBlendChecks {
         undo.undo(); expect(document.project.hasSameContent(as: beforeReplacement), "One undo restores the photo, crop, and join analysis")
         undo.redo(); expect(document.project.hasSameContent(as: afterReplacement), "Redo restores the blend-member replacement")
         print("PASS: auto overlap, aspect ratio, undo/redo, project compatibility, copied slides, and deletion")
+
+        expect(originalBlend.tilt == 0 && originalBlend.curve == 0 && originalBlend.wave == 0 && originalBlend.taper == 0
+               && originalBlend.luminosity == 0 && !originalBlend.protectSubjects && !originalBlend.adaptiveWidth,
+               "Saved blends decode with a straight seam and photo awareness off")
+        expect(blended.slides[0].layers[1].image?.seamBlend?.protectSubjects == true && blended.slides[0].layers[1].image?.seamBlend?.adaptiveWidth == true,
+               "New blends are photo aware")
+        var tilted = project
+        tilted.slides[0].layers[1].image?.seamBlend?.tilt = 1
+        let tiltedPixels = render(tilted, fixtures)
+        let tiltTop = tiltedPixels.sample(72, 4), tiltBottom = tiltedPixels.sample(72, 92)
+        expect(tiltTop.z > 200 && tiltTop.x < 60 && tiltBottom.x > 200 && tiltBottom.z < 60, "A full tilt runs the seam corner to corner across the overlap")
+        var flippedBlend = tilted.slides[0].layers[1].image!.seamBlend!
+        SeamShapePreset.flip(&flippedBlend)
+        tilted.slides[0].layers[1].image?.seamBlend = flippedBlend
+        let flippedPixels = render(tilted, fixtures)
+        expect(flippedPixels.sample(72, 4).x > 200 && flippedPixels.sample(72, 92).z > 200, "Flipping a shape mirrors its tilt")
+        var curved = project
+        curved.slides[0].layers[1].image?.seamBlend?.curve = 1
+        expect(render(curved, fixtures).sample(62, 48).z > 200 && middle.z < 200, "A positive curve bulges the foreground into its partner")
+        for style in SeamEdgeStyle.allCases {
+            var textured = project
+            textured.slides[0].layers[1].image?.seamBlend?.edgeStyle = style
+            textured.slides[0].layers[1].image?.seamBlend?.roughness = 2
+            textured.slides[0].layers[1].image?.seamBlend?.seed = 42
+            textured.slides[0].layers[1].image?.seamBlend?.wave = 0.5
+            let pixels = render(textured, fixtures)
+            var leaks = 0
+            for y in stride(from: 2, to: 94, by: 4) {
+                for x in stride(from: 50, to: 94, by: 4) {
+                    let pixel: SIMD4<Double> = pixels.sample(Double(x), Double(y))
+                    if pixel.y > 12 || pixel.w < 250 { leaks += 1 }
+                }
+            }
+            expect(leaks == 0, "\(style.title) edges with a wave never expose the canvas")
+        }
+        var shadowFirst = project
+        shadowFirst.slides[0].layers[1].image?.seamBlend?.luminosity = 1
+        expect(render(shadowFirst, fixtures).sample(72, 40).z > middle.z + 15, "Toward Shadow, the darker photo wins near the seam")
+        shadowFirst.slides[0].layers[1].image?.seamBlend?.luminosity = -1
+        expect(render(shadowFirst, fixtures).sample(72, 40).x > middle.x + 15, "Toward Light, the brighter photo wins near the seam")
+
+        // A subject in the partner, in the upper part of the overlap's foreground side.
+        var protectedProject = project
+        var subjectAnalysis = SeamAnalysis(foreground: SeamSource(protectedProject.slides[0].layers[1]),
+                                           background: SeamSource(protectedProject.slides[0].layers[0]), edge: .left)
+        var subjectPixels = [UInt8](repeating: 0, count: 96 * 96)
+        for y in 10..<40 { for x in 26..<40 { subjectPixels[y * 96 + x] = 255 } }
+        subjectAnalysis.subjectWidth = 96; subjectAnalysis.subjectHeight = 96
+        subjectAnalysis.partnerSubjects = Data(subjectPixels)
+        expect(subjectAnalysis.isValid, "A partner subject mask is valid match data")
+        var wrongSize = subjectAnalysis; wrongSize.partnerSubjects = Data(count: 95)
+        var wrongWidth = subjectAnalysis; wrongWidth.widthProfile = [1, 5]
+        expect(!wrongSize.isValid && !wrongWidth.isValid, "Malformed subject masks and width profiles are rejected")
+        protectedProject.slides[0].layers[1].image?.seamBlend?.analysis = subjectAnalysis
+        protectedProject.slides[0].layers[1].image?.seamBlend?.protectSubjects = false
+        let unprotected = render(protectedProject, fixtures)
+        protectedProject.slides[0].layers[1].image?.seamBlend?.protectSubjects = true
+        let protectedPixels = render(protectedProject, fixtures)
+        expect(protectedPixels.sample(80, 25).x > unprotected.sample(80, 25).x + 60, "A partner subject stays visible across the foreground side of the seam")
+        expect(abs(protectedPixels.sample(80, 70).x - unprotected.sample(80, 70).x) < 3, "Subject protection leaves pixels outside the subject unchanged")
+        expect(try ProjectFile.decode(ProjectFile(project: protectedProject).encoded()).makeProject().hasSameContent(as: protectedProject),
+               "Subject masks survive project saves")
+
+        let overlapDocument = ProjectDocument(format: project.format)
+        overlapDocument.perform("Overlap fixture", undoManager: nil) { $0 = blended }
+        let overlapController = EditorController(document: overlapDocument)
+        let overlapUndo = UndoManager(); overlapUndo.groupsByEvent = false; overlapController.undoManager = overlapUndo
+        expect(overlapController.canAdjustSeamOverlap("blue"), "An unrotated, unlocked join can change its overlap")
+        let overlapBefore = overlapDocument.project
+        overlapUndo.beginUndoGrouping(); overlapController.setSeamOverlap("blue", to: 0.5); overlapUndo.endUndoGrouping()
+        expect(abs(overlapController.seamOverlap("blue") - 0.5) < 0.001 && overlapDocument.project.layer("red")?.x == 0,
+               "Overlap moves the foreground photo and keeps its partner in place")
+        overlapUndo.undo(); expect(overlapDocument.project.hasSameContent(as: overlapBefore), "An overlap change undoes in one step")
+        for photo in project.assets {
+            overlapDocument.media.register(photo.id, wrapper: FileWrapper(regularFileWithContents: ImageDecoding.pngData(fixtures.images[photo.id]!)!))
+        }
+        overlapController.beginGesture()
+        expect(!overlapController.endGesture("Adjust Blend Overlap"), "An overlap drag that changes nothing registers no undo step")
+        overlapUndo.beginUndoGrouping()
+        overlapController.beginGesture()
+        overlapController.setSeamOverlap("blue", to: 0.4)
+        let dragged = overlapController.endGesture("Adjust Blend Overlap")
+        overlapUndo.endUndoGrouping()
+        overlapController.finishSeamOverlap("blue")
+        await overlapController.seamAnalysisTask?.value
+        func overlapMatched() -> Bool {
+            guard let photo = overlapDocument.project.layer("blue"), let blend = photo.image?.seamBlend,
+                  let partner = overlapDocument.project.layer(blend.targetLayerID) else { return false }
+            return blend.analysis?.matches(photo, partner, edge: blend.edge) == true
+        }
+        expect(dragged && overlapMatched(), "Releasing an overlap drag matches the moved join again")
+        let overlapMatchedProject = overlapDocument.project
+        overlapUndo.undo()
+        expect(overlapDocument.project.hasSameContent(as: overlapBefore) && !overlapUndo.canUndo, "The overlap drag and its new match undo in one step")
+        overlapUndo.redo()
+        expect(overlapDocument.project.hasSameContent(as: overlapMatchedProject), "Redo restores the moved photo and its match")
+        let chainDocument = ProjectDocument(format: CanvasFormat(name: "Chain", width: 288, height: 96))
+        chainDocument.perform("Chain fixture", undoManager: nil) { p in
+            p.assets = [asset("red"), asset("blue"), asset("reference")]
+            p.slides[0].layers = [layer("red"), layer("blue", x: 96), layer("reference", x: 192)]
+        }
+        let chainController = EditorController(document: chainDocument)
+        chainController.selectAllLayers(); chainController.blendSelectedSeam(); chainController.seamAnalysisTask?.cancel()
+        let chainBefore = chainDocument.project
+        let lastOverlap = chainController.seamOverlap("reference")
+        chainController.setSeamOverlap("blue", to: 0.6)
+        let chainShift = chainDocument.project.layer("blue")!.x - chainBefore.layer("blue")!.x
+        expect(chainShift < 0 && abs(chainDocument.project.layer("reference")!.x - chainBefore.layer("reference")!.x - chainShift) < 0.001
+               && abs(chainController.seamOverlap("reference") - lastOverlap) < 0.001,
+               "Changing one join's overlap moves later photos along and keeps their overlap")
+        print("PASS: seam shapes, edge textures, light and shadow, subject protection, and overlap")
 
         let pairDocument = ProjectDocument(format: project.format)
         pairDocument.perform("Pair fixture", undoManager: nil) { p in

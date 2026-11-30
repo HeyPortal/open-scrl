@@ -15,10 +15,52 @@ enum SeamStyle: String, Codable, CaseIterable, Sendable {
     var title: String { rawValue.capitalized }
 }
 
-/// The look of the transition itself.
+/// The look of the transition itself. Organic drifts like mist, Brush streaks across the
+/// seam like dry bristles, and Grain dissolves the photos into each other in fine specks.
 enum SeamEdgeStyle: String, Codable, CaseIterable, Sendable {
-    case clean, organic, glow
+    case clean, organic, brush, grain, glow
     var title: String { rawValue.capitalized }
+    /// Styles that draw a texture, so roughness, size and variation apply.
+    var isTextured: Bool { self == .organic || self == .brush || self == .grain }
+}
+
+/// One-click seam shapes. Each sets tilt, curve, wave and taper together.
+enum SeamShapePreset: String, CaseIterable, Identifiable, Sendable {
+    case straight, diagonal, arc, wave, sweep
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    var systemImage: String {
+        switch self {
+        case .straight: "rectangle.split.2x1"
+        case .diagonal: "line.diagonal"
+        case .arc: "circle.lefthalf.filled"
+        case .wave: "water.waves"
+        case .sweep: "wind"
+        }
+    }
+
+    /// Mirrors a shape: the tilt, bow and taper reverse.
+    static func flip(_ blend: inout SeamBlend) {
+        blend.tilt = -blend.tilt; blend.curve = -blend.curve; blend.taper = -blend.taper
+    }
+
+    func apply(to blend: inout SeamBlend) {
+        switch self {
+        case .straight: blend.tilt = 0; blend.curve = 0; blend.wave = 0; blend.taper = 0
+        case .diagonal: blend.tilt = 0.8; blend.curve = 0; blend.wave = 0; blend.taper = 0
+        case .arc: blend.tilt = 0; blend.curve = 0.6; blend.wave = 0; blend.taper = 0
+        case .wave: blend.tilt = 0; blend.curve = 0; blend.wave = 0.7; blend.waveCount = 2; blend.taper = 0
+        case .sweep: blend.tilt = 0.45; blend.curve = 0.45; blend.wave = 0.12; blend.waveCount = 1.5; blend.taper = 0.5
+        }
+    }
+
+    func matches(_ blend: SeamBlend) -> Bool {
+        var copy = blend
+        apply(to: &copy)
+        func close(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.001 }
+        return close(copy.tilt, blend.tilt) && close(copy.curve, blend.curve) && close(copy.wave, blend.wave)
+            && close(copy.taper, blend.taper) && (blend.wave == 0 || close(copy.waveCount, blend.waveCount))
+    }
 }
 
 /// How far the seamless color match extends into the foreground photo.
@@ -47,6 +89,32 @@ struct SeamBlend: Hashable, Sendable {
     var edgeStyle: SeamEdgeStyle = .clean
     var colorReach: SeamColorReach = .nearSeam
     var version: Int = SeamBlend.refinedVersion
+    /// How far the seam leans, as a fraction of the overlap: 1 runs corner to corner.
+    /// Measuring against the overlap keeps every tilt clean however narrow the overlap is.
+    var tilt: Double = 0
+    /// Bow at the middle of the seam, as a fraction of the overlap. Positive bulges the
+    /// foreground into its partner; negative bows the other way.
+    var curve: Double = 0
+    /// Wave amplitude, as a fraction of the overlap.
+    var wave: Double = 0
+    /// Number of waves along the seam.
+    var waveCount: Double = 2
+    /// The transition widens toward the end of the seam and narrows toward its start, by the
+    /// same factor; negative reverses it.
+    var taper: Double = 0
+    /// Edge texture strength and size, and which variation of the pattern is drawn.
+    var roughness: Double = 1
+    var textureScale: Double = 1
+    var seed: Double = 0
+    /// Positive lets the darker photo win near the seam, so silhouettes stand in front of
+    /// the other photo's sky. Negative lets the lighter photo win.
+    var luminosity: Double = 0
+    /// Keeps people and objects found by Update Match whole, in whichever photo they belong to.
+    /// New blends turn this on; it is off for saved blends so they keep their look.
+    var protectSubjects: Bool = false
+    /// Widens the transition through calm areas, like sky and water, and tightens it through
+    /// detail. New blends turn this on; it is off for saved blends.
+    var adaptiveWidth: Bool = false
 
     var isRefined: Bool { version >= Self.refinedVersion }
 
@@ -67,6 +135,15 @@ struct SeamBlend: Hashable, Sendable {
         result.offsetX = clamp(finite(offsetX, 0), -1024, 1024)
         result.offsetY = clamp(finite(offsetY, 0), -1024, 1024)
         result.version = clamp(version, 1, Self.refinedVersion)
+        result.tilt = clamp(finite(tilt, 0), -1, 1)
+        result.curve = clamp(finite(curve, 0), -1, 1)
+        result.wave = clamp(finite(wave, 0), 0, 1)
+        result.waveCount = clamp(finite(waveCount, 2), 0.5, 8)
+        result.taper = clamp(finite(taper, 0), -0.9, 0.9)
+        result.roughness = clamp(finite(roughness, 1), 0, 2)
+        result.textureScale = clamp(finite(textureScale, 1), 0.25, 4)
+        result.seed = clamp(finite(seed, 0), 0, 9999)
+        result.luminosity = clamp(finite(luminosity, 0), -1, 1)
         if let analysis, !analysis.isValid { result.analysis = nil }
         return result
     }
@@ -76,6 +153,7 @@ extension SeamBlend: Codable {
     enum CodingKeys: String, CodingKey {
         case targetLayerID, edge, width, position, colorMatch, alignment, offsetX, offsetY, followsDetail, analysis
         case style, edgeStyle, colorReach, version
+        case tilt, curve, wave, waveCount, taper, roughness, textureScale, seed, luminosity, protectSubjects, adaptiveWidth
     }
 
     init(from decoder: Decoder) throws {
@@ -97,6 +175,19 @@ extension SeamBlend: Codable {
         colorReach = value(.colorReach, .nearSeam)
         // Blends saved without a version predate the refined renderer.
         version = value(.version, 1)
+        // Blends saved before shapes and photo awareness keep their look: every new
+        // setting decodes as neutral, including the photo-aware ones new blends turn on.
+        tilt = value(.tilt, 0)
+        curve = value(.curve, 0)
+        wave = value(.wave, 0)
+        waveCount = value(.waveCount, 2)
+        taper = value(.taper, 0)
+        roughness = value(.roughness, 1)
+        textureScale = value(.textureScale, 1)
+        seed = value(.seed, 0)
+        luminosity = value(.luminosity, 0)
+        protectSubjects = value(.protectSubjects, false)
+        adaptiveWidth = value(.adaptiveWidth, false)
     }
 }
 
@@ -148,8 +239,21 @@ struct SeamAnalysis: Hashable, Sendable {
     var softPath: [Double] = []
     /// Whether the photos show the same scene, which selects the automatic style.
     var sameScene: Bool?
+    /// Transition width multipliers along the seam, in the same order as `path`: wider
+    /// through calm areas, tighter through detail.
+    var widthProfile: [Double] = []
+    /// People and objects found in each photo, as 8-bit coverage rows (top to bottom) in
+    /// normalized foreground layer space, `subjectWidth` × `subjectHeight`. The partner is
+    /// mapped into the foreground's space, like the rest of the match.
+    var subjectWidth: Int = 0
+    var subjectHeight: Int = 0
+    var foregroundSubjects: Data?
+    var partnerSubjects: Data?
+
+    static let maxSubjectEdge = 128
 
     var regionCount: Int { regionGain.count / 3 }
+    var hasSubjects: Bool { subjectWidth > 0 && subjectHeight > 0 && (foregroundSubjects != nil || partnerSubjects != nil) }
 
     var isValid: Bool {
         func normalized(_ values: [Double]) -> Bool { values.count <= 2048 && values.allSatisfy { $0.isFinite && (0...1).contains($0) } }
@@ -163,6 +267,16 @@ struct SeamAnalysis: Hashable, Sendable {
             && regionGain.allSatisfy { $0.isFinite && (0.5...2).contains($0) }
             && regionBias.allSatisfy { $0.isFinite && (-0.5...0.5).contains($0) }
             && regionShift.allSatisfy { $0.isFinite && abs($0) <= 1024 }
+            && widthProfile.count <= 2048 && widthProfile.allSatisfy { $0.isFinite && (0.25...4).contains($0) }
+            && subjectsValid
+    }
+
+    private var subjectsValid: Bool {
+        if subjectWidth == 0 && subjectHeight == 0 { return foregroundSubjects == nil && partnerSubjects == nil }
+        let edge = 1...Self.maxSubjectEdge
+        guard edge.contains(subjectWidth), edge.contains(subjectHeight) else { return false }
+        let count = subjectWidth * subjectHeight
+        return [foregroundSubjects, partnerSubjects].allSatisfy { $0 == nil || $0!.count == count }
     }
 
     func matches(_ layer: Layer, _ target: Layer, edge: SeamEdge) -> Bool {
@@ -197,6 +311,7 @@ extension SeamAnalysis: Codable {
     enum CodingKeys: String, CodingKey {
         case foreground, background, edge, gain, bias, shiftX, shiftY, alignmentFound, path
         case regionGain, regionBias, regionShift, softPath, sameScene
+        case widthProfile, subjectWidth, subjectHeight, foregroundSubjects, partnerSubjects
     }
 
     init(from decoder: Decoder) throws {
@@ -216,5 +331,11 @@ extension SeamAnalysis: Codable {
         regionShift = try c.decodeIfPresent([Double].self, forKey: .regionShift) ?? []
         softPath = try c.decodeIfPresent([Double].self, forKey: .softPath) ?? []
         sameScene = try c.decodeIfPresent(Bool.self, forKey: .sameScene)
+        // Matches saved before photo awareness have no width profile or subjects.
+        widthProfile = (try? c.decodeIfPresent([Double].self, forKey: .widthProfile)) ?? []
+        subjectWidth = (try? c.decodeIfPresent(Int.self, forKey: .subjectWidth)) ?? 0
+        subjectHeight = (try? c.decodeIfPresent(Int.self, forKey: .subjectHeight)) ?? 0
+        foregroundSubjects = (try? c.decodeIfPresent(Data.self, forKey: .foregroundSubjects)) ?? nil
+        partnerSubjects = (try? c.decodeIfPresent(Data.self, forKey: .partnerSubjects)) ?? nil
     }
 }

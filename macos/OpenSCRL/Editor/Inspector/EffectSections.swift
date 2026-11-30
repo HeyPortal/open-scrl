@@ -236,7 +236,7 @@ struct TextFillSection: View {
         Section {
             if let gradient {
                 GradientEditor(gradient: gradient, update: { g in controller.updateLayer(id, "Change Text Gradient", coalesce: "text-gradient:\(id)") { $0.text?.fillGradient = g } },
-                               begin: controller.beginGesture, end: controller.endGesture)
+                               begin: controller.beginGesture, end: { _ = controller.endGesture($0) })
             } else {
                 ColorPicker("Color", selection: controller.layerBinding(id, name: "Change Text Color", coalesce: true, fallback: "#111111", get: { $0.text?.fill }, set: { $0.text?.fill = $1 }).hexColor())
             }

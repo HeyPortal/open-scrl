@@ -184,9 +184,118 @@ extension EditorController {
         } else {
             let shared = placed.frame.intersection(target.frame)
             let crossSize = edge.isHorizontal ? shared.width : shared.height
-            placed.image?.seamBlend = SeamBlend(targetLayerID: target.id, edge: edge, width: max(1, min(80, crossSize * 0.65)))
+            var blend = SeamBlend(targetLayerID: target.id, edge: edge, width: max(1, min(80, crossSize * 0.65)))
+            // New joins are photo aware. Saved joins decode with both off to keep their look.
+            blend.protectSubjects = true
+            blend.adaptiveWidth = true
+            placed.image?.seamBlend = blend
         }
         return placed
+    }
+
+    // MARK: - Shape and overlap
+
+    /// Applies a seam shape to one join.
+    func applySeamShape(_ layerID: String, _ preset: SeamShapePreset) {
+        updateLayer(layerID, "Change Seam Shape") { layer in
+            guard var blend = layer.image?.seamBlend else { return }
+            preset.apply(to: &blend)
+            layer.image?.seamBlend = blend
+        }
+    }
+
+    /// Applies a seam shape to every join of the selected Blend Group, in one undo step.
+    func applyBlendGroupShape(_ preset: SeamShapePreset) {
+        guard selectedBlendGroup != nil else { return }
+        updateSelection("Change Blend Shape") { layer in
+            guard var blend = layer.image?.seamBlend else { return }
+            preset.apply(to: &blend)
+            layer.image?.seamBlend = blend
+        }
+    }
+
+    /// Mirrors a join's tilt, bow and taper.
+    func flipSeamShape(_ layerID: String) {
+        updateLayer(layerID, "Flip Seam Shape") { layer in
+            guard var blend = layer.image?.seamBlend else { return }
+            SeamShapePreset.flip(&blend)
+            layer.image?.seamBlend = blend
+        }
+    }
+
+    /// Draws a different variation of the join's edge texture and wave.
+    func varySeamTexture(_ layerID: String) {
+        let seed = Double(Int.random(in: 1...9999))
+        updateLayer(layerID, "Vary Seam Texture") { $0.image?.seamBlend?.seed = seed }
+    }
+
+    /// The join's overlap, as a fraction of the smaller photo across the seam.
+    func seamOverlap(_ layerID: String) -> Double {
+        guard let layer = project.layer(layerID), let blend = layer.image?.seamBlend,
+              let target = project.layer(blend.targetLayerID) else { return 0 }
+        let horizontal = blend.edge.isHorizontal
+        let size = horizontal ? min(layer.width, target.width) : min(layer.height, target.height)
+        let shared = layer.frame.intersection(target.frame)
+        guard !shared.isNull, size > 0 else { return 0 }
+        return (horizontal ? shared.width : shared.height) / size
+    }
+
+    /// Overlap moves photos, so it needs an unrotated, unlocked pair and chain.
+    func canAdjustSeamOverlap(_ layerID: String) -> Bool {
+        guard let layer = project.layer(layerID), let blend = layer.image?.seamBlend,
+              let target = project.layer(blend.targetLayerID),
+              layer.rotation == 0, target.rotation == 0, !target.locked else { return false }
+        return seamChain(from: layerID).allSatisfy { project.layer($0)?.locked == false }
+    }
+
+    /// The photo and every photo blended over it, directly or through other joins.
+    private func seamChain(from layerID: String) -> [String] {
+        guard let location = project.locate(layer: layerID) else { return [] }
+        let layers = project.slides[location.slide].layers
+        var chain = [layerID], index = 0
+        while index < chain.count {
+            let id = chain[index]
+            for layer in layers where layer.image?.seamBlend?.targetLayerID == id && !chain.contains(layer.id) {
+                chain.append(layer.id)
+            }
+            index += 1
+        }
+        return chain
+    }
+
+    /// Moves the photo, and every photo after it in the chain, so the join overlaps by
+    /// `fraction` of the smaller photo. The other joins keep their overlap; in a Blend Group
+    /// they also keep their match.
+    func setSeamOverlap(_ layerID: String, to fraction: Double) {
+        guard canAdjustSeamOverlap(layerID), let layer = project.layer(layerID), let blend = layer.image?.seamBlend,
+              let target = project.layer(blend.targetLayerID) else { return }
+        let horizontal = blend.edge.isHorizontal
+        let size = horizontal ? min(layer.width, target.width) : min(layer.height, target.height)
+        let overlap = clamp(fraction, 0.05, 0.8) * size
+        let delta: Double
+        switch blend.edge {
+        case .left: delta = target.frame.maxX - overlap - layer.x
+        case .right: delta = target.frame.minX + overlap - layer.frame.maxX
+        case .top: delta = target.frame.maxY - overlap - layer.y
+        case .bottom: delta = target.frame.minY + overlap - layer.frame.maxY
+        }
+        guard abs(delta) > 0.001 else { return }
+        let chain = seamChain(from: layerID)
+        perform("Adjust Blend Overlap") { p in
+            for id in chain { p.updateLayer(id) { if horizontal { $0.x += delta } else { $0.y += delta } } }
+        }
+    }
+
+    /// After an overlap drag, rematches every join in the chain whose photos moved. The match
+    /// joins the drag's undo step.
+    func finishSeamOverlap(_ layerID: String) {
+        let stale = seamChain(from: layerID).filter { id in
+            guard let layer = project.layer(id), let blend = layer.image?.seamBlend,
+                  let target = project.layer(blend.targetLayerID) else { return false }
+            return blend.analysis?.matches(layer, target, edge: blend.edge) != true
+        }
+        guard !stale.isEmpty else { return }
+        updateSeamMatches(stale, completingCreation: true)
     }
 
     func removeSeamBlend(_ layerID: String) {
@@ -245,6 +354,7 @@ extension EditorController {
                 let source = ExportImageSource(media: media)
                 await source.preparePosters(for: matchAssets)
                 var results: [String: SeamAnalysis] = [:]
+                let subjects = SeamSubjects.Cache()
                 for id in requests {
                     guard !Task.isCancelled else { break }
                     guard let layer = startedProject.layer(id), let blend = layer.image?.seamBlend,
@@ -252,7 +362,8 @@ extension EditorController {
                           let targetLocation = startedProject.locate(layer: target.id) else { continue }
                     let foreground = SceneItem(layer: layer, slideIndex: location.slide, origin: startedProject.globalFrame(of: layer, slide: location.slide).origin)
                     let background = SceneItem(layer: target, slideIndex: targetLocation.slide, origin: startedProject.globalFrame(of: target, slide: targetLocation.slide).origin)
-                    results[id] = SeamRenderer.analyze(foreground: foreground, target: background, edge: blend.edge, images: source, assets: startedProject.assetsByID)
+                    results[id] = SeamRenderer.analyze(foreground: foreground, target: background, edge: blend.edge, images: source,
+                                                       assets: startedProject.assetsByID, subjects: subjects)
                 }
                 return results
             }

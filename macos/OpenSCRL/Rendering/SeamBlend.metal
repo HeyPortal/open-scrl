@@ -147,22 +147,59 @@ float seamSmoother(float t) {
     return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
 }
 
-// x: signed distance to the seam in output pixels, positive toward the foreground.
-// y: normalized position along the seam. z, w: overlap room on the partner and foreground sides.
-float4 seamGeometry(float2 coord, coreimage::sampler path, float4 size, float4 bounds, float2 seam) {
+// Where a pixel sits relative to the seam.
+struct SeamPoint {
+    // Signed distance to the seam in output pixels, positive toward the foreground,
+    // measured across the shaped seam.
+    float d;
+    // Normalized position along the seam.
+    float along;
+    // Overlap room on the partner and foreground sides, in the same units as d.
+    float roomPartner;
+    float roomFore;
+    // The adaptive width and taper at this point.
+    float widthScale;
+};
+
+// seam: position, path samples. shape: tilt, curve and wave as fractions of the overlap,
+// then the wave count. extra: taper, wave phase. The path holds the detail cut offset in r
+// and the adaptive width multiplier in g.
+SeamPoint seamGeometry(float2 coord, coreimage::sampler path, float4 size, float4 bounds, float2 seam,
+                       float4 shape, float2 extra) {
     // Core Image is y-up; saved geometry and paths are y-down.
     float2 local = float2(coord.x, size.y - coord.y);
     bool horizontal = size.z > 0.5f;
     float cross = horizontal ? local.x : local.y;
     float minCross = horizontal ? bounds.x : bounds.y;
-    float crossSize = horizontal ? bounds.z : bounds.w;
-    float along = clamp(((horizontal ? local.y : local.x) - (horizontal ? bounds.y : bounds.x)) /
-                        (horizontal ? bounds.w : bounds.z), 0.0f, 1.0f);
-    float pathValue = path.sample(path.transform(float2(along * (seam.y - 1.0f) + 0.5f, 0.5f))).r;
-    float boundary = minCross + clamp(seam.x + pathValue - 0.5f, 0.05f, 0.95f) * crossSize;
-    float before = boundary - minCross, after = minCross + crossSize - boundary;
+    float crossSize = max(horizontal ? bounds.z : bounds.w, 0.0001f);
+    float alongSize = max(horizontal ? bounds.w : bounds.z, 0.0001f);
+    float along = clamp(((horizontal ? local.y : local.x) - (horizontal ? bounds.y : bounds.x)) / alongSize, 0.0f, 1.0f);
+    float4 profile = path.sample(path.transform(float2(along * (seam.y - 1.0f) + 0.5f, 0.5f)));
+    // Shape terms, as fractions of the overlap, so a full tilt runs corner to corner however
+    // narrow the overlap is: a tilt, a bow that is zero at both ends, and a wave.
+    float t = along - 0.5f;
+    float ratio = alongSize / crossSize;
+    float angle = 6.2831853f * shape.w * along + extra.y;
+    float offset = shape.x * t + shape.y * 0.4f * (1.0f - 4.0f * t * t) + shape.z * 0.25f * sin(angle);
+    float position = seam.x + profile.r - 0.5f + offset;
+    float clamped = clamp(position, 0.05f, 0.95f);
+    // The boundary's slope, in pixels across per pixel along. Dividing distances by its
+    // length keeps the transition width true on tilted and curved seams.
+    float slope = clamped == position
+        ? (shape.x - 3.2f * shape.y * t + 1.5707963f * shape.z * shape.w * cos(angle)) / ratio
+        : 0.0f;
+    float norm = sqrt(1.0f + slope * slope);
+    float boundary = minCross + clamped * crossSize;
+    float before = (boundary - minCross) / norm, after = (minCross + crossSize - boundary) / norm;
     bool forward = size.w > 0.0f;
-    return float4((cross - boundary) * size.w, along, forward ? before : after, forward ? after : before);
+    SeamPoint point;
+    point.d = (cross - boundary) * size.w / norm;
+    point.along = along;
+    point.roomPartner = forward ? before : after;
+    point.roomFore = forward ? after : before;
+    // Taper scales one end up and the other down by the same factor.
+    point.widthScale = max(0.25f, profile.g) * exp2(extra.x * 1.2f * (2.0f * along - 1.0f));
+    return point;
 }
 
 float seamHash(int2 p) {
@@ -190,20 +227,32 @@ float seamFBM(float2 p) {
     return sum / 0.9375f;
 }
 
+// Four unrotated octaves that stay stretched along y, roughly within [-1, 1].
+float seamStreaks(float2 p) {
+    float sum = 0.0f, amplitude = 0.5f;
+    for (int i = 0; i < 4; ++i) {
+        sum += amplitude * seamValueNoise(p);
+        p = p * float2(2.0f, 1.3f) + 11.0f;
+        amplitude *= 0.5f;
+    }
+    return sum / 0.9375f;
+}
+
 // Aligns and color-matches the foreground. Both corrections are strongest at the seam and
 // fade with distance, so the photo returns to its original pixels away from the overlap.
 // seam: position, path samples, regions, alignment reach (px). tone: color match, color
 // reach (px; 0 matches the whole photo). The profile holds gain, bias and shift rows.
+// shape and extra describe the seam's shape, as in seamGeometry.
 [[stitchable]] float4 seamPrepare(coreimage::sampler source, coreimage::sampler path, coreimage::sampler profile,
-                                  float4 size, float4 bounds, float4 seam, float4 tone,
+                                  float4 size, float4 bounds, float4 seam, float4 tone, float4 shape, float2 extra,
                                   coreimage::destination destination) {
     float2 coord = destination.coord();
     if (any(coord < float2(0.0f)) || any(coord >= size.xy)) return float4(0.0f);
     float4 original = source.sample(source.transform(coord));
     if (original.a <= 0.0f) return original;
-    float4 geometry = seamGeometry(coord, path, size, bounds, seam.xy);
-    float d = geometry.x;
-    float region = geometry.y * (seam.z - 1.0f) + 0.5f;
+    SeamPoint geometry = seamGeometry(coord, path, size, bounds, seam.xy, shape, extra);
+    float d = geometry.d;
+    float region = geometry.along * (seam.z - 1.0f) + 0.5f;
     float alignRamp = d <= 0.0f ? 1.0f : 1.0f - seamSmoother(d / max(seam.w, 1.0f));
     float colorRamp = tone.y <= 0.0f || d <= 0.0f ? 1.0f : 1.0f - seamSmoother(d / tone.y);
     float4 pixel = original;
@@ -233,6 +282,21 @@ float seamFBM(float2 p) {
     return float4((0.5f + 0.5f * difference) * weight, weight);
 }
 
+// The photo-aware guide. r compares brightness across the seam (0.5 where both photos are
+// equally bright, higher where the partner is brighter). g and b hold the subjects found in
+// the foreground and in the partner, which arrive as gray images.
+[[stitchable]] float4 seamGuide(coreimage::sample_t fore, coreimage::sample_t back,
+                                coreimage::sample_t foreSubject, coreimage::sample_t backSubject) {
+    float key = 0.5f;
+    if (fore.a > 0.0f && back.a > 0.0f) {
+        float3 luma = float3(0.2126f, 0.7152f, 0.0722f);
+        float la = dot(clamp(fore.rgb / fore.a, 0.0f, 1.0f), luma);
+        float lb = dot(clamp(back.rgb / back.a, 0.0f, 1.0f), luma);
+        key = 0.5f + 0.5f * (lb - la);
+    }
+    return float4(key, clamp(foreSubject.r, 0.0f, 1.0f), clamp(backSubject.r, 0.0f, 1.0f), 1.0f);
+}
+
 float3 seamBand(coreimage::sampler level, float2 coord) {
     float4 value = level.sample(level.transform(coord));
     return value.a > 0.0001f ? (value.rgb / value.a - 0.5f) * 2.0f : float3(0.0f);
@@ -247,12 +311,16 @@ float seamStep(float d, float width) {
 // Where the partner fully covers, the result replaces both photos; along its soft edges the
 // foreground falls back to an alpha mask over the partner drawn beneath.
 // seam: position, path samples, detail width (px), soft. bands: first sigma (px), levels,
-// softness. style: edge kind, amplitude (px), noise scale (project units). unit: pixels per
-// project unit, so textures stay attached to the layer at every zoom.
+// softness. style: edge kind, amplitude (px), noise scale (project units), variation seed.
+// unit: pixels per project unit, so textures stay attached to the layer at every zoom.
+// shape: tilt, curve, wave, wave count. extra: taper, wave phase. aware: luminosity
+// priority, subject protection, guide present, transition width (px).
 [[stitchable]] float4 seamComposite(coreimage::sampler prepared, coreimage::sampler partner, coreimage::sampler path,
                                     coreimage::sampler level1, coreimage::sampler level2, coreimage::sampler level3,
                                     coreimage::sampler level4, coreimage::sampler level5, coreimage::sampler level6,
+                                    coreimage::sampler guide,
                                     float4 size, float4 bounds, float4 seam, float4 bands, float4 style, float2 unit,
+                                    float4 shape, float4 extra, float4 aware,
                                     coreimage::destination destination) {
     float2 coord = destination.coord();
     if (any(coord < float2(0.0f)) || any(coord >= size.xy)) return float4(0.0f);
@@ -260,22 +328,51 @@ float seamStep(float d, float width) {
     float4 b = partner.sample(partner.transform(coord));
     float covered = b.a;
     if (covered <= 0.0f) return a;
-    float4 geometry = seamGeometry(coord, path, size, bounds, seam.xy);
-    float d = geometry.x;
-    float room = max(0.0f, min(geometry.z, geometry.w));
+    SeamPoint geometry = seamGeometry(coord, path, size, bounds, seam.xy, shape, extra.xy);
+    float d0 = geometry.d;
+    float d = d0;
+    float room = max(0.0f, min(geometry.roomPartner, geometry.roomFore));
+    float widthScale = geometry.widthScale;
+    float reach = max(1.0f, aware.w * widthScale);
+    // Distance to the nearer end of the overlap, where one photo stops. Anything that moves
+    // the seam fades out before an end, so it never exposes a photo's hard edge.
+    float ends = min(geometry.roomPartner + d0, geometry.roomFore - d0);
+    float4 g = float4(0.5f, 0.0f, 0.0f, 1.0f);
+    if (aware.z > 0.5f) {
+        g = guide.sample(guide.transform(coord));
+        // Positive priority: where the partner is brighter the darker foreground wins, and
+        // where the foreground is brighter the darker partner wins. Negative favors light.
+        d += aware.x * 2.5f * reach * (g.r * 2.0f - 1.0f) * smoothstep(0.0f, reach, ends);
+    }
     float2 local = float2(coord.x, size.y - coord.y) / unit;
+    // Each variation reads a different, bounded part of the noise field.
+    float2 p = local + float2(fmod(style.w, 97.0f) * 37.0f, fmod(style.w, 89.0f) * 53.0f);
     int kind = int(style.x + 0.5f);
-    // Organic drifts in two dimensions, like mist.
-    if (kind == 1) d += style.y * seamFBM(local / style.z);
+    float texture = 0.0f;
+    if (kind == 1) {
+        // Organic drifts in two dimensions, like mist.
+        texture = seamFBM(p / style.z);
+    } else if (kind == 3) {
+        // Brush varies quickly along the seam and slowly across it, like dry bristles.
+        float2 q = size.z > 0.5f ? float2(p.y, p.x) : p;
+        texture = seamStreaks(float2(q.x / (style.z * 0.15f), q.y / (style.z * 2.0f)));
+    } else if (kind == 4) {
+        // Grain dissolves the photos into each other in fine, rounded specks, clumped by
+        // coarser noise. Rotating the fine noise keeps the specks off the pixel grid.
+        float2 r = float2(p.x * 0.8f - p.y * 0.6f, p.x * 0.6f + p.y * 0.8f) / style.z;
+        float fine = 0.6f * seamValueNoise(r) + 0.4f * seamValueNoise(r * 2.3f + 31.0f);
+        texture = clamp(1.1f * fine + 0.35f * seamValueNoise(p / (style.z * 4.0f)), -1.0f, 1.0f);
+    }
+    d += style.y * texture * smoothstep(0.0f, max(reach, style.y), ends);
     float3 fore = a.a > 0.0f ? clamp(a.rgb / a.a, 0.0f, 1.0f) : float3(0.0f);
     float3 back = clamp(b.rgb / b.a, 0.0f, 1.0f);
-    float mask = seamStep(d, max(1.0f, min(seam.z, 2.0f * room)));
+    float mask = seamStep(d, max(1.0f, min(seam.z * widthScale, 2.0f * room)));
     float3 result = mix(back, fore, mask);
     if (seam.w > 0.5f) {
         int levels = int(bands.y + 0.5f);
         float sigma = bands.x, previous = mask;
         for (int i = 1; i <= levels; ++i) {
-            float width = max(1.0f, min(max(seam.z, 4.0f * sigma * bands.z), 2.0f * room));
+            float width = max(1.0f, min(max(seam.z, 4.0f * sigma * bands.z) * widthScale, 2.0f * room));
             float next = seamStep(d, width);
             float3 band = i == 1 ? seamBand(level1, coord) : i == 2 ? seamBand(level2, coord)
                         : i == 3 ? seamBand(level3, coord) : i == 4 ? seamBand(level4, coord)
@@ -286,25 +383,35 @@ float seamStep(float d, float width) {
         }
         mask = previous;
     }
+    if (aware.z > 0.5f && aware.y > 0.5f) {
+        // A subject keeps the photo it belongs to, laid over the finished blend with a soft
+        // matte. Each fades out before its own photo ends, and the foreground wins a tie.
+        float foreSubject = smoothstep(0.25f, 0.75f, g.g) * smoothstep(0.0f, reach, geometry.roomPartner + d0);
+        float backSubject = smoothstep(0.25f, 0.75f, g.b) * (1.0f - foreSubject) * smoothstep(0.0f, reach, geometry.roomFore - d0);
+        result = mix(mix(result, back, backSubject), fore, foreSubject);
+        mask = mix(mix(mask, 0.0f, backSubject), 1.0f, foreSubject);
+    }
     float4 feathered = a * (1.0f - covered * (1.0f - mask));
     float solid = smoothstep(0.96f, 1.0f, covered) * a.a;
     return mix(feathered, float4(clamp(result, 0.0f, 1.0f), 1.0f), solid);
 }
 
 // Screens a soft bloom of the blended pixels over the seam, in linear light.
-// seam: position, path samples. glow: strength, width (px), bloom gain.
+// seam: position, path samples. glow: strength, width (px), bloom gain. shape and extra
+// describe the seam's shape, as in seamGeometry.
 [[stitchable]] float4 seamGlow(coreimage::sampler composite, coreimage::sampler bloom, coreimage::sampler path,
-                               float4 size, float4 bounds, float4 seam, float4 glow,
+                               float4 size, float4 bounds, float4 seam, float4 glow, float4 shape, float2 extra,
                                coreimage::destination destination) {
     float2 coord = destination.coord();
     if (any(coord < float2(0.0f)) || any(coord >= size.xy)) return float4(0.0f);
     float4 pixel = composite.sample(composite.transform(coord));
     if (pixel.a <= 0.0f) return pixel;
-    float4 geometry = seamGeometry(coord, path, size, bounds, seam.xy);
-    float d = geometry.x;
-    float amount = glow.x * exp(-0.5f * (d / glow.y) * (d / glow.y));
+    SeamPoint geometry = seamGeometry(coord, path, size, bounds, seam.xy, shape, extra);
+    float d = geometry.d;
+    float spread = max(1.0f, glow.y * geometry.widthScale);
+    float amount = glow.x * exp(-0.5f * (d / spread) * (d / spread));
     // The foreground ends at the partner-side edge of the overlap; fade out before it.
-    amount *= smoothstep(0.0f, 1.0f, (d + geometry.z) / max(1.0f, 0.6f * geometry.z));
+    amount *= smoothstep(0.0f, 1.0f, (d + geometry.roomPartner) / max(1.0f, 0.6f * geometry.roomPartner));
     if (amount <= 0.0005f) return pixel;
     float4 light = bloom.sample(bloom.transform(coord));
     float3 lightColor = light.a > 0.0f ? seamLinear(clamp(light.rgb / light.a, 0.0f, 1.0f)) : float3(0.0f);

@@ -39,6 +39,8 @@ extension Layer {
         case .image(var p):
             p.cornerRadius *= k; p.strokeWidth *= k
             p.seamBlend?.width *= k
+            // Edge textures are sized in project units; keep them in proportion to the photo.
+            if let scale = p.seamBlend?.textureScale { p.seamBlend?.textureScale = clamp(scale * k, 0.25, 4) }
             p.seamBlend?.offsetX *= sx; p.seamBlend?.offsetY *= sy
             p.seamBlend?.analysis = nil
             result.content = .image(p)

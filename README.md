@@ -86,7 +86,7 @@ in the browser and waits for unfinished edits before offering an update.
 ![A Florida carousel in Open-SCRL for Mac.](docs/images/mac-editor.webp)
 
 A separate SwiftUI app in [`macos/`](./macos). Projects are `.openscrl` files, and it adds
-Photos import, AirDrop sharing, and Blend Photos for seamless joins between pictures.
+Photos import, AirDrop sharing, and Blend Photos for shaped, photo-aware joins between pictures.
 [More details](./docs/mac.md).
 
 [Download the latest DMG](https://github.com/HeyPortal/open-scrl/releases/latest) (macOS 27,

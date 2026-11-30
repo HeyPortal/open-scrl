@@ -182,17 +182,21 @@ final class ProjectDocument: Document {
 
     var isInGesture: Bool { gestureBase != nil }
 
-    func endGesture(_ actionName: String, undoManager: UndoManager?) {
-        guard let base = gestureBase else { return }
+    /// Returns whether the gesture changed the project and registered an undo step.
+    @discardableResult
+    func endGesture(_ actionName: String, undoManager: UndoManager?) -> Bool {
+        guard let base = gestureBase else { return false }
         let final = project
         gesturePreview = nil
         gestureBase = nil
         coalesceKey = nil
-        if !base.hasSameContent(as: final) {
+        let changed = !base.hasSameContent(as: final)
+        if changed {
             project = final
             registerUndo(restoring: base, actionName: actionName, undoManager: undoManager)
         }
         canvasRevision &+= 1
+        return changed
     }
 
     func cancelGesture() {
