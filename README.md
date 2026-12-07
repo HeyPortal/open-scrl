@@ -33,10 +33,14 @@ Create a carousel or pick up a saved project from the [home screen](docs/images/
 <sub>Slides 4 and 5 are one photo. Wide shots can span slides and line up at the seams.</sub>
 
 - 25 grid layouts, with gap and margin you can change after the photos are in
-- Text with outlines, shadows, gradients, and highlight boxes
+- Text with outlines, shadows, gradients, and highlight boxes, in bundled,
+  [imported, or Google fonts](docs/custom-fonts.md)
 - Photo masks, borders, and blurred-photo backgrounds
+- Alignment and equal-spacing snapping while you drag
 - [Media sorting and shape filters](docs/media-library.md) for finding photos in larger libraries
 - [Export settings](docs/web-export.md) for PNG/JPEG, resolution, slide selection, and MP4 animations
+- [HDR export](docs/web-photo-export.md) that keeps the bright highlights of iPhone and other HDR photos
+- [Project backups](docs/web-photo-export.md) you can restore on another browser or device
 - A phone preview of the feed, story, and profile grid crop
 
 <table>
@@ -46,22 +50,24 @@ Create a carousel or pick up a saved project from the [home screen](docs/images/
   </tr>
 </table>
 
-## What's new in 2.0
+## What's new
 
-[Open-SCRL 2.0 for Web](https://github.com/HeyPortal/open-scrl/releases/tag/web-v2.0.0)
-is a redesign of the web app on desktop and phones:
+[Open-SCRL 2.1 for Web](https://github.com/HeyPortal/open-scrl/releases/tag/web-v2.1.0):
 
-- **A new look.** A calm dark design with floating tool and Properties cards, a slide
-  timeline, and the Mac app's icon as the web logo.
-- **Home screen.** Create a carousel from one row or start from a photo grid. Recent
-  projects show as strips of their opening slides, with search, sorting, and grid or
-  list views.
-- **Export.** Preview the whole carousel as one panorama, pick slides, choose PNG or
-  JPEG, size and quality, rename the download, and cancel at any time.
-- **Phone editor.** Touch sheets, pinch to zoom, two-finger scale and rotate, and more
-  reliable photo and text selection.
-- **Safer updates.** Updates wait until saving, imports, exports, and edits in
-  progress have finished.
+- **HDR export.** Choose **HDR** in Export to keep the highlights of iPhone HEIC and
+  HDR JPEG photos. It runs in the browser, including on GitHub Pages; nothing is
+  uploaded. Slides without HDR photos save as standard JPEGs and animations as MP4.
+- **Project backups.** **Backup project** saves an editable `.openscrl` file with
+  your original photos; **Restore backup** on the home screen opens it as a new project.
+- **Fonts.** Import your own font files or download Google Fonts.
+- **Faster MP4 export**, equal-spacing snapping, media sorting and filters, and
+  haptics and swipe-to-add slides on phones.
+
+[Open-SCRL for Mac 0.6.0](https://github.com/HeyPortal/open-scrl/releases/tag/macos-v0.6.0)
+adds HDR export, links imported media instead of copying it, and brings shaped,
+photo-aware seam blends, equal-spacing snapping, and media sorting. The
+[2.0 release](https://github.com/HeyPortal/open-scrl/releases/tag/web-v2.0.0) was the
+web redesign.
 
 ## On your phone
 
@@ -77,8 +83,10 @@ sideways to put the tools beside the canvas.
   </tr>
 </table>
 
-Export one slide or a whole carousel as downloaded files. The app saves projects
-in the browser and waits for unfinished edits before offering an update.
+Export one slide or a whole carousel as downloaded files, or share them straight
+from the export sheet where the browser supports it. Pull past the last slide to
+add a new one, and feel light haptics as layers snap and select. The app saves
+projects in the browser and waits for unfinished edits before offering an update.
 [Mobile controls and limitations](./docs/mobile.md).
 
 ## Mac app
@@ -86,7 +94,8 @@ in the browser and waits for unfinished edits before offering an update.
 ![A Florida carousel in Open-SCRL for Mac.](docs/images/mac-editor.webp)
 
 A separate SwiftUI app in [`macos/`](./macos). Projects are `.openscrl` files, and it adds
-Photos import, AirDrop sharing, and Blend Photos for shaped, photo-aware joins between pictures.
+Photos import, AirDrop sharing, Blend Photos for shaped, photo-aware joins between pictures,
+and [HDR export](docs/mac.md#adaptive-hdr-still-export) to JPEG and HEIC.
 [More details](./docs/mac.md).
 
 [Download the latest DMG](https://github.com/HeyPortal/open-scrl/releases/latest) (macOS 27,
@@ -96,10 +105,10 @@ Apple silicon). Builds aren't notarized yet, so allow the first launch in
 ## Your data
 
 The web app saves everything in your browser. **Clearing the site's data deletes your
-projects.** The Mac app saves each project in an `.openscrl` file with the photos and
-videos on its slides; the rest of its media library links to your original files
-([media storage](docs/mac.md#media-storage)). The two apps can't open each other's
-projects yet.
+projects**, so use **Backup project** in Export to keep a copy. The Mac app saves each
+project in an `.openscrl` file with the photos and videos on its slides; the rest of its media library links to your original files
+([media storage](docs/mac.md#media-storage)). Web backups and Mac projects both use
+`.openscrl`, but the two apps can't open each other's files yet.
 
 ## Development
 
@@ -139,6 +148,10 @@ See [Hosting](docs/hosting.md) for GitHub Pages deployment and other static host
 Run unit tests with `bun run test`, not `bun test`: the latter starts Bun's own test
 runner instead of Vitest.
 
+HDR export works entirely in the browser. On macOS, `bun run dev` also mounts an
+optional Swift helper for the few HDR formats the browser can't read; check it with
+`bun run test:hdr`. Hosted builds never call it. See [Photo export](docs/web-photo-export.md).
+
 ### Mac app
 
 Open `macos/OpenSCRL.xcodeproj` in Xcode 27 on macOS 27 and run it, or build from the
@@ -177,5 +190,7 @@ The Mac screenshot uses Florida photos from Unsplash by
 
 ## License
 
-[MIT](./LICENSE); [screenshot imagery has separate licenses](docs/screenshot-credits.md). The web app's HDR export loads libheif and libde265 (LGPL-3.0) on demand; their notices ship at [`public/licenses/hdr-codecs.txt`](public/licenses/hdr-codecs.txt).
+[MIT](./LICENSE); [screenshot imagery has separate licenses](docs/screenshot-credits.md).
+The web app's HDR export loads libheif and libde265 (LGPL-3.0) on demand; their notices
+ship in [`public/licenses/hdr-codecs.txt`](public/licenses/hdr-codecs.txt).
 Not affiliated with SCRL or Instagram.
