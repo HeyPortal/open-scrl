@@ -4,16 +4,40 @@ Every release of Open-SCRL for Mac, newest first. Each version is published on t
 [Releases page](https://github.com/HeyPortal/open-scrl/releases) with its disk image,
 checksums, and a copy of this changelog.
 
-## 0.5.7 — 2026-11-18 (build 9)
+## 0.6.0 — 2026-12-07 (build 10)
 
-Space layers evenly as you drag, and find photos faster in large libraries.
+Export HDR photos with their highlights intact, keep projects small with linked media, shape photo-aware seam blends, and arrange slides faster with equal-spacing snapping and library filters.
 
-- Moving or resizing a layer snaps it so its gap to a neighbour matches another gap on the slide, or centres it between two neighbours. Pink measurements mark every equal gap while the snap holds and fade when you let go.
-- Equal spacing uses the same snap distance as alignment guides, and the nearer snap wins. Hold ⌘ or turn off snapping in Settings to place layers freely.
-- Sort the Media sidebar by filename (A→Z or Z→A, with IMG_2 before IMG_10) or group it by file type. The default keeps import order.
-- Filter Media by shape (Square, Vertical, Horizontal). Filters combine, and Clear Filters keeps your sort. The Blend Group media menu follows the chosen sort.
+### Adaptive HDR still export
 
-[Changes since 0.5.6](https://github.com/HeyPortal/open-scrl/compare/macos-v0.5.6...macos-v0.5.7)
+- Turn on **Keep HDR highlights** in the export sheet or **Settings ▸ Export** when **Still slides** is set to JPEG or HEIC. Exported stills preserve the bright highlights of HDR photos while keeping the regular standard-range export as their base.
+- Masks, text, shapes, borders, and blended seams stay aligned with the highlights, and opaque overlays cover HDR highlights beneath them.
+- The export sheet shows how many slides contain HDR photos, and the completion message reports which slides exported as HDR. The same preference applies to carousel export, single-slide export, and **Share Carousel**.
+- In mixed carousels, slides without HDR photos export as standard images and animated slides export as MP4. HDR applies to JPEG and HEIC stills only (not PNG or MP4), the editor canvas stays a standard preview, exporting with HDR turned on requires at least one still slide with an HDR photo, and HDR output has not been tested through Instagram.
+
+### Linked media and smaller projects
+
+- Importing photos and videos from a folder or drive now links to the original files instead of copying everything into the project.
+- Saving stores only the media used on slides (including slide backgrounds and hidden layers) inside the `.openscrl` file, so projects still open on another Mac and share over AirDrop. Unused items stay linked and take no space in the project.
+- Photos-library imports link to Photos. Open-SCRL asks for Photos access the first time it needs to show or reload one; links to Photos work only on the Mac where they were created. Pasted images and files dragged from temporary places are kept only while they are on a slide.
+- Media tiles show a link badge for linked items and a warning when an original cannot be found, such as on a disconnected drive. Right-click a tile for **Show in Finder** or **Locate Original…**; locating one file also relinks other matching missing files in that folder, and re-importing an original relinks it too.
+- Projects saved by earlier versions keep all their previously copied media. When unused copies exist, the Media sidebar shows their size and offers **Remove Unused Copies…** to free space without touching files elsewhere on your Mac. Earlier versions of Open-SCRL show linked-only items as missing, and saving there drops the links while keeping used slide media intact.
+
+### Shaped, photo-aware seam blends
+
+- Shape Blend Group joins with **Straight**, **Diagonal**, **Arc**, **Wave**, or **Sweep** presets, then adjust **Tilt**, **Curve**, **Wave**, **Taper**, and **Flip Shape**. Use **All Shapes** to apply one shape across a whole Blend Group, and **Overlap** to shift the photo (and later photos in the blend) for more room and re-match in one undo step.
+- Two new textured edge styles — **Brush** (dry-brush streaks) and **Grain** (fine dissolve) — join **Clean**, **Organic**, and **Glow**, with **Roughness**, **Texture Size**, and **Vary Texture** controls. Textured edges fade cleanly before either photo's edge.
+- Three photo-aware options run during **Update Match**: **Protect People and Objects** keeps people and foreground subjects whole and routes the cut around them; **Adaptive Width** widens the transition through calm areas like sky or water and tightens it over detail; and **Light and Shadow** lets darker or brighter areas win near the seam.
+- New blends turn on **Protect People and Objects** and **Adaptive Width** by default. Existing saved blends keep their original appearance until you edit their blend settings or geometry, or choose **Update Match**.
+
+### Equal spacing and Media sorting
+
+- Moving or resizing a layer snaps it so its gap to a neighbor matches another gap on the slide, or centers it between two neighbors. Pink measurements mark every equal gap while the snap holds and fade when you let go.
+- Equal spacing uses the same snap distance as alignment guides, and the nearer snap wins. Hold **⌘** or turn off snapping in Settings to place layers freely.
+- Sort the Media sidebar by filename (**Filename A→Z** or **Filename Z→A**, with `IMG_2` before `IMG_10`) or group it by **File type**. The default keeps import order.
+- Filter Media by shape (**Square**, **Vertical**, **Horizontal**). Filters combine, **Clear Filters** keeps your sort, and the Blend Group media menu follows the chosen sort.
+
+[Changes since 0.5.6](https://github.com/HeyPortal/open-scrl/compare/macos-v0.5.6...macos-v0.6.0)
 
 ## 0.5.6 — 2026-10-08 (build 8)
 
