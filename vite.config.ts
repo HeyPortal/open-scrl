@@ -32,11 +32,11 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
-        globIgnores: ['**/heic2any-*.js', '**/export.worker-*.js', '**/zip-*.js'],
+        globIgnores: ['**/heic2any-*.js', '**/export.worker-*.js', '**/zip-*.js', '**/heif.worker-*.js', '**/libheif-bundle-*.js'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         runtimeCaching: [
           {
-            urlPattern: ({ url, sameOrigin }) => sameOrigin && /\/(?:assets\/)?(?:heic2any|export\.worker|zip)[^/]*\.js$/.test(url.pathname),
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && /\/(?:assets\/)?(?:heic2any|export\.worker|zip|heif\.worker|libheif-bundle)[^/]*\.js$/.test(url.pathname),
             handler: 'CacheFirst',
             options: { cacheName: 'optional-editor-tools', expiration: { maxEntries: 8, maxAgeSeconds: 60 * 60 * 24 * 30 } },
           },
