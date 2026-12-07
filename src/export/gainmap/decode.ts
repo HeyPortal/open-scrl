@@ -1,7 +1,9 @@
 import { orientPixels } from './orientation';
-import { linear, normalizeGain, UnsupportedHDRInput } from './metadata';
+import { COMMON_STOPS, linear, MAX_PIXELS, normalizeGainRGB, OUTPUT_OFFSET, UnsupportedHDRInput } from './metadata';
 import { parseGainJPEG } from './jpeg';
 import type { GainPixels } from './heif';
+
+const SRGB_LINEAR = Float64Array.from({ length: 256 }, (_, i) => linear(i / 255));
 
 export function surface(width: number, height: number) {
   const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
@@ -33,15 +35,40 @@ export async function decodeGainMap(source: Blob, preview: Blob, signal?: AbortS
   if (container.startsWith('ftyp')) {
     const result = await heif(bytes.buffer, signal);
     if (!result) return null;
+    if (result.width < 1 || result.height < 1 || result.width * result.height > MAX_PIXELS) {
+      throw new Error('HEIC gain map exceeds the decode limit.');
+    }
     const { canvas, ctx } = surface(result.width, result.height);
-    ctx.putImageData(new ImageData(result.data, result.width, result.height), 0, 0);
+    const base = await createImageBitmap(preview);
+    try {
+      ctx.drawImage(base, 0, 0, canvas.width, canvas.height);
+      const sdr = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      const pixels = new ImageData(result.data, result.width, result.height);
+      for (let p = 0; p < pixels.data.length; p += 4) {
+        const g = pixels.data[p];
+        if (g === 0) continue;
+        const gain = 2 ** (g / 255 * COMMON_STOPS);
+        const sdrY = .2126 * SRGB_LINEAR[sdr[p]] + .7152 * SRGB_LINEAR[sdr[p + 1]] + .0722 * SRGB_LINEAR[sdr[p + 2]];
+        const outLog = Math.log2(Math.max(1, (sdrY * gain + OUTPUT_OFFSET) / (sdrY + OUTPUT_OFFSET)));
+        const value = Math.min(255, Math.round(255 * Math.min(1, outLog / COMMON_STOPS)));
+        pixels.data[p] = pixels.data[p + 1] = pixels.data[p + 2] = value;
+        pixels.data[p + 3] = 255;
+      }
+      ctx.putImageData(pixels, 0, 0);
+    } finally { base.close(); }
     return canvas;
   }
   const jpeg = parseGainJPEG(bytes);
   if (!jpeg) return null;
   const decoded = await createImageBitmap(new Blob([jpeg.gain]), { colorSpaceConversion: 'none' });
-  const raw = surface(decoded.width, decoded.height);
-  raw.ctx.drawImage(decoded, 0, 0); decoded.close();
+  let raw: ReturnType<typeof surface>;
+  try {
+    if (decoded.width < 1 || decoded.height < 1 || decoded.width * decoded.height > MAX_PIXELS) {
+      throw new Error('JPEG gain map exceeds the decode limit.');
+    }
+    raw = surface(decoded.width, decoded.height);
+    raw.ctx.drawImage(decoded, 0, 0);
+  } finally { decoded.close(); }
   const oriented = orientPixels(raw.ctx.getImageData(0, 0, raw.canvas.width, raw.canvas.height), jpeg.orientation);
   raw.canvas.width = oriented.width; raw.canvas.height = oriented.height;
   raw.ctx.putImageData(new ImageData(oriented.data, oriented.width, oriented.height), 0, 0);
@@ -59,7 +86,12 @@ export async function decodeGainMap(source: Blob, preview: Blob, signal?: AbortS
       ctx.drawImage(gain, 0, 0);
       const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
       for (let p = 0; p < pixels.data.length; p += 4) {
-        for (let c = 0; c < 3; c++) pixels.data[p + c] = 255 * normalizeGain(pixels.data[p + c] / 255, c, jpeg.metadata, linear(sdr[p + c] / 255));
+        const value = Math.round(255 * normalizeGainRGB(
+          [pixels.data[p] / 255, pixels.data[p + 1] / 255, pixels.data[p + 2] / 255],
+          jpeg.metadata,
+          [SRGB_LINEAR[sdr[p]], SRGB_LINEAR[sdr[p + 1]], SRGB_LINEAR[sdr[p + 2]]],
+        ));
+        pixels.data[p] = pixels.data[p + 1] = pixels.data[p + 2] = value;
         pixels.data[p + 3] = 255;
       }
       ctx.putImageData(pixels, 0, 0);

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { newDocument } from '@/editor/documentStore';
 import { hdrCapabilities, renderHDRSlide } from './hdr';
-import { hasHDR, renderBrowserHDRSlide } from './browserHDR';
+import { hasHDR, peakGain, renderBrowserHDRSlide, rescaleGain } from './browserHDR';
+import { outputMetadata, rgb } from './gainmap/metadata';
 
 vi.mock('./video', () => ({ inspectSlideVideo: vi.fn(async () => ({ animated: false })) }));
 const canvas = { width: 0, height: 0, getContext: () => ({ scale: vi.fn(), fillRect: vi.fn(), fillStyle: '' }) };
@@ -29,10 +30,44 @@ describe('browser HDR safeguards', () => {
     vi.mocked(inspectSlideVideo).mockResolvedValueOnce({ animated: true, width: 10, height: 10, duration: 1, assets: [] } as unknown as Awaited<ReturnType<typeof inspectSlideVideo>>);
     await expect(renderHDRSlide(newDocument(), 0)).rejects.toThrow(/video or animated GIFs/);
   });
-  it('rejects all-black maps, black SDR pixels and hidden gain', () => {
+  it('rejects all-black maps, black SDR pixels, 1-LSB ringing, zero gainMapMax and isolated pixels', () => {
     const rgba = (n: number) => new Uint8ClampedArray([n, n, n, 255]);
     expect(hasHDR(rgba(0), rgba(255))).toBe(false);
     expect(hasHDR(rgba(255), rgba(0))).toBe(false);
     expect(hasHDR(rgba(64), rgba(255))).toBe(true);
+    // 1-LSB ringing over white must not pass, even at 8 stops or 2 stops.
+    expect(hasHDR(rgba(1), rgba(255), outputMetadata)).toBe(false);
+    expect(hasHDR(rgba(1), rgba(255), { ...outputMetadata, gainMapMax: rgb(2), hdrCapacityMax: 2 })).toBe(false);
+    // All-zero gainMapMax must fail even with a full-white gain map.
+    expect(hasHDR(rgba(255), rgba(255), { ...outputMetadata, gainMapMax: rgb(0), hdrCapacityMax: 1 })).toBe(false);
+    // A single stray pixel on a 100x100 canvas must not pass the area threshold.
+    const count = 100 * 100;
+    const gain = new Uint8ClampedArray(count * 4);
+    const sdr = new Uint8ClampedArray(count * 4).fill(255);
+    gain[0] = gain[1] = gain[2] = 255; gain[3] = 255;
+    expect(hasHDR(gain, sdr, { ...outputMetadata, gainMapMax: rgb(2), hdrCapacityMax: 2 })).toBe(false);
+    // A genuine highlight patch (10 pixels) passes.
+    for (let i = 0; i < 10; i++) { gain[i * 4] = gain[i * 4 + 1] = gain[i * 4 + 2] = 255; gain[i * 4 + 3] = 255; }
+    expect(hasHDR(gain, sdr, { ...outputMetadata, gainMapMax: rgb(2), hdrCapacityMax: 2 })).toBe(true);
+  });
+  it('derives peak gain from a high percentile and rescales RGB maps to grayscale [0, peak]', () => {
+    const count = 1000;
+    const gain = new Uint8ClampedArray(count * 4);
+    const sdr = new Uint8ClampedArray(count * 4);
+    // 997 pixels at ~2 stops (byte 64) over white, plus 3 isolated 8-stop spikes (byte 255).
+    for (let i = 0; i < count; i++) {
+      const p = i * 4;
+      const g = i < 3 ? 255 : 64;
+      gain[p] = g; gain[p + 1] = g; gain[p + 2] = g; gain[p + 3] = 255;
+      sdr[p] = sdr[p + 1] = sdr[p + 2] = 221; sdr[p + 3] = 255;
+    }
+    const peak = peakGain(gain, sdr);
+    expect(peak).toBeCloseTo(64 / 255 * 8, 4);
+    // Distinct RGB pixel collapses to grayscale and rescales [0, peak] onto [0, 255].
+    const mixed = new Uint8ClampedArray([64, 0, 0, 255, 64, 64, 64, 255, 32, 32, 32, 255]);
+    rescaleGain(mixed, peak);
+    expect(mixed[0]).toBe(mixed[1]); expect(mixed[1]).toBe(mixed[2]);
+    expect(mixed[4]).toBe(255); expect(mixed[5]).toBe(255); expect(mixed[6]).toBe(255);
+    expect(mixed[8]).toBeCloseTo(128, -1);
   });
 });

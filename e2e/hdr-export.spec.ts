@@ -24,7 +24,11 @@ test('HDR maps follow photo geometry, slide seams, background dimming and overla
       const parsed = parseGainJPEG(new Uint8Array(await blob.arrayBuffer()))!;
       const map = await createImageBitmap(new Blob([parsed.gain]), { colorSpaceConversion: 'none' });
       const c = document.createElement('canvas'); c.width = c.height = 100; const ctx = c.getContext('2d')!; ctx.drawImage(map, 0, 0); map.close();
-      return points.map(([x, y]) => ctx.getImageData(x, y, 1, 1).data[0]);
+      const maxStops = parsed.metadata.gainMapMax[0];
+      return {
+        maxStops,
+        stops: points.map(([x, y]) => ctx.getImageData(x, y, 1, 1).data[0] / 255 * maxStops),
+      };
     };
     doc.layers.overlay = { id: 'overlay', kind: 'shape', name: 'Overlay', x: 50, y: 0, width: 50, height: 50, rotation: 0, opacity: .5, visible: true, locked: false, shape: 'rect', cornerRadius: 0, fill: '#000', stroke: '#000', strokeWidth: 0 };
     doc.slides[sid].layerOrder.push('overlay');
@@ -44,15 +48,17 @@ test('HDR maps follow photo geometry, slide seams, background dimming and overla
     const seam = await samples(1, [[10, 50], [30, 50]]);
     return { alpha, covered, mask, background, seam };
   });
-  expect(result.alpha[0]).toBeLessThan(3);
-  expect(result.alpha[1]).toBeCloseTo(32, 0);
-  expect(result.alpha[2]).toBeCloseTo(64, 0);
+  expect(result.alpha.maxStops).toBeCloseTo(1.98, 1);
+  expect(result.alpha.stops[0]).toBeLessThan(0.1);
+  expect(result.alpha.stops[1]).toBeCloseTo(1.0, 1);
+  expect(result.alpha.stops[2]).toBeCloseTo(1.98, 1);
   expect(result.covered).toMatch(/no visible HDR.*No SDR substitution/);
-  expect(result.mask[0]).toBeLessThan(3);
-  expect(result.mask[1]).toBeGreaterThan(60);
-  expect(result.mask[2]).toBeLessThan(3);
-  expect(result.background[0]).toBeLessThan(3);
-  expect(Math.abs(result.background[1] - 58)).toBeLessThanOrEqual(2);
-  expect(result.seam[0]).toBeGreaterThan(60);
-  expect(result.seam[1]).toBeLessThan(3);
+  expect(result.mask.stops[0]).toBeLessThan(0.1);
+  expect(result.mask.stops[1]).toBeGreaterThan(1.8);
+  expect(result.mask.stops[2]).toBeLessThan(0.1);
+  expect(result.background.maxStops).toBeCloseTo(1.78, 1);
+  expect(result.background.stops[0]).toBeLessThan(0.1);
+  expect(result.background.stops[1]).toBeCloseTo(1.78, 1);
+  expect(result.seam.stops[0]).toBeGreaterThan(1.8);
+  expect(result.seam.stops[1]).toBeLessThan(0.1);
 });

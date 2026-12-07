@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encodeGainJPEG, parseGainJPEG, parseISO } from './jpeg';
-import { appleGain, appleHeadroom, attenuateGain, COMMON_STOPS, normalizeGain, outputMetadata, rgb, validateMetadata } from './metadata';
+import { appleGain, appleHeadroom, attenuateGain, COMMON_STOPS, decodeGainChannel, normalizeGain, normalizeGainRGB, OUTPUT_OFFSET, outputMetadata, rgb, validateMetadata } from './metadata';
 import { readAppleHeadroom } from './apple';
 import { orientPixels } from './orientation';
 
@@ -13,7 +13,15 @@ describe('gain-map JPEG container', () => {
     const encoded = await encodeGainJPEG(blob(tinyJPEG), blob(tinyJPEG), 1, 1, metadata);
     const parsed = parseGainJPEG(encoded)!;
     expect([...parsed.gain.slice(-tinyJPEG.length + 2)]).toEqual([...tinyJPEG.slice(2)]);
-    expect(parsed.metadata).toEqual(metadata);
+    expect(parsed.metadata.gainMapMin).toEqual(metadata.gainMapMin);
+    expect(parsed.metadata.gainMapMax).toEqual(metadata.gainMapMax);
+    expect(parsed.metadata.gamma).toEqual(metadata.gamma);
+    expect(parsed.metadata.hdrCapacityMin).toBe(metadata.hdrCapacityMin);
+    expect(parsed.metadata.hdrCapacityMax).toBe(metadata.hdrCapacityMax);
+    for (let c = 0; c < 3; c++) {
+      expect(parsed.metadata.offsetSdr[c]).toBeCloseTo(OUTPUT_OFFSET, 8);
+      expect(parsed.metadata.offsetHdr[c]).toBeCloseTo(OUTPUT_OFFSET, 8);
+    }
     expect(parsed.orientation).toBe(1);
     const text = new TextDecoder().decode(encoded);
     expect(text).toContain('http://ns.adobe.com/hdr-gain-map/1.0/');
@@ -27,7 +35,8 @@ describe('gain-map JPEG container', () => {
     for (let p = 0; p < encoded.length; p++) if (ns.every((b, i) => encoded[p + i] === b)) encoded[p] = 120;
     const parsed = parseGainJPEG(encoded)!;
     expect(parsed.metadata.gainMapMax).toEqual(rgb(2));
-    expect(parsed.metadata.offsetSdr).toEqual(rgb(0));
+    expect(parsed.metadata.offsetSdr).toEqual(rgb(OUTPUT_OFFSET));
+    expect(parsed.metadata.offsetHdr).toEqual(rgb(OUTPUT_OFFSET));
   });
   it('does not identify a regular JPEG or PNG as HDR', () => {
     expect(parseGainJPEG(tinyJPEG)).toBeNull();
@@ -52,7 +61,10 @@ describe('gain-map JPEG container', () => {
     expect(() => validateMetadata({ ...metadata, gainMapMax: rgb(Infinity) })).toThrow();
     expect(() => validateMetadata({ ...metadata, gainMapMin: rgb(-1) })).toThrow();
     expect(() => validateMetadata({ ...metadata, gainMapMax: rgb(9) })).toThrow();
+    expect(() => validateMetadata({ ...metadata, gainMapMax: rgb(0) })).toThrow();
+    expect(() => validateMetadata({ ...metadata, offsetSdr: rgb(-0.01) })).toThrow();
     expect(() => validateMetadata({ ...metadata, hdrCapacityMax: 0 })).toThrow();
+    expect(validateMetadata({ ...metadata, gainMapMax: [2, 0, 0] }).gainMapMax).toEqual([2, 0, 0]);
   });
 });
 describe('gain-map normalization and attenuation', () => {
@@ -61,8 +73,29 @@ describe('gain-map normalization and attenuation', () => {
     expect(normalizeGain(.25, 0, { ...metadata, gamma: rgb(2) })).toBeCloseTo(1 / COMMON_STOPS);
     expect(normalizeGain(.25, 0, { ...metadata, gainMapMax: rgb(4) })).toBeCloseTo(1 / COMMON_STOPS);
   });
-  it('accounts for source black offsets in linear light', () => {
-    expect(normalizeGain(1, 0, { ...metadata, offsetSdr: rgb(.1), offsetHdr: rgb(.1) }, .5)).toBeCloseTo(Math.log2(4.6) / COMMON_STOPS);
+  it('accounts for source black offsets in linear light without blowing up dark pixels', () => {
+    const withLargeOffset = { ...metadata, offsetSdr: rgb(.1), offsetHdr: rgb(.1) };
+    const norm = normalizeGain(1, 0, withLargeOffset, .5);
+    expect(norm).toBeCloseTo(Math.log2((2.3 + OUTPUT_OFFSET) / (.5 + OUTPUT_OFFSET)) / COMMON_STOPS);
+    // Round-trip back through outputMetadata matches the exact linear HDR value.
+    expect(decodeGainChannel(norm, 0, outputMetadata, .5)).toBeCloseTo(2.3, 6);
+    // Standard 1/64 offset on a dark pixel (sdr=0 or near-black) must preserve the 2-stop gain, not blow up to 8 stops.
+    expect(normalizeGain(1, 0, metadata, 0)).toBeCloseTo(2 / COMMON_STOPS);
+    expect(normalizeGain(.1, 0, metadata, 0)).toBeCloseTo(.2 / COMMON_STOPS);
+    expect(normalizeGain(.25, 0, metadata, .001)).toBeCloseTo(.5 / COMMON_STOPS);
+    // Zero-offset source on pure black produces zero gain (no blowup).
+    expect(normalizeGain(1, 0, { ...metadata, offsetSdr: rgb(0), offsetHdr: rgb(0) }, 0)).toBe(0);
+  });
+  it('collapses multichannel RGB gain maps consistently into single-channel luminance gain', () => {
+    // Neutral highlight preserves exact stops.
+    expect(normalizeGainRGB([1, 1, 1], metadata, [1, 1, 1])).toBeCloseTo(2 / COMMON_STOPS);
+    // Pure red highlight keeps almost full gain on red instead of diluting to 21%.
+    const redGain = normalizeGainRGB([1, 0, 0], metadata, [1, 0, 0]);
+    expect(redGain * COMMON_STOPS).toBeGreaterThan(1.9);
+    expect(decodeGainChannel(redGain, 0, outputMetadata, 1)).toBeGreaterThan(3.8);
+    // Bright green pixel with noisy dark-red channel does not falsely boost green.
+    const greenWithRedNoise = normalizeGainRGB([1, 0, 0], metadata, [0, 1, 0]);
+    expect(greenWithRedNoise * COMMON_STOPS).toBeLessThan(0.05);
   });
   it.each([0, .25, .5, 1])('attenuates log gain by an overlay alpha of %s', alpha => {
     expect(attenuateGain(.5, alpha)).toBe(.5 * (1 - alpha));
@@ -75,6 +108,8 @@ describe('gain-map normalization and attenuation', () => {
     expect(appleGain(0, 4)).toBe(0);
     expect(appleGain(1, 4)).toBeCloseTo(2 / COMMON_STOPS);
     expect(appleGain(.5, 4)).toBeLessThan(1 / COMMON_STOPS);
+    expect(appleGain(1, 4, 0)).toBe(0);
+    expect(decodeGainChannel(appleGain(1, 4, 1), 0, outputMetadata, 1)).toBeCloseTo(4, 6);
   });
 });
 function makerNote(le: boolean, rational: boolean) {
