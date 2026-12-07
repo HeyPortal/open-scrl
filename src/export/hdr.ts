@@ -20,8 +20,10 @@ export async function renderHDRSlide(doc: ProjectDocumentV2, index: number, pixe
     if (!(error instanceof UnsupportedHDRInput)) throw error;
     // Optional dev-only enhancement for ISO HEIC/tmap and HDR formats that the
     // browser extractor cannot interpret. Static builds never require this API.
-    const native = await import('./nativeHDR');
-    if ((await native.hdrCapabilities()).hdr) return native.renderNativeHDRSlide(doc, index, pixelRatio, signal);
+    if (import.meta.env.DEV) {
+      const native = await import('./nativeHDR');
+      if ((await native.hdrCapabilities()).hdr) return native.renderNativeHDRSlide(doc, index, pixelRatio, signal);
+    }
     throw error;
   }
 }

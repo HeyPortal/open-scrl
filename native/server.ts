@@ -101,6 +101,5 @@ export function nativeImages(): Plugin {
       server.watcher.on('change', (file) => { if (path.resolve(file) === source) binary = undefined; });
       server.middlewares.use((req, res, next) => { void middleware(req, res, next); });
     },
-    configurePreviewServer(server) { server.middlewares.use((req, res, next) => { void middleware(req, res, next); }); },
   };
 }

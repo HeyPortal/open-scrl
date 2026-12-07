@@ -42,12 +42,12 @@ test('exports a real gain-map JPEG on static hosting without a native API', asyn
 });
 
 test('exports an Apple HEIC auxiliary map in a static build worker', async ({ page }) => {
+  const apiRequests: string[] = [];
+  page.on('request', request => { if (request.url().includes('/api/native/')) apiRequests.push(request.url()); });
   await page.goto('./');
   await page.getByRole('button', { name: 'Create carousel', exact: true }).click();
   await page.getByLabel('Import media files').setInputFiles('src/test/fixtures/hdr/apple-gain-6.heic');
   await page.getByAltText(/^apple-gain-6\.(?:heic|jpg)$/).click();
-  const apiRequests: string[] = [];
-  page.on('request', request => { if (request.url().includes('/api/native/')) apiRequests.push(request.url()); });
   await page.getByRole('button', { name: 'Export Carousel', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
   await dialog.getByRole('radio', { name: 'This slide', exact: true }).check();

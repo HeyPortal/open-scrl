@@ -2,7 +2,7 @@
 export async function editingPhoto(file: File): Promise<Blob> {
   if (!/\.(heic|heif)$/i.test(file.name) && !/heic|heif/i.test(file.type)) return file;
   try { const bitmap = await createImageBitmap(file); bitmap.close(); return file; } catch { /* native browser decoder unavailable */ }
-  try {
+  if (import.meta.env.DEV) try {
     const response = await fetch('/api/native/preview', { method: 'POST', body: file });
     if (response.ok && response.headers.get('content-type')?.startsWith('image/jpeg')) return await response.blob();
   } catch { /* try the browser-side converter on static hosting */ }

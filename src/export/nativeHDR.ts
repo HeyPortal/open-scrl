@@ -9,6 +9,7 @@ import { inspectSlideVideo } from './video';
 
 export interface HDRCapabilities { hdr: boolean; format?: string; error?: string }
 export async function hdrCapabilities(): Promise<HDRCapabilities> {
+  if (!import.meta.env.DEV) return { hdr: false };
   try {
     const response = await fetch('/api/native/capabilities', { cache: 'no-store' });
     if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error();
@@ -33,6 +34,7 @@ async function canvasBlob(canvas: HTMLCanvasElement) {
   return new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Could not prepare the export.')), 'image/png'));
 }
 export async function renderNativeHDRSlide(doc: ProjectDocumentV2, index: number, pixelRatio: 1 | 2 = 1, signal?: AbortSignal): Promise<Blob> {
+  if (!import.meta.env.DEV) throw new Error('The local image helper is available only in bun run dev.');
   if (signal?.aborted) throw new DOMException('Export cancelled.', 'AbortError');
   const sid = doc.slideOrder[index];
   const slide = doc.slides[sid];
