@@ -30,11 +30,13 @@ describe('HEIC adapter loading', () => {
 
   it('hands the original name and type to the import so sorting can still see them', async () => {
     mocks.convert.mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }));
-    await importAsset(new File(['heic'], 'IMG_0042.HEIC', { type: 'image/heic' }), 'project');
-    expect(mocks.import.mock.calls[0][2]).toEqual({ sourceName: 'IMG_0042.HEIC', sourceMime: 'image/heic' });
+    const heic = new File(['heic'], 'IMG_0042.HEIC', { type: 'image/heic' });
+    await importAsset(heic, 'project');
+    expect(mocks.import.mock.calls[0][2]).toEqual({ sourceFile: heic, sourceName: 'IMG_0042.HEIC', sourceMime: 'image/heic', hash: expect.stringMatching(/^[0-9a-f]{64}$/) });
     mocks.import.mockClear();
-    await importAsset(new File(['heif'], 'IMG_0043.heif'), 'project');
-    expect(mocks.import.mock.calls[0][2]).toEqual({ sourceName: 'IMG_0043.heif', sourceMime: 'image/heif' });
+    const heif = new File(['heif'], 'IMG_0043.heif');
+    await importAsset(heif, 'project');
+    expect(mocks.import.mock.calls[0][2]).toEqual({ sourceFile: heif, sourceName: 'IMG_0043.heif', sourceMime: 'image/heif', hash: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
 
   it('preserves the first-image behavior for multi-image HEIF conversion', async () => {

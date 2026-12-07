@@ -177,5 +177,5 @@ The Mac screenshot uses Florida photos from Unsplash by
 
 ## License
 
-[MIT](./LICENSE); [screenshot imagery has separate licenses](docs/screenshot-credits.md).
+[MIT](./LICENSE); [screenshot imagery has separate licenses](docs/screenshot-credits.md). The web app's HDR export loads libheif and libde265 (LGPL-3.0) on demand; their notices ship at [`public/licenses/hdr-codecs.txt`](public/licenses/hdr-codecs.txt).
 Not affiliated with SCRL or Instagram.

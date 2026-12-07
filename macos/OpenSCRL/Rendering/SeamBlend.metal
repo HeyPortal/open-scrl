@@ -8,6 +8,20 @@ float3 seamEncoded(float3 s) {
     return select(1.055f * pow(s, float3(1.0f / 2.4f)) - 0.055f, s * 12.92f, s <= 0.0031308f);
 }
 
+// SDR keeps its established clipping and quantization. Adaptive HDR export runs the
+// same geometry in extended sRGB, carrying highlights through the very same kernels.
+float3 seamRange(float3 value, float extendedRange) {
+    return extendedRange > 0.5f ? max(value, float3(0.0f)) : clamp(value, 0.0f, 1.0f);
+}
+
+// Transfer only extra light from the expanded scene to the exact SDR base. Both scene
+// passes share geometry and seam guides, so SDR overlays cancel out of the difference.
+// This kernel runs in extended LINEAR sRGB, unlike the normal scene kernels below.
+[[stitchable]] float4 sceneHDRBoost(coreimage::sample_t base, coreimage::sample_t expanded,
+                                   coreimage::sample_t reference) {
+    return float4(base.rgb + max(expanded.rgb - reference.rgb, float3(0.0f)), base.a);
+}
+
 // Small compositing kernels let decoded pixel buffers remain GPU inputs throughout
 // cropping, masks, shadow creation and final scene placement.
 [[stitchable]] float4 sceneOpacity(coreimage::sample_t pixel, float opacity, float4 bounds,
@@ -97,7 +111,7 @@ float3 seamEncoded(float3 s) {
 // alpha survives local alignment, then the feather reveals the actual layer beneath.
 [[stitchable]] float4 seamBlend(coreimage::sampler source, coreimage::sampler coverage,
                                 coreimage::sampler path, float4 size, float4 bounds,
-                                float4 settings, float2 shift, float3 gain, float3 bias,
+                                float4 settings, float2 shift, float3 gain, float3 bias, float extendedRange,
                                 coreimage::destination destination) {
     float2 coord = destination.coord();
     if (any(coord < float2(0.0f)) || any(coord >= size.xy)) return float4(0.0f);
@@ -126,18 +140,23 @@ float3 seamEncoded(float3 s) {
             float2 sampleCoord = clamp(coord + float2(-shift.x, shift.y) * weight, float2(0.5f), size.xy - 0.5f);
             float4 sampled = source.sample(source.transform(sampleCoord));
             if (sampled.a > 1.0f / 255.0f)
-                pixel.rgb = round(clamp(sampled.rgb * pixel.a / sampled.a, 0.0f, 1.0f) * 255.0f) / 255.0f;
+                pixel.rgb = extendedRange > 0.5f ? sampled.rgb * pixel.a / sampled.a
+                    : round(clamp(sampled.rgb * pixel.a / sampled.a, 0.0f, 1.0f) * 255.0f) / 255.0f;
         }
         if (settings.w > 0.0f && pixel.a > 0.0f) {
-            float3 straight = round(clamp(pixel.rgb / pixel.a, 0.0f, 1.0f) * 255.0f) / 255.0f;
+            float3 straight = extendedRange > 0.5f ? seamRange(pixel.rgb / pixel.a, extendedRange)
+                : round(clamp(pixel.rgb / pixel.a, 0.0f, 1.0f) * 255.0f) / 255.0f;
             float3 linear = seamLinear(straight);
-            float3 corrected = clamp(linear * gain + bias, 0.0f, 1.0f);
-            float3 value = floor(mix(linear, corrected, weight * settings.w) * 65535.0f) / 65535.0f;
-            float3 encoded = round(clamp(seamEncoded(value), 0.0f, 1.0f) * 255.0f) / 255.0f;
-            pixel.rgb = round(encoded * pixel.a * 255.0f) / 255.0f;
+            float3 corrected = seamRange(linear * gain + bias, extendedRange);
+            float3 value = mix(linear, corrected, weight * settings.w);
+            if (extendedRange < 0.5f) value = floor(value * 65535.0f) / 65535.0f;
+            float3 encoded = seamRange(seamEncoded(value), extendedRange);
+            if (extendedRange < 0.5f) encoded = round(encoded * 255.0f) / 255.0f;
+            pixel.rgb = encoded * pixel.a;
+            if (extendedRange < 0.5f) pixel.rgb = round(pixel.rgb * 255.0f) / 255.0f;
         }
     }
-    return round(pixel * alpha * 255.0f) / 255.0f;
+    return extendedRange > 0.5f ? pixel * alpha : round(pixel * alpha * 255.0f) / 255.0f;
 }
 
 // MARK: - Refined seam
@@ -244,7 +263,7 @@ float seamStreaks(float2 p) {
 // reach (px; 0 matches the whole photo). The profile holds gain, bias and shift rows.
 // shape and extra describe the seam's shape, as in seamGeometry.
 [[stitchable]] float4 seamPrepare(coreimage::sampler source, coreimage::sampler path, coreimage::sampler profile,
-                                  float4 size, float4 bounds, float4 seam, float4 tone, float4 shape, float2 extra,
+                                  float4 size, float4 bounds, float4 seam, float4 tone, float4 shape, float2 extra, float extendedRange,
                                   coreimage::destination destination) {
     float2 coord = destination.coord();
     if (any(coord < float2(0.0f)) || any(coord >= size.xy)) return float4(0.0f);
@@ -261,24 +280,24 @@ float seamStreaks(float2 p) {
         float2 sampleCoord = clamp(coord + float2(-shift.x, shift.y) * alignRamp, float2(0.5f), size.xy - 0.5f);
         float4 sampled = source.sample(source.transform(sampleCoord));
         // Alignment moves detail but keeps the original coverage.
-        if (sampled.a > 1.0f / 255.0f) pixel.rgb = clamp(sampled.rgb / sampled.a, 0.0f, 1.0f) * original.a;
+        if (sampled.a > 1.0f / 255.0f) pixel.rgb = seamRange(sampled.rgb / sampled.a, extendedRange) * original.a;
     }
     if (tone.x > 0.0f && colorRamp > 0.0f) {
-        float3 linear = seamLinear(clamp(pixel.rgb / pixel.a, 0.0f, 1.0f));
+        float3 linear = seamLinear(seamRange(pixel.rgb / pixel.a, extendedRange));
         float3 gain = profile.sample(profile.transform(float2(region, 0.5f))).rgb;
         float3 bias = profile.sample(profile.transform(float2(region, 1.5f))).rgb;
-        linear = mix(linear, clamp(linear * gain + bias, 0.0f, 1.0f), colorRamp * tone.x);
-        pixel.rgb = clamp(seamEncoded(linear), 0.0f, 1.0f) * pixel.a;
+        linear = mix(linear, seamRange(linear * gain + bias, extendedRange), colorRamp * tone.x);
+        pixel.rgb = seamRange(seamEncoded(linear), extendedRange) * pixel.a;
     }
     return pixel;
 }
 
 // The color difference inside the overlap, offset to stay positive and weighted by where
 // both photos exist. Blurring it at several scales gives every frequency band its own blend.
-[[stitchable]] float4 seamDifference(coreimage::sample_t a, coreimage::sample_t b) {
+[[stitchable]] float4 seamDifference(coreimage::sample_t a, coreimage::sample_t b, float extendedRange) {
     float weight = a.a * b.a;
     if (weight <= 0.0f) return float4(0.0f);
-    float3 difference = clamp(a.rgb / a.a, 0.0f, 1.0f) - clamp(b.rgb / b.a, 0.0f, 1.0f);
+    float3 difference = seamRange(a.rgb / a.a, extendedRange) - seamRange(b.rgb / b.a, extendedRange);
     return float4((0.5f + 0.5f * difference) * weight, weight);
 }
 
@@ -320,7 +339,7 @@ float seamStep(float d, float width) {
                                     coreimage::sampler level4, coreimage::sampler level5, coreimage::sampler level6,
                                     coreimage::sampler guide,
                                     float4 size, float4 bounds, float4 seam, float4 bands, float4 style, float2 unit,
-                                    float4 shape, float4 extra, float4 aware,
+                                    float4 shape, float4 extra, float4 aware, float extendedRange,
                                     coreimage::destination destination) {
     float2 coord = destination.coord();
     if (any(coord < float2(0.0f)) || any(coord >= size.xy)) return float4(0.0f);
@@ -364,8 +383,8 @@ float seamStep(float d, float width) {
         texture = clamp(1.1f * fine + 0.35f * seamValueNoise(p / (style.z * 4.0f)), -1.0f, 1.0f);
     }
     d += style.y * texture * smoothstep(0.0f, max(reach, style.y), ends);
-    float3 fore = a.a > 0.0f ? clamp(a.rgb / a.a, 0.0f, 1.0f) : float3(0.0f);
-    float3 back = clamp(b.rgb / b.a, 0.0f, 1.0f);
+    float3 fore = a.a > 0.0f ? seamRange(a.rgb / a.a, extendedRange) : float3(0.0f);
+    float3 back = seamRange(b.rgb / b.a, extendedRange);
     float mask = seamStep(d, max(1.0f, min(seam.z * widthScale, 2.0f * room)));
     float3 result = mix(back, fore, mask);
     if (seam.w > 0.5f) {
@@ -393,14 +412,14 @@ float seamStep(float d, float width) {
     }
     float4 feathered = a * (1.0f - covered * (1.0f - mask));
     float solid = smoothstep(0.96f, 1.0f, covered) * a.a;
-    return mix(feathered, float4(clamp(result, 0.0f, 1.0f), 1.0f), solid);
+    return mix(feathered, float4(seamRange(result, extendedRange), 1.0f), solid);
 }
 
 // Screens a soft bloom of the blended pixels over the seam, in linear light.
 // seam: position, path samples. glow: strength, width (px), bloom gain. shape and extra
 // describe the seam's shape, as in seamGeometry.
 [[stitchable]] float4 seamGlow(coreimage::sampler composite, coreimage::sampler bloom, coreimage::sampler path,
-                               float4 size, float4 bounds, float4 seam, float4 glow, float4 shape, float2 extra,
+                               float4 size, float4 bounds, float4 seam, float4 glow, float4 shape, float2 extra, float extendedRange,
                                coreimage::destination destination) {
     float2 coord = destination.coord();
     if (any(coord < float2(0.0f)) || any(coord >= size.xy)) return float4(0.0f);
@@ -415,7 +434,9 @@ float seamStep(float d, float width) {
     if (amount <= 0.0005f) return pixel;
     float4 light = bloom.sample(bloom.transform(coord));
     float3 lightColor = light.a > 0.0f ? seamLinear(clamp(light.rgb / light.a, 0.0f, 1.0f)) : float3(0.0f);
-    float3 base = seamLinear(clamp(pixel.rgb / pixel.a, 0.0f, 1.0f));
+    float3 base = seamLinear(seamRange(pixel.rgb / pixel.a, extendedRange));
+    float3 boost = extendedRange > 0.5f ? max(base - 1.0f, float3(0.0f)) : float3(0.0f);
+    if (extendedRange > 0.5f) base = min(base, float3(1.0f));
     base = 1.0f - (1.0f - base) * (1.0f - clamp(lightColor * glow.z, 0.0f, 1.0f) * amount);
-    return float4(clamp(seamEncoded(base), 0.0f, 1.0f) * pixel.a, pixel.a);
+    return float4(seamRange(seamEncoded(base + boost), extendedRange) * pixel.a, pixel.a);
 }

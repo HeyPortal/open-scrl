@@ -1,6 +1,8 @@
+import { editingPhoto } from './decodePhoto';
 import type { Asset, AssetMeta } from '@/types';
 import { AssetImportController, DuplicateAssetError } from '@/assets/AssetImportController';
-import type { PreparedAsset } from '@/assets/AssetRepository';
+import type { ImportSource, PreparedAsset } from '@/assets/AssetRepository';
+import { hashBlob } from '@/assets/hashBlob';
 import { assetRepository } from '@/assets/indexeddb/IndexedDbAssetRepository';
 import { imageResourceManager } from '@/render/resources/ImageResourceManager';
 
@@ -68,15 +70,17 @@ export async function importAsset(file: File, projectId: string): Promise<AssetM
   if (file.type.startsWith('video/') || VIDEO_EXTENSIONS.has(extension(file.name))) {
     return importPrepared(await prepareVideo(file), projectId);
   }
-  let source: Pick<PreparedAsset, 'sourceName' | 'sourceMime'> | undefined;
+  let source: ImportSource | undefined;
   if (/heic|heif/i.test(`${file.type} ${file.name}`)) {
-    // Remember what the user picked; the converted JPEG would otherwise sort and read as a plain .jpg.
-    source = { sourceName: file.name, sourceMime: file.type || (/heif$/i.test(file.name) ? 'image/heif' : 'image/heic') };
-    // heic2any owns a decoder worker, but its adapter needs window and canvas.
-    const { default: convert } = await import('heic2any');
-    const converted = await convert({ blob: file, toType: 'image/jpeg', quality: 0.92 });
-    const normalized = Array.isArray(converted) ? converted[0] : converted;
-    file = new File([normalized], file.name.replace(/\.(heic|heif)$/i, '.jpg'), { type: 'image/jpeg', lastModified: file.lastModified });
+    // Convert on the main thread: heic2any's adapter needs window and canvas.
+    // Browsers that decode HEIC natively keep the file as the editing copy.
+    const normalized = await editingPhoto(file);
+    if (normalized !== file) {
+      // Keep the untouched bytes for backups and HDR export, and remember what the user
+      // picked; the converted JPEG would otherwise sort and read as a plain .jpg.
+      source = { sourceFile: file, sourceName: file.name, sourceMime: file.type || (/heif$/i.test(file.name) ? 'image/heif' : 'image/heic'), hash: await hashBlob(file) };
+      file = new File([normalized], file.name.replace(/\.(heic|heif)$/i, '.jpg'), { type: normalized.type || 'image/jpeg', lastModified: file.lastModified });
+    }
   }
   if (importer === undefined) importer = typeof Worker !== 'undefined' ? new AssetImportController(assetRepository, 2) : null;
   if (importer) return importer.import(file, projectId, source);

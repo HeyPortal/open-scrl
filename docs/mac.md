@@ -171,12 +171,42 @@ This measures completed composition, including graph construction; media decodin
 encoding, disk writes, and editor controls are excluded. Results depend on the scene and
 hardware.
 
+## Adaptive HDR still export
+
+The native export pipeline supports an opt-in adaptive HDR option for JPEG and HEIC.
+It reads original photos with Core Image's HDR expansion (including supported Apple and
+ISO gain maps), renders the same scene geometry with extended-range pixels, and pairs that
+image with the normal SDR export as its base. The positive difference between expanded
+and SDR scene passes is transferred in linear light, so SDR overlays cancel out, including
+wide-gamut photos; gamut alone cannot create an HDR boost. Opaque text, shapes, frames and photos cover
+HDR highlights; partial opacity attenuates them. The editor remains an SDR preview.
+Photo-aware seam placement uses the SDR guide so expanding highlights does not move joins.
+Seam alignment, color matching, multi-band blends and glow retain extended-range values.
+
+Mixed carousels keep SDR-only slides as ordinary images. Fully covered or dimmed HDR photos
+also produce SDR when no highlights remain. Reports identify source HDR and actual HDR
+output by slide. Explicit HDR export of an SDR-only still selection gives a clear error;
+PNG and MP4 retain their existing behavior. Encoded HDR output is checked for a gain map
+and headroom before it replaces the destination. No project schema change is involved.
+These files have not been tested through Instagram.
+
+A **Keep HDR highlights** toggle is available in the carousel export sheet and in
+**Settings ▸ Export** when **Still slides** is JPEG or HEIC; both bind to
+`Preferences.Key.adaptiveHDR` (`exportAdaptiveHDR`, default `false`). `ExportOptions.current`
+reads it; `ExportOptions.supportsHDR` is true for JPEG and HEIC.
+`await controller.hdrSlideIndices(selectionOnly:)` provides zero-based still slide indices,
+fetching linked Photos originals if needed and sharing cached inspection results across the
+sheet count, preflight check, and export. `controller.lastHDRExportReport` holds
+`sourceSlideIndices`, `hdrSlideIndices`, and a user-facing `summary` after export. All values
+are export/session state, not project JSON.
+
 ## Checks and benchmarks
 
 There's no Xcode test target. These scripts cover the native code instead:
 
 | Script | What it does |
 | --- | --- |
+| `zsh macos/Scripts/test-hdr-export.sh` | Synthetic gain-map JPEG/HEIC export, SDR base, overlay suppression, mixed SDR output, and cross-slide HDR geometry |
 | `zsh macos/Scripts/test-seam-blend.sh` | Seam blending regression checks |
 | `zsh macos/Scripts/test-linked-media.sh` | Linked media: importing, what saves store or link, reopening, Photos links, and older projects |
 | `zsh macos/Scripts/benchmark-seam-blend.sh` | Compares the original blend paths and benchmarks the newer styles |

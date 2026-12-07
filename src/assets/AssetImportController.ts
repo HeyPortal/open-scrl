@@ -1,6 +1,6 @@
 import type { AssetMeta } from '@/types';
 import { id } from '@/lib/nano';
-import type { AssetRepository, PreparedAsset } from './AssetRepository';
+import type { AssetRepository, ImportSource, PreparedAsset } from './AssetRepository';
 
 export class DuplicateAssetError extends Error {
   readonly existing: AssetMeta;
@@ -70,7 +70,7 @@ export class AssetImportController {
     });
   }
 
-  async import(file: File, projectId: string, source?: Pick<PreparedAsset, 'sourceName' | 'sourceMime'>): Promise<AssetMeta> {
+  async import(file: File, projectId: string, source?: ImportSource): Promise<AssetMeta> {
     await this.acquire();
     try {
       const prepared = { ...(await this.prepare(file)), ...source };

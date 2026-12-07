@@ -37,6 +37,7 @@ private struct ExportSettings: View {
     @AppStorage(Preferences.Key.exportScale) private var scale = 1.0
     @AppStorage(Preferences.Key.packaging) private var packaging = Preferences.Packaging.folder.rawValue
     @AppStorage(Preferences.Key.videoFrameRate) private var frameRate = 30
+    @AppStorage(Preferences.Key.adaptiveHDR) private var adaptiveHDR = false
 
     var body: some View {
         Form {
@@ -45,6 +46,10 @@ private struct ExportSettings: View {
             }
             if stillFormat != Preferences.StillFormat.png.rawValue {
                 Slider(value: $quality, in: 0.5...1) { Text("Quality:") } minimumValueLabel: { Text("Smaller") } maximumValueLabel: { Text("Best") }
+                Toggle("Keep HDR highlights", isOn: $adaptiveHDR)
+                Text("Slides with HDR photos export with an HDR gain map; other slides export as standard images. Applies to every export and share.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             Picker("Resolution:", selection: $scale) {
                 Text("1× — matches the canvas format").tag(1.0)

@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'node:path';
+import { nativeImages } from './native/server';
 
 const base = process.env.SCRL_BASE_PATH ?? '/';
 
@@ -9,6 +10,7 @@ export default defineConfig({
   base,
   plugins: [
     react({ compiler: false }),
+    nativeImages(),
     VitePWA({
       registerType: 'prompt',
       injectRegister: null,
@@ -30,11 +32,11 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
-        globIgnores: ['**/heic2any-*.js', '**/export.worker-*.js', '**/zip-*.js'],
+        globIgnores: ['**/heic2any-*.js', '**/export.worker-*.js', '**/zip-*.js', '**/heif.worker-*.js', '**/libheif-bundle-*.js'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         runtimeCaching: [
           {
-            urlPattern: ({ url, sameOrigin }) => sameOrigin && /\/(?:assets\/)?(?:heic2any|export\.worker|zip)[^/]*\.js$/.test(url.pathname),
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && /\/(?:assets\/)?(?:heic2any|export\.worker|zip|heif\.worker|libheif-bundle)[^/]*\.js$/.test(url.pathname),
             handler: 'CacheFirst',
             options: { cacheName: 'optional-editor-tools', expiration: { maxEntries: 8, maxAgeSeconds: 60 * 60 * 24 * 30 } },
           },
@@ -49,7 +51,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    host: true,
+    host: '127.0.0.1',
   },
   worker: { format: 'es' },
   experimental: { bundledDev: false },

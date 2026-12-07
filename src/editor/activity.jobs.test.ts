@@ -88,3 +88,17 @@ it('holds update activity until cancellation settles, suppresses success, and pe
   expect(useExport.getState().outcome).toBe('complete');
   expect(editorActivity.getSnapshot()).toBe(0);
 });
+
+it('stores lastHDRReport from mixed carousel exports and clears it on settings change', async () => {
+  const hdrFile = new File(['hdr'], 'Trip_01_HDR.jpg', { type: 'image/jpeg' });
+  const sdrFile = new File(['sdr'], 'Trip_02.jpg', { type: 'image/jpeg' });
+  mocks.exportCarousel.mockResolvedValueOnce({
+    files: [hdrFile, sdrFile],
+    hdrReport: { hdrSlides: [0], sdrSlides: [1], videoSlides: [] },
+  });
+  await useExport.getState().exportCarousel({ format: 'hdr' });
+  expect(useExport.getState().lastFiles).toEqual([hdrFile, sdrFile]);
+  expect(useExport.getState().lastHDRReport).toEqual({ hdrSlides: [0], sdrSlides: [1], videoSlides: [] });
+  useExport.getState().setSettings({ format: 'jpeg' });
+  expect(useExport.getState().lastHDRReport).toBeNull();
+});

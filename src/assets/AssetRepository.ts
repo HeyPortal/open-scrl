@@ -2,6 +2,8 @@ import type { AssetMeta } from '@/types';
 
 export interface PreparedAsset {
   file: Blob;
+  /** Untouched bytes kept beside a converted editing rendition (HEIC → JPEG). */
+  sourceFile?: Blob;
   thumbnail: Blob;
   hash: string;
   width: number;
@@ -14,6 +16,9 @@ export interface PreparedAsset {
   sourceName?: string;
   sourceMime?: string;
 }
+
+/** What import keeps about the picked file when it converts it before preparation. */
+export type ImportSource = Pick<PreparedAsset, 'sourceFile' | 'sourceName' | 'sourceMime' | 'hash'>;
 
 export interface ProjectAssetScope {
   projectId: string;

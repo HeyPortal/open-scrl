@@ -108,6 +108,8 @@ final class EditorController {
     /// Gap and outer margin move together. UI-only; not saved in the project.
     var gridLinked = false
     var exportState: ExportState?
+    /// Most recent completed still export; indices are zero based.
+    var lastHDRExportReport: HDRExportReport?
     /// Layer whose name field the inspector should focus.
     var renameRequest: String?
     var analyzingSeamLayerID: String?

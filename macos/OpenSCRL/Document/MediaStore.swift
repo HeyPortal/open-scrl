@@ -1,4 +1,5 @@
 import CoreGraphics
+import Darwin
 import Foundation
 import UniformTypeIdentifiers
 
@@ -35,7 +36,13 @@ final class MediaStore: @unchecked Sendable {
         case unknown
     }
 
+    enum HDRSourceStamp: Hashable, Sendable {
+        case package(wrapperID: ObjectIdentifier, hash: String, size: Int)
+        case file(path: String, mtimeSec: Int64, mtimeNsec: Int64, size: Int64, inode: UInt64, bookmark: Data?)
+    }
+
     private let lock = NSLock()
+    let hdrInspectionCache = HDRInspectionCache()
     private var packageWrappers: [String: FileWrapper] = [:]
     private var packageNames: [String: String] = [:]
     private var workingFiles: [String: URL] = [:]
@@ -71,16 +78,19 @@ final class MediaStore: @unchecked Sendable {
     /// Media stored in the project package as read from disk.
     func register(_ assetID: String, wrapper: FileWrapper, fileName: String? = nil) {
         lock.withLock { packageWrappers[assetID] = wrapper; packageNames[assetID] = fileName }
+        hdrInspectionCache.invalidate(assetID)
     }
 
     /// A copy in the working folder, which this store owns.
     func register(_ assetID: String, workingCopy url: URL) {
         lock.withLock { workingFiles[assetID] = url }
+        hdrInspectionCache.invalidate(assetID)
     }
 
     /// The linked original of a file asset, found from `origin`.
     func register(_ assetID: String, original url: URL, origin: MediaOrigin?) {
         lock.withLock { originals[assetID] = (url, origin); failures[assetID] = nil }
+        hdrInspectionCache.invalidate(assetID)
     }
 
     /// Starts over after the document is read again (File ▸ Revert To). Working copies stay,
@@ -89,6 +99,7 @@ final class MediaStore: @unchecked Sendable {
         lock.withLock {
             packageWrappers = [:]; packageNames = [:]; refreshed = [:]; failures = [:]; saved = []
         }
+        hdrInspectionCache.removeAll()
     }
 
     /// Forgets an asset that was never added to the project, such as a duplicate import.
@@ -98,6 +109,7 @@ final class MediaStore: @unchecked Sendable {
             defer { workingFiles[assetID] = nil; originals[assetID] = nil; refreshed[assetID] = nil }
             return workingFiles[assetID]
         }
+        hdrInspectionCache.invalidate(assetID)
         if let copy { try? FileManager.default.removeItem(at: copy) }
     }
 
@@ -113,6 +125,7 @@ final class MediaStore: @unchecked Sendable {
             }
             return assetIDs.compactMap { workingFiles[$0] }
         }
+        for id in assetIDs { hdrInspectionCache.invalidate(id) }
         for url in copies { try? FileManager.default.removeItem(at: url) }
     }
 
@@ -133,6 +146,29 @@ final class MediaStore: @unchecked Sendable {
     /// Assets read from the package that are still read from it.
     var packagedAssetIDs: Set<String> {
         lock.withLock { Set(packageWrappers.keys) }
+    }
+
+    /// Lightweight identity for the current bytes of `asset`, used to cache HDR inspection
+    /// results without re-decoding unchanged originals.
+    func hdrSourceStamp(for asset: MediaAsset) -> HDRSourceStamp? {
+        let (wrapper, copy, activeOrigin) = lock.withLock { () -> (FileWrapper?, URL?, MediaOrigin?) in
+            let active = refreshed[asset.id]?.base == asset.origin ? refreshed[asset.id]?.origin : asset.origin
+            return (packageWrappers[asset.id], workingFiles[asset.id], active)
+        }
+        if let wrapper, wrapper.isRegularFile {
+            return .package(wrapperID: ObjectIdentifier(wrapper), hash: asset.hash, size: asset.size)
+        }
+        guard let url = copy ?? readableOriginal(asset) ?? resolveFile(asset) else { return nil }
+        var st = stat()
+        guard stat(url.path, &st) == 0 else { return nil }
+        return .file(
+            path: url.path,
+            mtimeSec: Int64(st.st_mtimespec.tv_sec),
+            mtimeNsec: Int64(st.st_mtimespec.tv_nsec),
+            size: Int64(st.st_size),
+            inode: UInt64(st.st_ino),
+            bookmark: activeOrigin?.bookmark
+        )
     }
 
     /// The media bytes. Files are mapped only when that's safe: a mapped file on a drive
@@ -187,6 +223,7 @@ final class MediaStore: @unchecked Sendable {
                     fetches[id] = nil
                     if let url { workingFiles[id] = url; failures[id] = nil } else { failures[id] = (origin, Date()) }
                 }
+                if url != nil { hdrInspectionCache.invalidate(id) }
                 return url
             }
             fetches[asset.id] = task
@@ -215,6 +252,7 @@ final class MediaStore: @unchecked Sendable {
     /// Records a link updated by a save, for as long as the asset keeps its current link.
     func remember(_ origin: MediaOrigin, for asset: MediaAsset) {
         lock.withLock { refreshed[asset.id] = (asset.origin, origin) }
+        hdrInspectionCache.invalidate(asset.id)
     }
 
     /// The original found earlier this session, without touching the disk. For display.
@@ -324,7 +362,7 @@ final class MediaStore: @unchecked Sendable {
     /// couldn't be made; the asset must then stay in the package.
     @discardableResult
     func leavePackage(_ assetID: String, keepCopy: Bool) -> Bool {
-        lock.withLock { () -> Bool in
+        let left = lock.withLock { () -> Bool in
             guard let wrapper = packageWrappers[assetID] else { return true }
             if keepCopy, workingFiles[assetID] == nil {
                 let url = workDirectory.appending(path: packageNames[assetID] ?? assetID)
@@ -335,6 +373,8 @@ final class MediaStore: @unchecked Sendable {
             packageNames[assetID] = nil
             return true
         }
+        if left { hdrInspectionCache.invalidate(assetID) }
+        return left
     }
 
     /// Writes a wrapper's file in full before it appears at `url`, so a reader never sees a

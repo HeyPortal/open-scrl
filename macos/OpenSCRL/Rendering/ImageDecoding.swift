@@ -9,6 +9,9 @@ enum ImageDecoding {
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceShouldCacheImmediately: true,
+            // Canvas and the normal still export are SDR. HDR export opens the original
+            // separately with Core Image's expandToHDR option, retaining its gain map.
+            kCGImageSourceDecodeRequest: kCGImageSourceDecodeToSDR,
         ]
         if let maxPixel {
             options[kCGImageSourceThumbnailMaxPixelSize] = maxPixel

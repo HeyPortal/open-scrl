@@ -68,7 +68,7 @@ test('creates a large project while keeping viewport canvases bounded', async ({
 test('imports, deduplicates, persists, and uses asset metadata',async({page})=>{
   await page.goto('/');await page.getByRole('button',{name:/create|start/i}).first().click();
   const largePngBase64=await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=1200;canvas.height=800;const context=canvas.getContext('2d')!;context.fillStyle='#7c5cff';context.fillRect(0,0,1200,800);return canvas.toDataURL('image/png').split(',')[1];});
-  const largePng=Buffer.from(largePngBase64,'base64');const input=page.locator('input[type=file]');await input.setInputFiles({name:'large.png',mimeType:'image/png',buffer:largePng});await expect(page.getByText('Imported 1 media file.')).toBeVisible();const thumbnail=page.getByAltText('large.png');await expect(thumbnail).toBeVisible();expect(await thumbnail.evaluate((image)=>(image as HTMLImageElement).naturalWidth)).toBeLessThanOrEqual(240);
+  const largePng=Buffer.from(largePngBase64,'base64');const input=page.getByLabel('Import media files');await input.setInputFiles({name:'large.png',mimeType:'image/png',buffer:largePng});await expect(page.getByText('Imported 1 media file.')).toBeVisible();const thumbnail=page.getByAltText('large.png');await expect(thumbnail).toBeVisible();expect(await thumbnail.evaluate((image)=>(image as HTMLImageElement).naturalWidth)).toBeLessThanOrEqual(240);
   await input.setInputFiles({name:'large-copy.png',mimeType:'image/png',buffer:largePng});await expect(page.getByText(/already been imported/).first()).toBeVisible();
   await thumbnail.click();await expect(page.getByText('Photo').last()).toBeVisible();const cropZoom=page.getByLabel('Crop zoom');await expect(cropZoom).toBeVisible();await cropZoom.fill('2');await expect(cropZoom).toHaveValue('2');await page.getByLabel('Horizontal crop position').fill('0.25');await expect(page.getByLabel('Horizontal crop position')).toHaveValue('0.25');await page.locator('input.input').first().fill('First project');await page.getByTitle('Projects').click();await expect(page.getByText('Recent projects')).toBeVisible();
   await page.getByLabel('Project name').fill('Second project');await page.getByRole('button',{name:/create|start/i}).first().click();await expect(page.locator('.media-dropzone').getByRole('button',{name:/^Import media/})).toBeVisible();await expect(page.locator('.studio-left-panel img')).toHaveCount(0);await expect(page.getByAltText('large.png')).toHaveCount(0);
@@ -77,7 +77,7 @@ test('imports, deduplicates, persists, and uses asset metadata',async({page})=>{
 
 test('clicking selected media again duplicates its image layer',async({page})=>{
   await page.goto('/');await page.getByRole('button',{name:/create|start/i}).first().click();
-  const input=page.locator('input[type=file]');await input.setInputFiles({name:'tiny.png',mimeType:'image/png',buffer:tinyPng});const thumbnail=page.getByAltText('tiny.png');await expect(thumbnail).toBeVisible();
+  const input=page.getByLabel('Import media files');await input.setInputFiles({name:'tiny.png',mimeType:'image/png',buffer:tinyPng});const thumbnail=page.getByAltText('tiny.png');await expect(thumbnail).toBeVisible();
   await thumbnail.click();await expect(page.getByText('1 of 1')).toBeVisible();await thumbnail.click();await expect(page.getByText('2 of 2')).toBeVisible();
 });
 
@@ -90,7 +90,7 @@ test('slide navigation does not rescan the complete media catalog',async({page})
     Object.assign(window,{__metadataGetAllCount:0});const original=IDBObjectStore.prototype.getAll;
     IDBObjectStore.prototype.getAll=function(query?:IDBValidKey|IDBKeyRange|null,count?:number){if(this.name==='metadata')(window as unknown as{__metadataGetAllCount:number}).__metadataGetAllCount++;return original.call(this,query,count);};
   });
-  await page.goto('/');await page.getByRole('button',{name:/create|start/i}).first().click();const input=page.locator('input[type=file]');await input.setInputFiles({name:'tiny.png',mimeType:'image/png',buffer:tinyPng});
+  await page.goto('/');await page.getByRole('button',{name:/create|start/i}).first().click();const input=page.getByLabel('Import media files');await input.setInputFiles({name:'tiny.png',mimeType:'image/png',buffer:tinyPng});
   for(let slide=0;slide<6;slide++){await page.getByAltText('tiny.png').click();if(slide<5)await page.getByTitle('Add slide').click();}
   await page.evaluate(()=>(window as unknown as{__metadataGetAllCount:number}).__metadataGetAllCount=0);
   for(const slide of [1,6,2,5,3,4])await page.getByTitle(`Slide ${slide}`).click();
@@ -103,7 +103,7 @@ test('exports every static carousel slide as a separate PNG',async({page})=>{
 
 test('exports animated carousel slides as MP4 without combining slides',async({page})=>{
   await page.goto('/');await page.getByRole('button',{name:/create|start/i}).first().click();const button=page.getByRole('button',{name:'Export Carousel'});await expect(button).toBeEnabled();
-  const input=page.locator('input[type=file]');await input.setInputFiles({name:'tiny.gif',mimeType:'image/gif',buffer:tinyGif});await page.getByAltText('tiny.gif').click();await page.getByTitle('Add slide').click();
+  const input=page.getByLabel('Import media files');await input.setInputFiles({name:'tiny.gif',mimeType:'image/gif',buffer:tinyGif});await page.getByAltText('tiny.gif').click();await page.getByTitle('Add slide').click();
   const download=page.waitForEvent('download',{timeout:30000}).then((value)=>({type:'download' as const,value})).catch(()=>({type:'timeout' as const}));const unsupported=page.getByRole('dialog',{name:'Export',exact:true}).getByRole('alert').filter({hasText:/WebCodecs support|cannot encode an Instagram-compatible/}).waitFor({state:'visible',timeout:30000}).then(()=>({type:'unsupported' as const})).catch(()=>({type:'timeout' as const}));await button.click();await page.getByRole('dialog',{name:'Export',exact:true}).getByRole('button',{name:'Export carousel',exact:true}).click();const outcome=await Promise.race([download,unsupported]);expect(outcome.type).not.toBe('timeout');
   if(outcome.type==='download'){expect(outcome.value.suggestedFilename()).toMatch(/_instagram\.zip$/);expect(await archiveEntries(outcome.value)).toEqual(['01.mp4','02.png']);}
 });

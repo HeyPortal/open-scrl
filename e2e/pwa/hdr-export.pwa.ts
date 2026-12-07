@@ -1,0 +1,62 @@
+import { readFile } from 'node:fs/promises';
+import { expect, test } from '../fixtures/test';
+import { hdrPhoto } from '../fixtures/hdrPhoto';
+import { parseGainJPEG } from '../../src/export/gainmap/jpeg';
+
+test('exports a real gain-map JPEG on static hosting without a native API', async ({ page }, testInfo) => {
+  const apiRequests: string[] = [];
+  page.on('request', request => { if (request.url().includes('/api/native/')) apiRequests.push(request.url()); });
+  await page.goto('./');
+  const original = await hdrPhoto(page);
+  await page.getByRole('button', { name: 'Create carousel', exact: true }).click();
+  await page.getByLabel('Import media files').setInputFiles({ name: 'highlights.jpg', mimeType: 'image/jpeg', buffer: original });
+  await page.getByAltText('highlights.jpg').click();
+  await page.getByRole('button', { name: 'Export Carousel', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
+  await dialog.getByRole('radio', { name: 'This slide', exact: true }).check();
+  await dialog.getByRole('radio', { name: 'HDR', exact: true }).check();
+  const pending = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Save this slide', exact: true }).click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toMatch(/_HDR\.jpg$/);
+  await download.saveAs(testInfo.outputPath('static-hdr.jpg'));
+  const output = new Uint8Array(await readFile((await download.path())!));
+  const parsed = parseGainJPEG(output);
+  expect(parsed).not.toBeNull();
+  expect(parsed!.metadata.gainMapMax[0]).toBeGreaterThan(0);
+  expect(parsed!.metadata.hdrCapacityMax).toBeGreaterThan(1);
+  const samples = await page.evaluate(async ({ base, gain }) => {
+    const a = await createImageBitmap(new Blob([new Uint8Array(base)]));
+    const b = await createImageBitmap(new Blob([new Uint8Array(gain)]), { colorSpaceConversion: 'none' });
+    const canvas = document.createElement('canvas'); canvas.width = a.width; canvas.height = a.height;
+    const ctx = canvas.getContext('2d')!; ctx.drawImage(b, 0, 0);
+    const left = [...ctx.getImageData(a.width * .3, a.height / 2, 1, 1).data];
+    const right = [...ctx.getImageData(a.width * .7, a.height / 2, 1, 1).data];
+    const result = { width: a.width, height: a.height, gainWidth: b.width, gainHeight: b.height, left, right };
+    a.close(); b.close(); return result;
+  }, { base: [...parsed!.base], gain: [...parsed!.gain] });
+  expect(samples).toMatchObject({ width: 1080, height: 1350, gainWidth: 1080, gainHeight: 1350 });
+  expect(samples.left[0]).toBeLessThan(3);
+  expect(samples.right[0]).toBeGreaterThan(50);
+  expect(apiRequests).toEqual([]);
+});
+
+test('exports an Apple HEIC auxiliary map in a static build worker', async ({ page }) => {
+  const apiRequests: string[] = [];
+  page.on('request', request => { if (request.url().includes('/api/native/')) apiRequests.push(request.url()); });
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Create carousel', exact: true }).click();
+  await page.getByLabel('Import media files').setInputFiles('src/test/fixtures/hdr/apple-gain-6.heic');
+  await page.getByAltText(/^apple-gain-6\.(?:heic|jpg)$/).click();
+  await page.getByRole('button', { name: 'Export Carousel', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
+  await dialog.getByRole('radio', { name: 'This slide', exact: true }).check();
+  await dialog.getByRole('radio', { name: 'HDR', exact: true }).check();
+  const pending = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Save this slide', exact: true }).click();
+  const output = new Uint8Array(await readFile((await (await pending).path())!));
+  const parsed = parseGainJPEG(output);
+  expect(parsed).not.toBeNull();
+  expect(parsed!.metadata.hdrCapacityMax).toBeGreaterThan(2.5);
+  expect(apiRequests).toEqual([]);
+});

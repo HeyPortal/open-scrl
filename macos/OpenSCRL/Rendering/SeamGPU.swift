@@ -181,10 +181,12 @@ final class SeamGPU {
     /// keep the analysis model's y-down convention. `coverage` is the partner as drawn
     /// (premultiplied, with opacity): the original look uses only its alpha.
     func graph(_ source: CIImage, coverage: CIImage, bounds: CGRect, foreground: SceneItem,
-               target: SceneItem, blend: SeamBlend, extent: CGRect) -> CIImage? {
+               target: SceneItem, blend: SeamBlend, extent: CGRect, extendedRange: Bool = false,
+               referenceSource: CIImage? = nil, referencePartner: CIImage? = nil) -> CIImage? {
         if blend.isRefined {
             return refinedGraph(source, partner: coverage, bounds: bounds, foreground: foreground,
-                                target: target, blend: blend, extent: extent)
+                                target: target, blend: blend, extent: extent, extendedRange: extendedRange,
+                                referenceSource: referenceSource, referencePartner: referencePartner)
         }
         let layer = foreground.layer
         let w = extent.width, h = extent.height
@@ -204,7 +206,7 @@ final class SeamGPU {
                                 CIVector(cgRect: bounds),
                                 CIVector(x: feather, y: blend.position, z: Double(path.count), w: analysis == nil ? 0 : blend.colorMatch),
                                 CIVector(x: shiftX, y: shiftY), CIVector(x: gain[0], y: gain[1], z: gain[2]),
-                                CIVector(x: bias[0], y: bias[1], z: bias[2])]
+                                CIVector(x: bias[0], y: bias[1], z: bias[2]), extendedRange ? 1.0 : 0.0]
         guard let output = kernel.apply(extent: extent, roiCallback: { index, rect in
             if index == 2 { return pathImage.extent }
             if index == 0 { return rect.insetBy(dx: -abs(shiftX) - 1, dy: -abs(shiftY) - 1).intersection(extent) }
@@ -217,7 +219,8 @@ final class SeamGPU {
     /// saved path, an optional multi-band soft blend, the seam's shape, its edge texture,
     /// and the photo-aware subject and brightness terms.
     private func refinedGraph(_ source: CIImage, partner: CIImage, bounds: CGRect, foreground: SceneItem,
-                              target: SceneItem, blend: SeamBlend, extent: CGRect) -> CIImage? {
+                              target: SceneItem, blend: SeamBlend, extent: CGRect, extendedRange: Bool,
+                              referenceSource: CIImage?, referencePartner: CIImage?) -> CIImage? {
         let layer = foreground.layer
         let w = extent.width, h = extent.height
         let unitX = w / layer.width, unitY = h / layer.height
@@ -273,7 +276,7 @@ final class SeamGPU {
         }, arguments: [source, pathImage, profileImage, size, overlap,
                        CIVector(x: blend.position, y: pathCount, z: Double(regions), w: reach),
                        CIVector(x: colorMatch, y: blend.colorReach == .wholePhoto ? 0 : reach, z: 0, w: 0),
-                       shape, shapeExtra]) else { return nil }
+                       shape, shapeExtra, extendedRange ? 1.0 : 0.0]) else { return nil }
 
         let width = max(1, min(blend.width * crossUnit, crossSize * 0.9))
         let edge = blend.edgeStyle
@@ -306,7 +309,7 @@ final class SeamGPU {
         if soft {
             let region = CGRect(x: bounds.minX, y: h - bounds.maxY, width: bounds.width, height: bounds.height)
                 .insetBy(dx: -1, dy: -1).intersection(extent)
-            guard let difference = differenceKernel.apply(extent: region, arguments: [prepared, partner]) else { return nil }
+            guard let difference = differenceKernel.apply(extent: region, arguments: [prepared, partner, extendedRange ? 1.0 : 0.0]) else { return nil }
             levels = (0..<6).map { level in
                 let sigma = firstSigma * pow(2, Double(level))
                 return sigma < 0.3 ? difference : difference.applyingGaussianBlur(sigma: sigma)
@@ -329,7 +332,19 @@ final class SeamGPU {
                                                      extent: extent, sigma: cell * 0.6) { subjects[index] = image }
                 }
             }
-            if let raw = guideKernel.apply(extent: extent, arguments: [prepared, partner, subjects[0], subjects[1]]) {
+            let guideSource: CIImage
+            if let referenceSource {
+                guard let corrected = prepareKernel.apply(extent: extent, roiCallback: { index, rect in
+                    if index == 1 { return pathImage.extent }
+                    if index == 2 { return profileImage.extent }
+                    return rect.insetBy(dx: -maxShift.x - 1, dy: -maxShift.y - 1).intersection(extent)
+                }, arguments: [referenceSource, pathImage, profileImage, size, overlap,
+                               CIVector(x: blend.position, y: pathCount, z: Double(regions), w: reach),
+                               CIVector(x: colorMatch, y: blend.colorReach == .wholePhoto ? 0 : reach, z: 0, w: 0),
+                               shape, shapeExtra, 0.0]) else { return nil }
+                guideSource = corrected
+            } else { guideSource = prepared }
+            if let raw = guideKernel.apply(extent: extent, arguments: [guideSource, referencePartner ?? partner, subjects[0], subjects[1]]) {
                 guide = raw.clampedToExtent().applyingGaussianBlur(sigma: max(1, 1.5 * min(unitX, unitY))).cropped(to: extent)
             }
         }
@@ -341,7 +356,7 @@ final class SeamGPU {
                                CIVector(x: kind, y: amplitude, z: noiseScale, w: blend.seed),
                                CIVector(x: unitX, y: unitY),
                                shape, CIVector(x: blend.taper, y: phase, z: 0, w: 0),
-                               CIVector(x: blend.luminosity, y: protect ? 1 : 0, z: guide == nil ? 0 : 1, w: width)]
+                               CIVector(x: blend.luminosity, y: protect ? 1 : 0, z: guide == nil ? 0 : 1, w: width), extendedRange ? 1.0 : 0.0]
         guard var output = compositeKernel.apply(extent: extent, roiCallback: { index, rect in
             index == 2 ? pathImage.extent : rect
         }, arguments: images + settings) else { return nil }
@@ -353,7 +368,7 @@ final class SeamGPU {
             }, arguments: [output, bloom, pathImage, size, overlap,
                            CIVector(x: blend.position, y: pathCount, z: 0, w: 0),
                            CIVector(x: 0.55, y: max(24 * crossUnit, width * 0.9), z: 1.25, w: 0),
-                           shape, shapeExtra]) else { return nil }
+                           shape, shapeExtra, extendedRange ? 1.0 : 0.0]) else { return nil }
             output = glowing
         }
         return output
