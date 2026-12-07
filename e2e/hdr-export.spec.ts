@@ -93,6 +93,9 @@ test('mixed HDR and text-slide carousel exports HDR and standard JPEGs with repo
       return { ...state, doc };
     });
   });
+  await page.getByRole('button', { name: 'Export Carousel', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
+  await expect(dialog).toBeVisible();
   const downloadPromise = page.waitForEvent('download');
   const report = await page.evaluate(async () => {
     const exportPath = '/src/editor/exportStore.ts';
@@ -111,6 +114,7 @@ test('mixed HDR and text-slide carousel exports HDR and standard JPEGs with repo
   expect(report.outcome).toBe('complete');
   expect(report.error).toBeNull();
   expect(report.lastHDRReport).toEqual({ hdrSlides: [0], sdrSlides: [1], videoSlides: [] });
+  await expect(dialog.getByText('HDR: slide 1 · Standard: slide 2', { exact: true })).toBeVisible();
   expect(report.lastFiles).toEqual([expect.stringMatching(/_01_HDR\.jpg$/), expect.stringMatching(/_02\.jpg$/)]);
 
   const zipBytes = await readFile((await download.path())!);

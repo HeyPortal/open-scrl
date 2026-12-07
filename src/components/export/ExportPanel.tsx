@@ -57,12 +57,14 @@ export function ExportPanel({ onDone }: { onDone: () => void }) {
   const settings = state.settings;
   const isHdr = settings.format === 'hdr';
   const hdrUnavailable = isHdr && !capabilities?.hdr;
-  const stillCount = isHdr || settings.animation === 'still' ? indexes.length : indexes.length - animatedCount;
-  const videoCount = isHdr || settings.animation === 'still' ? 0 : animatedCount;
+  const single = scope === 'current';
+  // HDR carousels keep animated slides as MP4 (like the Mac app); a single HDR slide is always a still.
+  const stillsOnly = settings.animation === 'still' || (isHdr && single);
+  const stillCount = stillsOnly ? indexes.length : indexes.length - animatedCount;
+  const videoCount = stillsOnly ? 0 : animatedCount;
   const width = doc.format.width * settings.pixelRatio;
   const height = doc.format.height * settings.pixelRatio;
   const safe = fileName.trim().replace(/[^a-z0-9-_]+/gi, '_') || 'project';
-  const single = scope === 'current';
   const extension = videoCount ? 'mp4' : settings.format === 'png' ? 'png' : 'jpg';
   const downloadName = single
     ? `${safe}_${String((indexes[0] ?? 0) + 1).padStart(2, '0')}${isHdr ? '_HDR' : ''}.${extension}`
@@ -88,6 +90,13 @@ export function ExportPanel({ onDone }: { onDone: () => void }) {
   const kind = isHdr ? 'Adaptive HDR JPEG' : settings.format === 'jpeg' ? 'JPEG' : 'PNG';
   const shareFiles = state.lastFiles ?? [];
   const canShare = !state.exporting && state.outcome === 'complete' && !error && shareFiles.length > 0 && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && navigator.canShare({ files: shareFiles });
+  const slideList = (indexes: number[]) => `${indexes.length === 1 ? 'slide' : 'slides'} ${indexes.map((index) => index + 1).join(', ')}`;
+  const report = state.lastHDRReport;
+  const hdrSummary = !single && report ? [
+    report.hdrSlides.length > 0 && `HDR: ${slideList(report.hdrSlides)}`,
+    report.sdrSlides.length > 0 && `Standard: ${slideList(report.sdrSlides)}`,
+    report.videoSlides.length > 0 && `MP4: ${slideList(report.videoSlides)}`,
+  ].filter(Boolean).join(' · ') : '';
   const share = async () => {
     try { await navigator.share({ files: shareFiles }); }
     catch (err) { if (!(err instanceof DOMException && err.name === 'AbortError')) toast('Sharing failed. Use Download instead.', 'error'); }
@@ -95,7 +104,9 @@ export function ExportPanel({ onDone }: { onDone: () => void }) {
   const hdrNote = capabilities === null
     ? 'Checking HDR export support…'
     : capabilities.hdr
-      ? (isHdr ? 'Each file is a standard JPEG with an HDR gain map. Every slide needs an HDR photo with visible highlights; animated media is left out.' : 'HDR keeps the bright highlights of iPhone and other HDR photos. The editor shows a standard preview.')
+      ? (!isHdr ? 'HDR keeps the bright highlights of iPhone and other HDR photos. The editor shows a standard preview.'
+        : single ? 'Saves a JPEG with an HDR gain map. This slide needs an HDR photo with visible highlights.'
+          : 'Slides with HDR photos save as JPEGs with an HDR gain map. Other slides save as standard JPEGs, and animations as MP4.')
       : (capabilities.error || 'This browser can’t export HDR. PNG and JPEG exports still work.');
 
   return <form className="export-panel" onSubmit={(event) => void submit(event)}>
@@ -123,7 +134,7 @@ export function ExportPanel({ onDone }: { onDone: () => void }) {
           {settings.format === 'jpeg' && stillCount > 0 && <Row label="Quality" hint={settings.quality >= .9 ? 'Best quality' : settings.quality >= .75 ? 'Balanced' : 'Smallest file'}>
             <div className="export-quality"><input type="range" className="range" aria-label="JPEG quality" min="50" max="100" step="1" value={Math.round(settings.quality * 100)} style={{ '--fill': `${(Math.round(settings.quality * 100) - 50) * 2}%` } as CSSProperties} onChange={(event) => state.setSettings({ quality: Number(event.target.value) / 100 })} /><output>{Math.round(settings.quality * 100)}%</output></div>
           </Row>}
-          {animatedCount > 0 && !isHdr && <Row label="Animations" hint={settings.animation === 'still' ? 'First frame as an image' : 'H.264 video, Instagram ready'}>
+          {animatedCount > 0 && !(isHdr && single) && <Row label="Animations" hint={settings.animation === 'still' ? 'First frame as an image' : 'H.264 video, Instagram ready'}>
             <Segments label="Animated slides" name={`${id}-animation`} value={settings.animation ?? 'auto'} onChange={(animation: 'auto' | 'still') => state.setSettings({ animation })} options={[['auto', 'MP4'], ['still', 'Still']]} compact />
           </Row>}
           <Row label="File name" htmlFor={`${id}-filename`}>
@@ -141,7 +152,7 @@ export function ExportPanel({ onDone }: { onDone: () => void }) {
         </div>
       </div>
       {error && <div className="export-feedback" data-tone="error"><p role="alert">{error}</p>{inspectionError && <button type="button" onClick={() => setAttempt((value) => value + 1)}>Retry check</button>}</div>}
-      {!state.exporting && state.outcome === 'complete' && !error && <div className="export-feedback" role="status"><Check size={15} aria-hidden /><span>Your download is ready.</span>{canShare && <button type="button" className="export-share" onClick={() => void share()}><Share2 size={14} aria-hidden />Share images</button>}</div>}
+      {!state.exporting && state.outcome === 'complete' && !error && <div className="export-feedback" role="status"><Check size={15} aria-hidden /><span>Your download is ready.{hdrSummary && <small className="export-hdr-summary">{hdrSummary}</small>}</span>{canShare && <button type="button" className="export-share" onClick={() => void share()}><Share2 size={14} aria-hidden />Share images</button>}</div>}
       {!state.exporting && state.outcome === 'cancelled' && <p className="export-feedback" role="status">Export cancelled. You can change the settings and try again.</p>}
       <section className="export-backup" aria-label="Project backup">
         <div className="export-row-text">
