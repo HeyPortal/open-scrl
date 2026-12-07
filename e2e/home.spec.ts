@@ -181,6 +181,7 @@ test.describe('desktop home', () => {
     await page.goto('/');
     await expect(page.getByRole('contentinfo')).toContainText('MIT licensed');
     await expect(page.getByRole('contentinfo')).toContainText('Your files never leave this device');
+    await expect(page.getByRole('link', { name: 'Third-party licenses' })).toHaveAttribute('href', '/licenses/hdr-codecs.txt');
   });
 });
 
