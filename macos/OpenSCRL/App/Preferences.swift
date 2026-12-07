@@ -8,6 +8,7 @@ enum Preferences {
         static let showSeams = "showSlideSeams"
         static let playAnimatedMedia = "playAnimatedMedia"
         static let stillFormat = "exportStillFormat"
+        static let adaptiveHDR = "exportAdaptiveHDR"
         static let jpegQuality = "exportJPEGQuality"
         static let exportScale = "exportScale"
         static let packaging = "exportPackaging"
@@ -35,6 +36,7 @@ enum Preferences {
             Key.showSeams: true,
             Key.playAnimatedMedia: true,
             Key.stillFormat: StillFormat.png.rawValue,
+            Key.adaptiveHDR: false,
             Key.jpegQuality: 0.92,
             Key.exportScale: 1.0,
             Key.packaging: Packaging.folder.rawValue,
@@ -50,6 +52,7 @@ enum Preferences {
     static var showSeams: Bool { UserDefaults.standard.bool(forKey: Key.showSeams) }
     static var playAnimatedMedia: Bool { UserDefaults.standard.bool(forKey: Key.playAnimatedMedia) }
     static var stillFormat: StillFormat { StillFormat(rawValue: UserDefaults.standard.string(forKey: Key.stillFormat) ?? "") ?? .png }
+    static var adaptiveHDR: Bool { UserDefaults.standard.bool(forKey: Key.adaptiveHDR) }
     static var jpegQuality: Double { UserDefaults.standard.double(forKey: Key.jpegQuality) }
     static var exportScale: Double { max(1, UserDefaults.standard.double(forKey: Key.exportScale)) }
     static var packaging: Packaging { Packaging(rawValue: UserDefaults.standard.string(forKey: Key.packaging) ?? "") ?? .folder }

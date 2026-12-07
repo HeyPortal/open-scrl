@@ -5,6 +5,18 @@ import UniformTypeIdentifiers
 extension EditorController {
     var exportBaseName: String { CarouselExporter.safeFileName(document.displayName) }
 
+    /// Availability for the export sheet. Fetches linked Photos originals if needed;
+    /// call from a task and keep the result in the sheet's model, not from View.body.
+    func hdrSlideIndices(selectionOnly: Bool = false) async -> [Int] {
+        let snapshot = project
+        let selected = selectedSlideIndex
+        let media = document.media
+        return await CarouselExporter.hdrSlideIndices(snapshot, media: media,
+            slides: selectionOnly ? [selected] : nil)
+    }
+
+    private var hdrExportSuffix: String { lastHDRExportReport.map { " " + $0.summary } ?? "" }
+
     private var hostWindow: NSWindow? { shareAnchor?.window ?? NSApp.keyWindow ?? NSApp.mainWindow }
 
     /// Runs an export with a progress sheet. `work` reports (detail, fraction) and may throw.
@@ -13,6 +25,7 @@ extension EditorController {
                    work: @escaping (_ report: @escaping @Sendable (String, Double?) -> Void) async throws -> Void,
                    completion: @escaping () -> Void = {}) {
         guard exportState == nil, exportTask == nil else { return }
+        lastHDRExportReport = nil
         exportState = ExportState(title: title, detail: "Preparing…", fraction: nil)
         let activity = ExportActivity.shared
         let id = activity.begin(window: hostWindow, notification: notification)
@@ -79,12 +92,13 @@ extension EditorController {
             let video = type.conforms(to: .mpeg4Movie)
             let notification = video && animated ? ExportCompletionNotification(title: "Slide Exported", body: "\(self.document.displayName) · Slide \(index + 1) is ready.") : nil
             self.runExport("Exporting Slide \(index + 1)", notification: notification) { report in
-                try await CarouselExporter.exportSlide(project, slide: index, media: media, options: options, to: url, allowVideo: video) { fraction in
+                let result = try await CarouselExporter.exportSlide(project, slide: index, media: media, options: options, to: url, allowVideo: video) { fraction in
                     report(video ? "Rendering video · \(Int(fraction * 100))%" : "Rendering", fraction)
                 }
+                if options.adaptiveHDR && options.supportsHDR && !video { self.lastHDRExportReport = result }
             } completion: { [weak self] in
                 guard let self else { return }
-                self.show("Exported slide \(index + 1).", style: .success, actionTitle: "Show in Finder", action: self.revealAction(url))
+                self.show("Exported slide \(index + 1).\(self.hdrExportSuffix)", style: .success, actionTitle: "Show in Finder", action: self.revealAction(url))
             }
         }
         if let window = hostWindow { panel.beginSheetModal(for: window, completionHandler: handler) } else { handler(panel.runModal()) }
@@ -116,6 +130,12 @@ extension EditorController {
             let animated = project.slides.indices.contains { VideoSlideRenderer.isAnimated(project, slide: $0) }
             let notification = animated ? ExportCompletionNotification(title: "Carousel Exported", body: "\(self.document.displayName) · \(count) slide\(count == 1 ? " is" : "s are") ready.") : nil
             self.runExport("Exporting Carousel", notification: notification) { report in
+                // Validate explicit HDR before the existing folder-replacement step.
+                if options.adaptiveHDR && options.supportsHDR,
+                   project.slides.indices.contains(where: { !VideoSlideRenderer.isAnimated(project, slide: $0) }),
+                   await CarouselExporter.hdrSlideIndices(project, media: media).isEmpty {
+                    throw HDRExportError.noHDRContent
+                }
                 let folder: URL
                 if zip {
                     folder = FileManager.default.temporaryDirectory.appending(path: "OpenSCRL-Export-\(UUID().uuidString)").appending(path: "\(base) Carousel")
@@ -123,7 +143,11 @@ extension EditorController {
                     try? FileManager.default.removeItem(at: url)
                     folder = url
                 }
-                let files = try await CarouselExporter.exportAll(project, media: media, options: options, into: folder) { slide, fraction, video in
+                let files = try await CarouselExporter.exportAll(project, media: media, options: options, into: folder,
+                    hdrReport: { [weak controller = self] result in
+                        guard let controller, options.adaptiveHDR && options.supportsHDR else { return }
+                        await MainActor.run { controller.lastHDRExportReport = result }
+                    }) { slide, fraction, video in
                     let detail = video ? "Slide \(slide + 1) of \(count) · video \(Int(fraction * 100))%" : "Slide \(slide + 1) of \(count)"
                     report(detail, (Double(slide) + fraction) / Double(count))
                 }
@@ -135,7 +159,7 @@ extension EditorController {
                 _ = files
             } completion: { [weak self] in
                 guard let self else { return }
-                self.show("Exported \(count) slide\(count == 1 ? "" : "s").", style: .success, actionTitle: "Show in Finder", action: self.revealAction(url))
+                self.show("Exported \(count) slide\(count == 1 ? "" : "s").\(self.hdrExportSuffix)", style: .success, actionTitle: "Show in Finder", action: self.revealAction(url))
             }
         }
         if let window = hostWindow { panel.beginSheetModal(for: window, completionHandler: handler) } else { handler(panel.runModal()) }
@@ -153,7 +177,11 @@ extension EditorController {
         let notification = animated ? ExportCompletionNotification(title: "Ready to Share", body: "\(document.displayName) · Your carousel is ready to share.") : nil
         runExport("Preparing to Share", notification: notification) { report in
             let folder = FileManager.default.temporaryDirectory.appending(path: "OpenSCRL-Share-\(UUID().uuidString)").appending(path: "\(base) Carousel")
-            files = try await CarouselExporter.exportAll(project, media: media, options: options, into: folder) { slide, fraction, video in
+            files = try await CarouselExporter.exportAll(project, media: media, options: options, into: folder,
+                    hdrReport: { [weak controller = self] result in
+                        guard let controller, options.adaptiveHDR && options.supportsHDR else { return }
+                        await MainActor.run { controller.lastHDRExportReport = result }
+                    }) { slide, fraction, video in
                 report(video ? "Slide \(slide + 1) of \(count) · video \(Int(fraction * 100))%" : "Slide \(slide + 1) of \(count)", (Double(slide) + fraction) / Double(count))
             }
         } completion: { [weak self] in
@@ -192,6 +220,7 @@ final class ExportPanelModel: ObservableObject {
     }
 }
 
+// TODO: Bind the export sheet HDR toggle to Preferences.Key.adaptiveHDR (JPEG/HEIC only).
 struct ExportAccessoryView: View {
     @ObservedObject var model: ExportPanelModel
     @AppStorage(Preferences.Key.stillFormat) private var stillFormat = Preferences.StillFormat.png.rawValue

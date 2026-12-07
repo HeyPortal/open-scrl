@@ -19,6 +19,7 @@ final class GPUSceneRenderer {
     /// its own queue, so a running export never delays scheduling an interactive frame.
     let canvasQueue: MTLCommandQueue
     let canvasContext: CIContext
+    let hdrBoostKernel: CIColorKernel
     private let opacityKernel: CIColorKernel
     private let tintKernel: CIColorKernel
     private let maskKernel: CIKernel
@@ -58,6 +59,7 @@ final class GPUSceneRenderer {
         let override = ProcessInfo.processInfo.environment["OPENSCRL_METALLIB"].map { URL(fileURLWithPath: $0) }
         guard let url = override ?? Bundle.main.url(forResource: "default", withExtension: "metallib"),
               let data = try? Data(contentsOf: url),
+              let hdrBoost = try? CIColorKernel(functionName: "sceneHDRBoost", fromMetalLibraryData: data),
               let opacity = try? CIColorKernel(functionName: "sceneOpacity", fromMetalLibraryData: data),
               let tint = try? CIColorKernel(functionName: "sceneTint", fromMetalLibraryData: data),
               let mask = try? CIKernel(functionName: "sceneMask", fromMetalLibraryData: data),
@@ -73,6 +75,7 @@ final class GPUSceneRenderer {
         canvasContext = CIContext(mtlCommandQueue: canvasQueue, options: [.workingColorSpace: HexColor.srgb,
                                  .outputColorSpace: HexColor.srgb, .workingFormat: CIFormat.RGBAh,
                                  .cacheIntermediates: true])
+        hdrBoostKernel = hdrBoost
         opacityKernel = opacity; tintKernel = tint; maskKernel = mask; outlineKernel = outline
         checkerKernel = checker; gradientKernel = gradient
         masks.totalCostLimit = 128 * 1024 * 1024
@@ -83,7 +86,7 @@ final class GPUSceneRenderer {
     }
 
     func slide(_ project: Project, index: Int, images: ImageProviding?, options: RenderOptions = RenderOptions(),
-               scale: Double = 1) -> CIImage? {
+               scale: Double = 1, hdrReferenceImages: ImageProviding? = nil) -> CIImage? {
         guard project.slides.indices.contains(index), valid(project.viewport(ofSlide: index), scale: scale) else { return nil }
         let viewport = project.viewport(ofSlide: index)
         let extent = CGRect(x: 0, y: 0, width: viewport.width * scale, height: viewport.height * scale)
@@ -91,18 +94,21 @@ final class GPUSceneRenderer {
         guard let base = background(project.slides[index].background, in: extent, assets: assets,
                                     images: images, options: options, scale: scale),
               let layers = scene(project.scene(intersecting: viewport), viewport: viewport, assets: assets,
-                                 images: images, options: options, scale: scale) else { return nil }
+                                 images: images, options: options, scale: scale, hdrReferenceImages: hdrReferenceImages) else { return nil }
         return layers.composited(over: base).cropped(to: extent)
     }
 
     func scene(_ items: [SceneItem], viewport: CGRect, assets: [String: MediaAsset], images: ImageProviding?,
-               options: RenderOptions = RenderOptions(), scale: Double = 1) -> CIImage? {
+               options: RenderOptions = RenderOptions(), scale: Double = 1,
+               hdrReferenceImages: ImageProviding? = nil) -> CIImage? {
         guard valid(viewport, scale: scale) else { return nil }
         let extent = CGRect(x: 0, y: 0, width: viewport.width * scale, height: viewport.height * scale)
         var output = transparent(extent)
         var lower: [String: SceneItem] = [:]
         // Live prepared images stay local to this frame's graph; no video frame history is cached.
         var prepared: [String: CIImage] = [:]
+        // The SDR companions keep photo-aware seam placement identical to the SDR export.
+        var referencePrepared: [String: CIImage] = [:]
         var lastDrawnLayerID: String?
         for item in items {
             let layer = item.layer
@@ -110,6 +116,7 @@ final class GPUSceneRenderer {
             var local: CIImage?
             if let props = layer.image {
                 local = photo(item, assets: assets, images: images, options: options, scale: scale)
+                var reference = hdrReferenceImages.flatMap { photo(item, assets: assets, images: $0, options: options, scale: scale) }
                 if var blend = props.seamBlend?.sanitized, let target = lower[blend.targetLayerID],
                    let targetProps = target.layer.image, let targetAsset = assets[targetProps.assetID ?? ""],
                    target.layer.opacity > 0, let source = local,
@@ -125,15 +132,29 @@ final class GPUSceneRenderer {
                     // cannot incorrectly extend its alpha across the whole foreground.
                     let coverage = applyOpacity(partner.transformed(by: placement), target.layer.opacity)
                         .composited(over: transparent(localExtent)).cropped(to: localExtent)
-                    local = SeamGPU.shared?.graph(source, coverage: coverage, bounds: bounds, foreground: item,
-                                                  target: target, blend: blend, extent: localExtent) ?? source
+                    let referenceCoverage = referencePrepared[target.layer.id].map {
+                        applyOpacity($0.transformed(by: placement), target.layer.opacity)
+                            .composited(over: transparent(localExtent)).cropped(to: localExtent)
+                    }
+                    let blended = SeamGPU.shared?.graph(source, coverage: coverage, bounds: bounds, foreground: item,
+                                                       target: target, blend: blend, extent: localExtent,
+                                                       extendedRange: hdrReferenceImages != nil,
+                                                       referenceSource: reference, referencePartner: referenceCoverage)
+                    if hdrReferenceImages != nil && blended == nil { return nil }
+                    local = blended ?? source
+                    if let input = reference, let partner = referenceCoverage {
+                        reference = SeamGPU.shared?.graph(input, coverage: partner, bounds: bounds, foreground: item,
+                                                         target: target, blend: blend, extent: localExtent) ?? input
+                    }
                 }
                 let knownAsset = props.assetID.flatMap { assets[$0] } != nil
                 if knownAsset, props.strokeWidth > 0, !HexColor.isTransparent(props.stroke), let border = border(layer, scale: scale, preview: options.editor) {
                     local = border.composited(over: local ?? transparent(border.extent))
+                    if let image = reference { reference = border.composited(over: image) }
                 }
                 // A seam partner is mixed as drawn, border included, without editor tints.
                 if let drawn = local { prepared[layer.id] = drawn }
+                if let reference { referencePrepared[layer.id] = reference }
                 if knownAsset, options.highlightedSlotIDs.contains(layer.id),
                    let mask = mask(layer, scale: scale, preview: options.editor) {
                     let tint = tint(mask, color: options.accent.copy(alpha: 0.28) ?? options.accent)
