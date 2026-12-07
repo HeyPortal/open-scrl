@@ -188,15 +188,17 @@ also produce SDR when no highlights remain. Reports identify source HDR and actu
 output by slide. Explicit HDR export of an SDR-only still selection gives a clear error;
 PNG and MP4 retain their existing behavior. Encoded HDR output is checked for a gain map
 and headroom before it replaces the destination. No project schema change is involved.
-The export sheet's toggle is a separate UI integration; its binding point is marked in
-`EditorController+Export.swift`. These files have not been tested through Instagram.
+These files have not been tested through Instagram.
 
-For UI integration, bind to `Preferences.Key.adaptiveHDR` (`exportAdaptiveHDR`, default
-`false`). `ExportOptions.current` reads it; `ExportOptions.supportsHDR` is true for JPEG
-and HEIC. `await controller.hdrSlideIndices(selectionOnly:)` provides zero-based still
-slide indices, fetching linked Photos originals if needed. Call it from a sheet task.
-`controller.lastHDRExportReport` holds `sourceSlideIndices`, `hdrSlideIndices`, and a
-user-facing `summary` after export. All values are export/session state, not project JSON.
+A **Keep HDR highlights** toggle is available in the carousel export sheet and in
+**Settings ▸ Export** when **Still slides** is JPEG or HEIC; both bind to
+`Preferences.Key.adaptiveHDR` (`exportAdaptiveHDR`, default `false`). `ExportOptions.current`
+reads it; `ExportOptions.supportsHDR` is true for JPEG and HEIC.
+`await controller.hdrSlideIndices(selectionOnly:)` provides zero-based still slide indices,
+fetching linked Photos originals if needed and sharing cached inspection results across the
+sheet count, preflight check, and export. `controller.lastHDRExportReport` holds
+`sourceSlideIndices`, `hdrSlideIndices`, and a user-facing `summary` after export. All values
+are export/session state, not project JSON.
 
 ## Checks and benchmarks
 
