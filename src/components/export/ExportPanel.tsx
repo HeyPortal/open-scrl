@@ -1,113 +1,21 @@
-import { useEffect, useId, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { useId, type CSSProperties, type ReactNode } from 'react';
 import { Check, Download, FileImage, Loader2, Package, Share2, Smartphone } from 'lucide-react';
-import { useEditor } from '@/store/editor';
-import { useEditorSession } from '@/editor/sessionStore';
 import { useEditorView } from '@/editor/viewStore';
-import { useExport } from '@/editor/exportStore';
-import { useToasts } from '@/store/toasts';
-import { hdrCapabilities, type HDRCapabilities } from '@/export/hdr';
-import { inspectSlideVideo } from '@/export/video';
 import { ProjectTransfer } from '../ProjectTransfer';
 import { ExportPanorama } from './ExportPanorama';
+import { useExportPlan } from './useExportPlan';
 import './export.css';
 
-type Scope = 'all' | 'current' | 'chosen';
-
-/** The same export controls in the desktop dialog and phone sheet. */
+/** Export controls for the desktop export dialog. */
 export function ExportPanel({ onDone }: { onDone: () => void }) {
-  const doc = useEditor((s) => s.doc);
-  const current = useEditorSession((s) => s.selectedSlideId);
-  const state = useExport();
-  const toast = useToasts((s) => s.addToast);
-  const [scope, setScope] = useState<Scope>('all');
-  const [chosen, setChosen] = useState(() => new Set(doc.slideOrder));
-  const [fileName, setFileName] = useState(doc.name);
-  const [animatedCount, setAnimatedCount] = useState(0);
-  const [checking, setChecking] = useState(true);
-  const [inspectionError, setInspectionError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const [localError, setLocalError] = useState<string | null>(null);
-  const [capabilities, setCapabilities] = useState<HDRCapabilities | null>(null);
   const id = useId();
-  const indexes = useMemo(() => doc.slideOrder.flatMap((slideId, index) => (
-    scope === 'all' || (scope === 'current' ? slideId === current : chosen.has(slideId)) ? [index] : []
-  )), [doc.slideOrder, scope, current, chosen]);
-  const included = useMemo(() => new Set(indexes), [indexes]);
-
-  useEffect(() => {
-    if (!useExport.getState().exporting) useExport.setState({ error: null, outcome: 'idle', lastFiles: [] });
-  }, [doc.id]);
-  useEffect(() => {
-    let active = true;
-    void hdrCapabilities().then((result) => { if (active) setCapabilities(result); });
-    return () => { active = false; };
-  }, []);
-  useEffect(() => {
-    let cancelled = false;
-    setChecking(true);
-    setInspectionError(null);
-    void Promise.all(indexes.map((index) => inspectSlideVideo(doc, doc.slideOrder[index]))).then((slides) => {
-      if (!cancelled) { setAnimatedCount(slides.filter((slide) => slide.animated).length); setChecking(false); }
-    }, () => {
-      if (!cancelled) { setInspectionError('Could not check the selected slides. Try again.'); setChecking(false); }
-    });
-    return () => { cancelled = true; };
-  }, [doc, indexes, attempt]);
-
-  const settings = state.settings;
-  const isHdr = settings.format === 'hdr';
-  const hdrUnavailable = isHdr && !capabilities?.hdr;
-  const single = scope === 'current';
-  // HDR carousels keep animated slides as MP4 (like the Mac app); a single HDR slide is always a still.
-  const stillsOnly = settings.animation === 'still' || (isHdr && single);
-  const stillCount = stillsOnly ? indexes.length : indexes.length - animatedCount;
-  const videoCount = stillsOnly ? 0 : animatedCount;
-  const width = doc.format.width * settings.pixelRatio;
-  const height = doc.format.height * settings.pixelRatio;
-  const safe = fileName.trim().replace(/[^a-z0-9-_]+/gi, '_') || 'project';
-  const extension = videoCount ? 'mp4' : settings.format === 'png' ? 'png' : 'jpg';
-  const downloadName = single
-    ? `${safe}_${String((indexes[0] ?? 0) + 1).padStart(2, '0')}${isHdr ? '_HDR' : ''}.${extension}`
-    : `${safe}${isHdr ? '_HDR' : ''}_instagram.zip`;
-  const error = localError ?? state.error ?? inspectionError;
-  const action = single ? 'Save this slide' : scope === 'chosen' ? 'Export selected slides' : 'Export carousel';
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (state.exporting || checking || indexes.length === 0 || inspectionError || hdrUnavailable) return;
-    setLocalError(null);
-    const options = { ...settings, fileName, slideIndexes: indexes };
-    try {
-      if (single) await state.exportCurrentSlide(options);
-      else await state.exportCarousel(options);
-    } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Export failed. Please try again.');
-    }
-  };
-
-  const toggle = (slideId: string, on: boolean) => setChosen((previous) => { const next = new Set(previous); if (on) next.add(slideId); else next.delete(slideId); return next; });
-  const imagesLocked = !checking && stillCount === 0;
-  const kind = isHdr ? 'Adaptive HDR JPEG' : settings.format === 'jpeg' ? 'JPEG' : 'PNG';
-  const shareFiles = state.lastFiles ?? [];
-  const canShare = !state.exporting && state.outcome === 'complete' && !error && shareFiles.length > 0 && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && navigator.canShare({ files: shareFiles });
-  const slideList = (indexes: number[]) => `${indexes.length === 1 ? 'slide' : 'slides'} ${indexes.map((index) => index + 1).join(', ')}`;
-  const report = state.lastHDRReport;
-  const hdrSummary = !single && report ? [
-    report.hdrSlides.length > 0 && `HDR: ${slideList(report.hdrSlides)}`,
-    report.sdrSlides.length > 0 && `Standard: ${slideList(report.sdrSlides)}`,
-    report.videoSlides.length > 0 && `MP4: ${slideList(report.videoSlides)}`,
-  ].filter(Boolean).join(' · ') : '';
-  const share = async () => {
-    try { await navigator.share({ files: shareFiles }); }
-    catch (err) { if (!(err instanceof DOMException && err.name === 'AbortError')) toast('Sharing failed. Use Download instead.', 'error'); }
-  };
-  const hdrNote = capabilities === null
-    ? 'Checking HDR export support…'
-    : capabilities.hdr
-      ? (!isHdr ? 'HDR keeps the bright highlights of iPhone and other HDR photos. The editor shows a standard preview.'
-        : single ? 'Saves a JPEG with an HDR gain map. This slide needs an HDR photo with visible highlights.'
-          : 'Slides with HDR photos save as JPEGs with an HDR gain map. Other slides save as standard JPEGs, and animations as MP4.')
-      : (capabilities.error || 'This browser can’t export HDR. PNG and JPEG exports still work.');
+  const {
+    doc, state, settings, scope, setScope, toggle, selectAll, clearChosen,
+    fileName, setFileName, animatedCount, checking, inspectionError, retryInspection,
+    capabilities, indexes, included, error, canShare, share, submit,
+    isHdr, hdrUnavailable, single, stillCount, videoCount, width, height, safe,
+    downloadName, action, imagesLocked, kind, hdrSummary, hdrNote,
+  } = useExportPlan();
 
   return <form className="export-panel" onSubmit={(event) => void submit(event)}>
     <div className="export-fields scrollbar-thin">
@@ -121,7 +29,7 @@ export function ExportPanel({ onDone }: { onDone: () => void }) {
       <fieldset disabled={state.exporting} className="export-settings">
         <div className="export-scope">
           <Segments label="Slides" name={`${id}-scope`} value={scope} onChange={setScope} options={[['all', 'All slides'], ['current', 'This slide'], ['chosen', 'Choose slides']]} />
-          {scope === 'chosen' && <div className="export-pick-actions"><span>{indexes.length ? `${indexes.length} selected` : 'Tap slides above to include them'}</span><button type="button" onClick={() => setChosen(new Set(doc.slideOrder))}>Select all</button><button type="button" onClick={() => setChosen(new Set())}>Clear</button></div>}
+          {scope === 'chosen' && <div className="export-pick-actions"><span>{indexes.length ? `${indexes.length} selected` : 'Tap slides above to include them'}</span><button type="button" onClick={selectAll}>Select all</button><button type="button" onClick={clearChosen}>Clear</button></div>}
         </div>
         <div className="export-group">
           <Row label="Format" hint={isHdr ? 'Adaptive HDR JPEG with gain map' : settings.format === 'jpeg' ? 'Smaller files, no transparency' : 'Lossless, keeps transparency'}>
@@ -151,7 +59,7 @@ export function ExportPanel({ onDone }: { onDone: () => void }) {
           {indexes.length > 0 && <span className="export-filename" title={downloadName}>{downloadName}</span>}
         </div>
       </div>
-      {error && <div className="export-feedback" data-tone="error"><p role="alert">{error}</p>{inspectionError && <button type="button" onClick={() => setAttempt((value) => value + 1)}>Retry check</button>}</div>}
+      {error && <div className="export-feedback" data-tone="error"><p role="alert">{error}</p>{inspectionError && <button type="button" onClick={retryInspection}>Retry check</button>}</div>}
       {!state.exporting && state.outcome === 'complete' && !error && <div className="export-feedback" role="status"><Check size={15} aria-hidden /><span>Your download is ready.{hdrSummary && <small className="export-hdr-summary">{hdrSummary}</small>}</span>{canShare && <button type="button" className="export-share" onClick={() => void share()}><Share2 size={14} aria-hidden />Share images</button>}</div>}
       {!state.exporting && state.outcome === 'cancelled' && <p className="export-feedback" role="status">Export cancelled. You can change the settings and try again.</p>}
       <section className="export-backup" aria-label="Project backup">
