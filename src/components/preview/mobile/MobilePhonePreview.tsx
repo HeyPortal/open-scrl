@@ -60,15 +60,13 @@ function MobileTopNav({
 function BottomTabBar({
   mode,
   onMode,
-  dark = false,
 }: {
   mode: PreviewMode;
   onMode: (mode: PreviewMode) => void;
-  dark?: boolean;
 }) {
   const inertClick = () => undefined;
   return (
-    <div className={`mprev-tabbar${dark ? ' mprev-tabbar-dark' : ''}`} role="tablist" aria-label="Preview navigation">
+    <div className="mprev-tabbar" role="tablist" aria-label="Preview navigation">
       <button
         type="button"
         role="tab"
@@ -146,7 +144,6 @@ function MobileFeedScreen({
           <MobileAvatar size={32} />
           <div className="mprev-post-meta">
             <span className="mprev-post-handle">{handle}</span>
-            <span className="mprev-post-sub">Original audio</span>
           </div>
           <MoreHorizontal size={20} className="mprev-post-more" aria-hidden />
         </div>
@@ -236,6 +233,7 @@ function MobileStoryScreen({
   onIndex,
   onClose,
   onFullscreen,
+  onProfile,
 }: {
   viewportWidth: number;
   viewportHeight: number;
@@ -243,6 +241,7 @@ function MobileStoryScreen({
   onIndex: (i: number) => void;
   onClose: () => void;
   onFullscreen: () => void;
+  onProfile: () => void;
 }) {
   const format = useEditor((s) => s.doc.format);
   const name = useEditor((s) => s.doc.name);
@@ -295,8 +294,11 @@ function MobileStoryScreen({
           ))}
         </div>
         <div className="mprev-story-head">
-          <MobileAvatar size={32} story />
-          <span className="mprev-story-handle">{handleFor(name)}</span>
+          {/* As in the story viewer, the avatar and handle lead to the profile. */}
+          <button type="button" className="mprev-story-profile" aria-label="Open profile" onClick={onProfile}>
+            <MobileAvatar size={32} story />
+            <span className="mprev-story-handle">{handleFor(name)}</span>
+          </button>
           <span className="mprev-story-time">1m</span>
           <div className="mprev-story-actions">
             <button type="button" className="mprev-story-btn" aria-label="Full screen" title="Full screen" onClick={onFullscreen}>
@@ -308,6 +310,17 @@ function MobileStoryScreen({
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The story viewer has a reply bar instead of the tab bar. Decorative, like the feed's counts. */
+function StoryReplyBar() {
+  return (
+    <div className="mprev-story-reply" aria-hidden="true">
+      <span className="mprev-story-reply-field">Send message</span>
+      <Heart size={24} strokeWidth={1.9} />
+      <Send size={23} strokeWidth={1.9} />
     </div>
   );
 }
@@ -659,6 +672,7 @@ export function MobilePhonePreview({
               onIndex={onIndex}
               onClose={onClose}
               onFullscreen={enterFullscreen}
+              onProfile={() => onMode('grid')}
             />
           ) : (
             <MobileFeedScreen
@@ -669,7 +683,7 @@ export function MobilePhonePreview({
               onFullscreen={enterFullscreen}
             />
           )}
-          <BottomTabBar mode={mode} onMode={onMode} dark={mode === 'feed' && story} />
+          {mode === 'feed' && story ? <StoryReplyBar /> : <BottomTabBar mode={mode} onMode={onMode} />}
         </>
       )}
     </div>

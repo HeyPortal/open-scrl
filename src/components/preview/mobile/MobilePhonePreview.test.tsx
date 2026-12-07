@@ -156,5 +156,10 @@ describe('mobile PhonePreview', () => {
     expect(screen.getByText('reel.draft')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close preview' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Full screen' })).toBeInTheDocument();
+    // Stories show a reply bar, not the tab bar; the handle leads to the profile.
+    expect(screen.queryByRole('tablist', { name: 'Preview navigation' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open profile' }));
+    expect(screen.getByRole('tablist', { name: 'Preview navigation' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Profile' })).toHaveAttribute('aria-selected', 'true');
   });
 });
