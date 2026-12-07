@@ -161,7 +161,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 844, height: 390 }
     test('keeps the action visible and saves the current slide as JPEG', async ({ page }) => {
       await create(page);
       await page.getByRole('button', { name: 'Export', exact: true }).tap();
-      const sheet = page.getByRole('region', { name: 'Export', exact: true });
+      const sheet = page.getByRole('dialog', { name: 'Export', exact: true });
       await sheet.getByRole('radio', { name: 'This slide', exact: true }).tap();
       await sheet.getByRole('radio', { name: 'JPEG', exact: true }).tap();
       await sheet.getByRole('radio', { name: '2×', exact: true }).tap();
@@ -199,7 +199,7 @@ for (const mobile of [false, true]) {
       });
       if (mobile) await page.getByRole('button', { name: 'Export', exact: true }).tap();
       else await open(page);
-      const surface = mobile ? page.getByRole('region', { name: 'Export', exact: true }) : page.getByRole('dialog', { name: 'Export', exact: true });
+      const surface = page.getByRole('dialog', { name: 'Export', exact: true });
       const tiles = surface.locator('.export-pano-slide');
       const pixels = () => surface.locator('.export-pano-slide canvas').evaluateAll((elements) => elements.map((element) => {
         const canvas = element as HTMLCanvasElement;
@@ -225,7 +225,7 @@ for (const mobile of [false, true]) {
       await expect(tiles.nth(0)).toHaveAttribute('data-included', 'true');
       await expect(tiles.nth(1)).toHaveAttribute('data-included', 'false');
       await expect(surface.getByText('2 of 3 slides', { exact: false })).toBeVisible();
-      await expect(surface.getByText('2 numbered files in a ZIP')).toBeVisible();
+      await expect(surface.getByText(mobile ? '2 PNGs · 1080 × 1350 · ZIP' : '2 numbered files in a ZIP')).toBeVisible();
       const after = await page.evaluate(async () => {
         const path = '/src/editor/documentStore.ts';
         const { useDocumentStore } = await import(path) as typeof import('../src/editor/documentStore');

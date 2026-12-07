@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { newDocument, useDocumentStore } from '@/editor/documentStore';
 import { useEditorSession } from '@/editor/sessionStore';
 import { useEditorView } from '@/editor/viewStore';
 import { DEFAULT_EXPORT_SETTINGS, useExport } from '@/editor/exportStore';
+import { hdrCapabilities } from '@/export/hdr';
 import { inspectSlideVideo } from '@/export/video';
 import { MobileExportPanel } from './MobileExportPanel';
 
@@ -11,10 +12,12 @@ vi.mock('@/lib/export', () => ({ exportInstagramCarousel: vi.fn(), exportSlide: 
 // Actual panorama pixels are covered in e2e/export.spec.ts.
 vi.mock('@/components/SlidePreviewCanvas', () => ({ SlidePreviewCanvas: () => null }));
 vi.mock('@/export/video', () => ({ inspectSlideVideo: vi.fn() }));
+vi.mock('@/export/hdr', () => ({ hdrCapabilities: vi.fn() }));
 const exportCarousel = vi.fn(async () => undefined);
 const exportCurrentSlide = vi.fn(async () => undefined);
 const cancel = vi.fn();
 const inspect = vi.mocked(inspectSlideVideo);
+const mockHdr = vi.mocked(hdrCapabilities);
 
 beforeEach(() => {
   const doc = newDocument({ name: 'Trip', width: 1080, height: 1350 });
@@ -23,29 +26,57 @@ beforeEach(() => {
   useEditorView.setState({ previewOpen: false });
   vi.clearAllMocks();
   inspect.mockResolvedValue({ animated: false, duration: 3 });
-  useExport.setState({ exporting: false, cancelling: false, progress: '', fraction: null, error: null, outcome: 'idle', settings: DEFAULT_EXPORT_SETTINGS, exportCarousel, exportCurrentSlide, cancel });
+  mockHdr.mockResolvedValue({ hdr: true });
+  useExport.setState({
+    exporting: false, cancelling: false, progress: '', fraction: null, error: null,
+    outcome: 'idle', lastFiles: [], lastHDRReport: null, settings: DEFAULT_EXPORT_SETTINGS,
+    exportCarousel, exportCurrentSlide, cancel,
+  });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 const ready = async () => { await waitFor(() => expect(screen.getByRole('button', { name: 'Export carousel' })).toBeEnabled()); };
 
-describe('shared web export controls in the phone sheet', () => {
-  it('passes JPEG quality and resolution into both carousel and current-slide jobs', async () => {
+describe('full-screen mobile export page', () => {
+  it('renders as a modal dialog and closes on Close button or Escape', async () => {
+    const onDone = vi.fn();
+    render(<MobileExportPanel onDone={onDone} />);
+    await ready();
+    expect(screen.getByRole('dialog', { name: 'Export' })).toHaveAttribute('aria-modal', 'true');
+    expect(screen.queryByRole('button', { name: 'Backup project' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close Export' }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onDone).toHaveBeenCalledTimes(2);
+  });
+
+  it('passes JPEG quality, resolution, and file name into carousel and single-slide jobs', async () => {
     render(<MobileExportPanel onDone={vi.fn()} />);
     await ready();
     fireEvent.click(screen.getByRole('radio', { name: 'JPEG' }));
     fireEvent.click(screen.getByRole('radio', { name: '2×' }));
     fireEvent.change(screen.getByRole('slider', { name: /JPEG quality/ }), { target: { value: '80' } });
-    expect(screen.getByText(/2160 × 2700/)).toBeInTheDocument();
+    expect(screen.getByText('1 JPEG · 2160 × 2700 · ZIP')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Export file name'), { target: { value: 'Summer' } });
     fireEvent.click(screen.getByRole('button', { name: 'Export carousel' }));
-    expect(exportCarousel).toHaveBeenCalledWith(expect.objectContaining({ format: 'jpeg', quality: .8, pixelRatio: 2, slideIndexes: [0] }));
+    expect(exportCarousel).toHaveBeenCalledWith(expect.objectContaining({
+      format: 'jpeg', quality: .8, pixelRatio: 2, fileName: 'Summer', slideIndexes: [0],
+    }));
+
     fireEvent.click(screen.getByRole('radio', { name: 'This slide' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save this slide' })).toBeEnabled());
+    expect(screen.getByText('1 JPEG · 2160 × 2700')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save this slide' }));
     expect(exportCurrentSlide).toHaveBeenCalledWith(expect.objectContaining({ format: 'jpeg', quality: .8, pixelRatio: 2 }));
     expect(useDocumentStore.getState().doc.format).toMatchObject({ width: 1080, height: 1350 });
   });
 
-  it('requires a selected slide and preserves its original index', async () => {
+  it('requires a selected slide in Choose mode and preserves original indices', async () => {
     useDocumentStore.getState().addSlide();
     render(<MobileExportPanel onDone={vi.fn()} />);
     await ready();
@@ -63,14 +94,32 @@ describe('shared web export controls in the phone sheet', () => {
     render(<MobileExportPanel onDone={vi.fn()} />);
     await ready();
     expect(screen.getByRole('radio', { name: '2×' })).toBeDisabled();
-    expect(screen.getByText('1 MP4 video · 1080 × 1350 px')).toBeInTheDocument();
+    expect(screen.getByText('1 MP4 · 1080 × 1350 · ZIP')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'Still' }));
     expect(screen.getByRole('radio', { name: '2×' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Export carousel' }));
     expect(exportCarousel).toHaveBeenCalledWith(expect.objectContaining({ animation: 'still' }));
   });
 
-  it('opens the phone preview and closes the sheet', () => {
+  it('shows the HDR note only when HDR is selected or unsupported', async () => {
+    render(<MobileExportPanel onDone={vi.fn()} />);
+    await ready();
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'HDR' })).toBeEnabled());
+    expect(screen.queryByText(/gain map/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('radio', { name: 'HDR' }));
+    expect(screen.getByText(/gain map/i)).toBeInTheDocument();
+
+    cleanup();
+    mockHdr.mockResolvedValue({ hdr: false, error: 'WebGL2 required for HDR.' });
+    useExport.setState({ settings: DEFAULT_EXPORT_SETTINGS });
+    render(<MobileExportPanel onDone={vi.fn()} />);
+    await ready();
+    expect(await screen.findByText('WebGL2 required for HDR.')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'HDR' })).toBeDisabled();
+  });
+
+  it('opens the phone preview and closes the export page', () => {
     const onDone = vi.fn();
     render(<MobileExportPanel onDone={onDone} />);
     fireEvent.click(screen.getByRole('button', { name: 'Preview on phone' }));
@@ -87,6 +136,42 @@ describe('shared web export controls in the phone sheet', () => {
     expect(screen.getByRole('radio', { name: 'This slide' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel export' }));
     expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it('shows the done result card with Share images and Done actions', async () => {
+    const onDone = vi.fn();
+    const shareMock = vi.fn(async () => undefined);
+    const canShareMock = vi.fn(() => true);
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: canShareMock });
+    Object.defineProperty(navigator, 'share', { configurable: true, value: shareMock });
+
+    render(<MobileExportPanel onDone={onDone} />);
+    await ready();
+
+    const files = [
+      new File([new Uint8Array([1])], 'Trip_01.png', { type: 'image/png' }),
+      new File([new Uint8Array([2])], 'Trip_02.png', { type: 'image/png' }),
+    ];
+    act(() => {
+      useExport.setState({
+        outcome: 'complete',
+        lastFiles: files,
+        lastHDRReport: { hdrSlides: [0], sdrSlides: [1], videoSlides: [] },
+      });
+    });
+
+    expect(screen.getByRole('status')).toHaveTextContent('Your download is ready.');
+    expect(screen.getByText('HDR: slide 1 · Standard: slide 2')).toBeInTheDocument();
+    const shareBtn = screen.getByRole('button', { name: 'Share images' });
+    fireEvent.click(shareBtn);
+    expect(shareMock).toHaveBeenCalledWith({ files });
+
+    // Singular label for a single file.
+    act(() => { useExport.setState({ lastFiles: [files[0]] }); });
+    expect(screen.getByRole('button', { name: 'Share image' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onDone).toHaveBeenCalledOnce();
   });
 
   it('offers retry when media inspection fails', async () => {

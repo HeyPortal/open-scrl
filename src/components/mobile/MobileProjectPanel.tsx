@@ -3,9 +3,10 @@ import { useEditor } from '@/store/editor';
 import { FORMATS } from '@/lib/format';
 import { goToProjects } from './editorActions';
 import { mobileHaptic, useHapticPreference } from '@/lib/mobileHaptics';
+import { ProjectTransfer } from '../ProjectTransfer';
 
-/** Rename the project, pick its canvas format, or head back to the project list. */
-export function MobileProjectPanel() {
+/** Rename the project, pick its canvas format, back up or restore, or head back to the project list. */
+export function MobileProjectPanel({ onRestored }: { onRestored?: () => void } = {}) {
   const docName = useEditor((s) => s.doc.name);
   const setDocName = useEditor((s) => s.setDocName);
   const format = useEditor((s) => s.doc.format);
@@ -80,6 +81,14 @@ export function MobileProjectPanel() {
           <span aria-hidden className={`h-7 w-7 rounded-full bg-ink transition-transform ${haptics ? 'translate-x-4' : ''}`} />
         </button>
       </div>
+
+      <section className="space-y-2.5 rounded-xl bg-bg-inset/60 px-3.5 py-3 ring-1 ring-inset ring-line" aria-label="Backup">
+        <div>
+          <span className="block text-[14px] font-medium text-ink">Backup</span>
+          <p className="text-[12px] text-ink-dim">Keep an editable backup with all original photos.</p>
+        </div>
+        <ProjectTransfer backup onRestored={onRestored} />
+      </section>
 
       <button
         type="button"

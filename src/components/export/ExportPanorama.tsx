@@ -3,27 +3,32 @@ import { Check } from 'lucide-react';
 import type { ProjectDocumentV2 } from '@/types';
 import { slideScene } from '@/render/preview';
 import { SlidePreviewCanvas } from '@/components/SlidePreviewCanvas';
+import './export.css';
 
 /**
  * The whole carousel as one continuous strip, drawn with the export painter so panoramas read
  * across the seams. Slides left out of the export are dimmed; while choosing, each slide is a
  * checkbox. Browsing it never touches the editor selection or the document.
  */
-export function ExportPanorama({ doc, included, choosing, checkerboard, onToggle }: {
+export function ExportPanorama({ doc, included, choosing, checkerboard, onToggle, maxHeight }: {
   doc: ProjectDocumentV2;
   included: ReadonlySet<number>;
   choosing: boolean;
   checkerboard: boolean;
   onToggle: (slideId: string, on: boolean) => void;
+  maxHeight?: number | 'fit';
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [available, setAvailable] = useState(0);
+  const [box, setBox] = useState({ width: 0, height: 0 });
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const measure = () => {
       const style = getComputedStyle(el);
-      setAvailable(el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
+      setBox({
+        width: el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+        height: el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+      });
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
@@ -34,9 +39,15 @@ export function ExportPanorama({ doc, included, choosing, checkerboard, onToggle
   const scenes = useMemo(() => doc.slideOrder.map((slideId) => slideScene(doc, slideId)), [doc]);
   const count = doc.slideOrder.length;
   const ratio = doc.format.width / doc.format.height;
-  const tallest = available && available < 420 ? 132 : 176;
+  const available = box.width;
+  const tallest = maxHeight === 'fit'
+    ? (box.height > 80 ? Math.min(box.height, 360) : 240)
+    : typeof maxHeight === 'number'
+      ? maxHeight
+      : (available && available < 420 ? 132 : 176);
+  const minWidth = maxHeight === 'fit' ? 80 : 40;
   // Fill the stage when the carousel fits; long carousels keep a readable size and scroll.
-  const width = Math.floor(Math.max(40, Math.min(tallest * ratio, available > 0 ? available / Math.max(1, count) : tallest * ratio)));
+  const width = Math.floor(Math.max(minWidth, Math.min(tallest * ratio, available > 0 ? available / Math.max(1, count) : tallest * ratio)));
   const height = Math.round(width / ratio);
   const first = doc.slideOrder.findIndex((_, index) => included.has(index));
 

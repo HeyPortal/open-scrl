@@ -1,29 +1,17 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type WheelEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode, type WheelEvent } from 'react';
 import { Bookmark, ChevronLeft, ChevronRight, Grid3x3, Heart, Maximize2, MessageCircle, Minimize2, MoreHorizontal, Send, SquareStack, X } from 'lucide-react';
 import { useEditor } from '@/store/editor';
 import { useEditorSession } from '@/editor/sessionStore';
 import { useEditorView } from '@/editor/viewStore';
 import { useMobileLayout } from '@/app/useMobileLayout';
-import { slideScene } from '@/render/preview';
 import { SlidePreviewCanvas } from '../SlidePreviewCanvas';
 import { Segmented } from '../inspector/controls';
-
-type Mode = 'feed' | 'grid';
+import { feedAspectRatio, GRID_RATIO, handleFor, isStoryFormat, useSlides, type PreviewMode } from './shared';
+import { MobilePhonePreview } from './mobile/MobilePhonePreview';
 
 /** Phone screen proportions (iPhone-class, ~19.5:9) and bezel. */
 const SCREEN_RATIO = 2.165;
 const BEZEL = 11;
-/** Bottom padding of the phone stage (`pb-6`). */
-const STAGE_PADDING_BOTTOM = 24;
-/** Instagram's profile grid shows each post's cover at 3:4. */
-const GRID_RATIO = 3 / 4;
-
-const handleFor = (name: string) => name.trim().toLowerCase().replace(/[^a-z0-9._]+/g, '.').replace(/^\.+|\.+$/g, '') || 'your.account';
-
-function useSlides() {
-  const doc = useEditor((s) => s.doc);
-  return useMemo(() => doc.slideOrder.map((id) => ({ id, scene: slideScene(doc, id) })), [doc]);
-}
 
 /** Swipeable media track: drag, trackpad swipe, arrow keys and arrow buttons. */
 function Carousel({ width, height, index, onIndex, children }: { width: number; height: number; index: number; onIndex: (i: number) => void; children: (slide: ReturnType<typeof useSlides>[number], width: number, height: number) => ReactNode }) {
@@ -120,7 +108,7 @@ function FeedScreen({ screenWidth, index, onIndex }: { screenWidth: number; inde
   const name = useEditor((s) => s.doc.name);
   const count = useEditor((s) => s.doc.slideOrder.length);
   // Feed posts display between 1.91:1 and 4:5; taller formats are cropped to 4:5.
-  const ratio = Math.max(0.8, Math.min(1.91, format.width / format.height));
+  const ratio = feedAspectRatio(format);
   const mediaHeight = screenWidth / ratio;
   const handle = handleFor(name);
   return (
@@ -261,32 +249,27 @@ function CropGuide() {
   );
 }
 
-export function PhonePreview() {
-  const close = useEditorView((s) => s.setPreviewOpen);
+function DesktopPhonePreview({
+  mode,
+  onMode,
+  index,
+  onIndex,
+  onClose,
+}: {
+  mode: PreviewMode;
+  onMode: (mode: PreviewMode) => void;
+  index: number;
+  onIndex: (next: number | ((i: number) => number)) => void;
+  onClose: () => void;
+}) {
   const format = useEditor((s) => s.doc.format);
   const count = useEditor((s) => s.doc.slideOrder.length);
-  const selectedSlideId = useEditorSession((s) => s.selectedSlideId);
-  const startIndex = useEditor((s) => Math.max(0, s.doc.slideOrder.indexOf(selectedSlideId)));
-  const [mode, setMode] = useState<Mode>('feed');
-  const [index, setIndex] = useState(startIndex);
   const [viewport, setViewport] = useState({ w: window.innerWidth, h: window.innerHeight });
   const [fullscreen, setFullscreen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const story = format.width / format.height < 0.7;
-  const mobile = useMobileLayout();
+  const story = isStoryFormat(format);
   // iPhone Safari reports false here, so the Full screen button is hidden instead of doing nothing.
   const canFullscreen = document.fullscreenEnabled;
-  const stage = useRef<HTMLDivElement>(null);
-  const [stageHeight, setStageHeight] = useState(0);
-
-  // On phones the header and footer include safe-area insets, so the screen is fitted to the measured stage.
-  useLayoutEffect(() => {
-    const el = stage.current;
-    if (!mobile || !el || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => setStageHeight(el.clientHeight));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [mobile]);
 
   useEffect(() => {
     const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
@@ -299,9 +282,9 @@ export function PhonePreview() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Capture phase, so editor shortcuts never see keys while the preview is open.
-      if (e.key === 'Escape' && !document.fullscreenElement) close(false);
-      else if (e.key === 'ArrowRight') setIndex((i) => Math.min(count - 1, i + 1));
-      else if (e.key === 'ArrowLeft') setIndex((i) => Math.max(0, i - 1));
+      if (e.key === 'Escape' && !document.fullscreenElement) onClose();
+      else if (e.key === 'ArrowRight') onIndex((i) => Math.min(count - 1, i + 1));
+      else if (e.key === 'ArrowLeft') onIndex((i) => Math.max(0, i - 1));
       else if (e.key === 'f') void toggleFullscreen();
       else return;
       e.preventDefault();
@@ -317,41 +300,36 @@ export function PhonePreview() {
   };
 
   const chrome = fullscreen ? 24 : 120;
-  const fitHeight = mobile && stageHeight ? stageHeight - STAGE_PADDING_BOTTOM - BEZEL * 2 : viewport.h - chrome - BEZEL * 2;
+  const fitHeight = viewport.h - chrome - BEZEL * 2;
   const screenHeight = Math.min(844, fitHeight);
   const screenWidth = Math.round(screenHeight / SCREEN_RATIO);
-
-  // Phone chrome follows `mobile`, which also covers short touch screens in landscape (wider than 767px).
-  const headerClass = mobile
-    ? 'flex shrink-0 items-center justify-between gap-2 pb-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))]'
-    : 'flex h-14 shrink-0 items-center justify-between gap-4 px-5';
 
   return (
     <div ref={root} className="studio-preview fixed inset-0 z-[1060] flex flex-col" role="dialog" aria-modal="true" aria-label="Phone preview">
       {!fullscreen && (
-        <div className={headerClass}>
-          <div className={mobile ? 'flex min-w-0 items-center gap-2' : 'flex items-center gap-3'}>
-            <h2 className={`${mobile ? 'shrink-0 ' : ''}heading-md text-ink`}>Preview</h2>
-            <div className={mobile ? 'w-[150px] min-w-0 [&_.segmented-btn]:whitespace-nowrap [&_.segmented-btn]:px-1' : 'w-[190px]'}>
-              <Segmented label="Preview" value={mode} onChange={setMode} options={[{ value: 'feed', label: story ? 'Story' : 'Feed' }, { value: 'grid', label: 'Profile grid' }]} />
+        <div className="flex h-14 shrink-0 items-center justify-between gap-4 px-5">
+          <div className="flex items-center gap-3">
+            <h2 className="heading-md text-ink">Preview</h2>
+            <div className="w-[190px]">
+              <Segmented label="Preview" value={mode} onChange={onMode} options={[{ value: 'feed', label: story ? 'Story' : 'Feed' }, { value: 'grid', label: 'Profile grid' }]} />
             </div>
           </div>
-          <div className={mobile ? 'flex shrink-0 items-center gap-1.5' : 'flex items-center gap-1'}>
+          <div className="flex items-center gap-1">
             {canFullscreen && (
-              <button type="button" className={mobile ? 'btn btn-ghost btn-sm h-11 w-11 px-0' : 'btn btn-ghost h-9 px-3'} onClick={() => void toggleFullscreen()} title="Full screen (F)" aria-label="Full screen"><Maximize2 size={14} aria-hidden /><span className={mobile ? 'hidden' : undefined}> Full screen</span></button>
+              <button type="button" className="btn btn-ghost h-9 px-3" onClick={() => void toggleFullscreen()} title="Full screen (F)" aria-label="Full screen"><Maximize2 size={14} aria-hidden /><span> Full screen</span></button>
             )}
-            <button type="button" className={mobile ? 'icon-btn h-11 w-11' : 'icon-btn h-9 w-9'} onClick={() => close(false)} title="Close preview (Esc)" aria-label="Close preview"><X size={16} aria-hidden /></button>
+            <button type="button" className="icon-btn h-9 w-9" onClick={onClose} title="Close preview (Esc)" aria-label="Close preview"><X size={16} aria-hidden /></button>
           </div>
         </div>
       )}
-      <div ref={stage} className="flex min-h-0 flex-1 items-center justify-center gap-10 pb-6">
+      <div className="flex min-h-0 flex-1 items-center justify-center gap-10 pb-6">
         <div className="studio-preview-device relative shrink-0 rounded-[54px]" style={{ padding: BEZEL }}>
           <div className="relative overflow-hidden rounded-[44px] bg-white" style={{ width: screenWidth, height: screenHeight }}>
             {mode === 'grid'
               ? <GridScreen screenWidth={screenWidth} />
               : story
-                ? <StoryScreen screenWidth={screenWidth} screenHeight={screenHeight} index={index} onIndex={setIndex} />
-                : <FeedScreen screenWidth={screenWidth} index={index} onIndex={setIndex} />}
+                ? <StoryScreen screenWidth={screenWidth} screenHeight={screenHeight} index={index} onIndex={onIndex} />
+                : <FeedScreen screenWidth={screenWidth} index={index} onIndex={onIndex} />}
             <span className="pointer-events-none absolute bottom-2 left-1/2 h-[5px] w-[120px] -translate-x-1/2 rounded-full bg-black/80 mix-blend-difference" aria-hidden />
           </div>
         </div>
@@ -360,7 +338,22 @@ export function PhonePreview() {
       {fullscreen && (
         <button type="button" className="btn btn-secondary h-9 absolute right-4 top-4" onClick={() => void toggleFullscreen()} title="Exit full screen (Esc)"><Minimize2 size={14} aria-hidden /> Exit</button>
       )}
-      {!fullscreen && mode === 'feed' && count > 1 && <p className={`text-center text-xs text-ink-faint ${mobile ? 'pb-[max(1rem,env(safe-area-inset-bottom))]' : 'pb-4'}`}>{mobile ? 'Swipe to move between slides' : <><span className="mr-1.5"><kbd className="kbd">←</kbd> <kbd className="kbd">→</kbd></span>flip through slides<span className="mx-2.5 text-ink-faint/60" aria-hidden>·</span><kbd className="kbd mr-1.5">F</kbd>full screen<span className="mx-2.5 text-ink-faint/60" aria-hidden>·</span><kbd className="kbd mr-1.5">Esc</kbd>close</>}</p>}
+      {!fullscreen && mode === 'feed' && count > 1 && <p className="pb-4 text-center text-xs text-ink-faint"><span className="mr-1.5"><kbd className="kbd">←</kbd> <kbd className="kbd">→</kbd></span>flip through slides<span className="mx-2.5 text-ink-faint/60" aria-hidden>·</span><kbd className="kbd mr-1.5">F</kbd>full screen<span className="mx-2.5 text-ink-faint/60" aria-hidden>·</span><kbd className="kbd mr-1.5">Esc</kbd>close</p>}
     </div>
   );
+}
+
+export function PhonePreview() {
+  const close = useEditorView((s) => s.setPreviewOpen);
+  const selectedSlideId = useEditorSession((s) => s.selectedSlideId);
+  const startIndex = useEditor((s) => Math.max(0, s.doc.slideOrder.indexOf(selectedSlideId)));
+  const [mode, setMode] = useState<PreviewMode>('feed');
+  const [index, setIndex] = useState(startIndex);
+  const mobile = useMobileLayout();
+  const handleClose = useCallback(() => close(false), [close]);
+
+  if (mobile) {
+    return <MobilePhonePreview mode={mode} onMode={setMode} index={index} onIndex={setIndex} onClose={handleClose} />;
+  }
+  return <DesktopPhonePreview mode={mode} onMode={setMode} index={index} onIndex={setIndex} onClose={handleClose} />;
 }

@@ -700,38 +700,45 @@ test.describe('mobile editor', () => {
     await cdp.detach();
   });
 
-  test('the Export sheet offers output settings and downloads a ZIP', async ({ page }) => {
+  test('the Export page offers output settings and downloads a ZIP', async ({ page }) => {
     await createCarousel(page);
 
-    await test.step('Export opens the sheet with output settings', async () => {
+    await test.step('Export opens the full-screen dialog with output settings', async () => {
       await page.getByRole('button', { name: 'Export', exact: true }).tap();
-      const exportSheet = sheetRegion(page, 'Export');
-      await expect(exportSheet).toBeVisible();
-      await expect(exportSheet.getByRole('button', { name: /^Export carousel/ })).toBeVisible();
-      await expect(exportSheet.getByRole('radiogroup', { name: 'Image format', exact: true })).toBeVisible();
-      await expect(exportSheet.getByRole('radiogroup', { name: 'Image resolution', exact: true })).toBeVisible();
-      await exportSheet.getByRole('radio', { name: 'This slide', exact: true }).tap();
-      await expect(exportSheet.getByRole('button', { name: /^Save this slide/ })).toBeVisible();
-      await exportSheet.getByRole('radio', { name: 'All slides', exact: true }).tap();
-      await expect(exportSheet.getByRole('button', { name: /^Preview on phone/ })).toBeVisible();
+      const exportDialog = page.getByRole('dialog', { name: 'Export', exact: true });
+      await expect(exportDialog).toBeVisible();
+      await expect(exportDialog.getByRole('button', { name: /^Export carousel/ })).toBeVisible();
+      await expect(exportDialog.getByRole('radiogroup', { name: 'Image format', exact: true })).toBeVisible();
+      await expect(exportDialog.getByRole('radiogroup', { name: 'Image resolution', exact: true })).toBeVisible();
+      await exportDialog.getByRole('radio', { name: 'This slide', exact: true }).tap();
+      await expect(exportDialog.getByRole('button', { name: /^Save this slide/ })).toBeVisible();
+      await exportDialog.getByRole('radio', { name: 'All slides', exact: true }).tap();
+      await expect(exportDialog.getByRole('button', { name: /^Preview on phone/ })).toBeVisible();
     });
 
-    await test.step('Export carousel triggers a ZIP download', async () => {
+    await test.step('Export carousel triggers a ZIP download and shows the done state', async () => {
+      const exportDialog = page.getByRole('dialog', { name: 'Export', exact: true });
       const [download] = await Promise.all([
         page.waitForEvent('download'),
-        sheetRegion(page, 'Export').getByRole('button', { name: /^Export carousel/ }).tap(),
+        exportDialog.getByRole('button', { name: /^Export carousel/ }).tap(),
       ]);
       expect(download.suggestedFilename()).toMatch(/\.zip$/);
       expect(await download.failure()).toBeNull();
+      await expect(exportDialog.getByText('Your download is ready.', { exact: true })).toBeVisible();
+      await exportDialog.getByRole('button', { name: 'Done', exact: true }).tap();
+      await expect(exportDialog).toHaveCount(0);
     });
   });
 
   test('renaming in the Project sheet shows on the home list and reopens the project', async ({ page }) => {
     await createCarousel(page);
 
-    await test.step('Rename the project in the Project sheet', async () => {
+    await test.step('Rename the project in the Project sheet and verify backup controls live there', async () => {
       await page.getByRole('button', { name: /^Project settings:/ }).tap();
-      await expect(sheetRegion(page, 'Project')).toBeVisible();
+      const projectSheet = sheetRegion(page, 'Project');
+      await expect(projectSheet).toBeVisible();
+      await expect(projectSheet.getByRole('button', { name: 'Backup project', exact: true })).toBeVisible();
+      await expect(projectSheet.getByRole('button', { name: 'Restore backup', exact: true })).toBeVisible();
       await page.getByLabel('Project name', { exact: true }).fill('Beach trip');
       await expect(page.getByRole('button', { name: 'Project settings: Beach trip', exact: true })).toBeVisible();
     });
@@ -747,6 +754,104 @@ test.describe('mobile editor', () => {
       await expect(page.getByRole('button', { name: 'Project settings: Beach trip', exact: true })).toBeVisible();
       await expect(dock(page)).toBeVisible();
     });
+  });
+
+  test('the phone preview fills the viewport with feed, profile, and fullscreen views', async ({ page }) => {
+    await createCarousel(page);
+    await page.getByRole('button', { name: 'Add slide', exact: true }).tap();
+
+    const openPreview = async () => {
+      await page.getByRole('button', { name: 'Export', exact: true }).tap();
+      const exportDialog = page.getByRole('dialog', { name: 'Export', exact: true });
+      await exportDialog.getByRole('button', { name: 'Preview on phone', exact: true }).tap();
+      const preview = page.getByRole('dialog', { name: 'Phone preview', exact: true });
+      await expect(preview).toBeVisible();
+      return preview;
+    };
+
+    await test.step('Preview fills the screen edge to edge with viewport-width media and no device frame', async () => {
+      const preview = await openPreview();
+      await expect(preview.locator('.studio-preview-device')).toHaveCount(0);
+      await expect(preview.getByRole('heading', { name: 'Posts', exact: true })).toBeVisible();
+
+      const viewport = page.viewportSize()!;
+      await expect.poll(async () => {
+        const box = await preview.boundingBox();
+        return box ? { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height) } : null;
+      }).toEqual({ x: 0, y: 0, w: viewport.width, h: viewport.height });
+
+      await expect.poll(async () => {
+        const media = await preview.locator('.mprev-carousel').boundingBox();
+        return media ? Math.round(media.width) : 0;
+      }).toBe(viewport.width);
+    });
+
+    await test.step('Bottom tabs switch between Home and Profile while other tabs stay inert', async () => {
+      const preview = page.getByRole('dialog', { name: 'Phone preview', exact: true });
+      const tabs = preview.getByRole('tablist', { name: 'Preview navigation', exact: true });
+      await expect(tabs.getByRole('tab', { name: 'Home', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(tabs.getByRole('tab', { name: 'Search', exact: true })).toHaveAttribute('aria-disabled', 'true');
+      await expect(tabs.getByRole('tab', { name: 'Create', exact: true })).toHaveAttribute('aria-disabled', 'true');
+      await expect(tabs.getByRole('tab', { name: 'Reels', exact: true })).toHaveAttribute('aria-disabled', 'true');
+
+      await tabs.getByRole('tab', { name: 'Profile', exact: true }).tap();
+      await expect(tabs.getByRole('tab', { name: 'Profile', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(preview.locator('.mprev-grid')).toBeVisible();
+
+      await tabs.getByRole('tab', { name: 'Home', exact: true }).tap();
+      await expect(preview.getByRole('heading', { name: 'Posts', exact: true })).toBeVisible();
+    });
+
+    await test.step('Full screen enters and exits cleanly via the button and Escape', async () => {
+      const preview = page.getByRole('dialog', { name: 'Phone preview', exact: true });
+      await preview.getByRole('button', { name: 'Full screen', exact: true }).tap();
+      await expect(preview.locator('.mprev-immersive')).toBeVisible();
+      await expect(preview.getByRole('tablist', { name: 'Preview navigation', exact: true })).toHaveCount(0);
+      await expect(preview.getByRole('button', { name: 'Exit full screen', exact: true })).toBeVisible();
+
+      await preview.getByRole('button', { name: 'Exit full screen', exact: true }).tap();
+      await expect(preview.getByRole('heading', { name: 'Posts', exact: true })).toBeVisible();
+
+      // Re-enter full screen, then Escape exits full screen before a second Escape closes the dialog.
+      await preview.getByRole('button', { name: 'Full screen', exact: true }).tap();
+      await expect(preview.locator('.mprev-immersive')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(preview.getByRole('heading', { name: 'Posts', exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(preview).toHaveCount(0);
+    });
+
+    await test.step('The back button closes the preview', async () => {
+      const preview = await openPreview();
+      await preview.getByRole('button', { name: 'Close preview', exact: true }).tap();
+      await expect(preview).toHaveCount(0);
+    });
+  });
+
+  test('the phone preview opens straight into immersive view in landscape and restores feed in portrait', async ({ page }) => {
+    await createCarousel(page);
+    await page.setViewportSize({ width: 852, height: 393 });
+
+    await page.getByRole('button', { name: 'Export', exact: true }).tap();
+    const exportDialog = page.getByRole('dialog', { name: 'Export', exact: true });
+    await exportDialog.getByRole('button', { name: 'Preview on phone', exact: true }).tap();
+
+    const preview = page.getByRole('dialog', { name: 'Phone preview', exact: true });
+    await expect(preview).toBeVisible();
+    await expect(preview.locator('.mprev-immersive')).toBeVisible();
+    await expect(preview.getByRole('tablist', { name: 'Preview navigation', exact: true })).toHaveCount(0);
+    await expect(preview.getByText('Rotate to portrait for the feed', { exact: true })).toBeVisible();
+
+    await preview.getByRole('button', { name: 'Dismiss hint', exact: true }).tap();
+    await expect(preview.getByText('Rotate to portrait for the feed', { exact: true })).toHaveCount(0);
+
+    // Rotating back to portrait restores the feed layout.
+    await page.setViewportSize({ width: 393, height: 852 });
+    await expect(preview.getByRole('heading', { name: 'Posts', exact: true })).toBeVisible();
+    await expect(preview.getByRole('tablist', { name: 'Preview navigation', exact: true })).toBeVisible();
+
+    await preview.getByRole('button', { name: 'Close preview', exact: true }).tap();
+    await expect(preview).toHaveCount(0);
   });
 });
 
