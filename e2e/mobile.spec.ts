@@ -700,38 +700,45 @@ test.describe('mobile editor', () => {
     await cdp.detach();
   });
 
-  test('the Export sheet offers output settings and downloads a ZIP', async ({ page }) => {
+  test('the Export page offers output settings and downloads a ZIP', async ({ page }) => {
     await createCarousel(page);
 
-    await test.step('Export opens the sheet with output settings', async () => {
+    await test.step('Export opens the full-screen dialog with output settings', async () => {
       await page.getByRole('button', { name: 'Export', exact: true }).tap();
-      const exportSheet = sheetRegion(page, 'Export');
-      await expect(exportSheet).toBeVisible();
-      await expect(exportSheet.getByRole('button', { name: /^Export carousel/ })).toBeVisible();
-      await expect(exportSheet.getByRole('radiogroup', { name: 'Image format', exact: true })).toBeVisible();
-      await expect(exportSheet.getByRole('radiogroup', { name: 'Image resolution', exact: true })).toBeVisible();
-      await exportSheet.getByRole('radio', { name: 'This slide', exact: true }).tap();
-      await expect(exportSheet.getByRole('button', { name: /^Save this slide/ })).toBeVisible();
-      await exportSheet.getByRole('radio', { name: 'All slides', exact: true }).tap();
-      await expect(exportSheet.getByRole('button', { name: /^Preview on phone/ })).toBeVisible();
+      const exportDialog = page.getByRole('dialog', { name: 'Export', exact: true });
+      await expect(exportDialog).toBeVisible();
+      await expect(exportDialog.getByRole('button', { name: /^Export carousel/ })).toBeVisible();
+      await expect(exportDialog.getByRole('radiogroup', { name: 'Image format', exact: true })).toBeVisible();
+      await expect(exportDialog.getByRole('radiogroup', { name: 'Image resolution', exact: true })).toBeVisible();
+      await exportDialog.getByRole('radio', { name: 'This slide', exact: true }).tap();
+      await expect(exportDialog.getByRole('button', { name: /^Save this slide/ })).toBeVisible();
+      await exportDialog.getByRole('radio', { name: 'All slides', exact: true }).tap();
+      await expect(exportDialog.getByRole('button', { name: /^Preview on phone/ })).toBeVisible();
     });
 
-    await test.step('Export carousel triggers a ZIP download', async () => {
+    await test.step('Export carousel triggers a ZIP download and shows the done state', async () => {
+      const exportDialog = page.getByRole('dialog', { name: 'Export', exact: true });
       const [download] = await Promise.all([
         page.waitForEvent('download'),
-        sheetRegion(page, 'Export').getByRole('button', { name: /^Export carousel/ }).tap(),
+        exportDialog.getByRole('button', { name: /^Export carousel/ }).tap(),
       ]);
       expect(download.suggestedFilename()).toMatch(/\.zip$/);
       expect(await download.failure()).toBeNull();
+      await expect(exportDialog.getByText('Your download is ready.', { exact: true })).toBeVisible();
+      await exportDialog.getByRole('button', { name: 'Done', exact: true }).tap();
+      await expect(exportDialog).toHaveCount(0);
     });
   });
 
   test('renaming in the Project sheet shows on the home list and reopens the project', async ({ page }) => {
     await createCarousel(page);
 
-    await test.step('Rename the project in the Project sheet', async () => {
+    await test.step('Rename the project in the Project sheet and verify backup controls live there', async () => {
       await page.getByRole('button', { name: /^Project settings:/ }).tap();
-      await expect(sheetRegion(page, 'Project')).toBeVisible();
+      const projectSheet = sheetRegion(page, 'Project');
+      await expect(projectSheet).toBeVisible();
+      await expect(projectSheet.getByRole('button', { name: 'Backup project', exact: true })).toBeVisible();
+      await expect(projectSheet.getByRole('button', { name: 'Restore backup', exact: true })).toBeVisible();
       await page.getByLabel('Project name', { exact: true }).fill('Beach trip');
       await expect(page.getByRole('button', { name: 'Project settings: Beach trip', exact: true })).toBeVisible();
     });

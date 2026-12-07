@@ -27,13 +27,13 @@ on a dotted stage, with lilac actions and selection outlines. They stay in flow
 so the canvas measures the space available. The home screen uses the Mac app
 icon with blue, teal and pink format previews and grid diagrams.
 
-- **Top bar**: the back chevron returns to the home screen. The project name opens the **Project** sheet, which renames the project, sets the canvas format, and has **Back to projects**. A dot after the name shows while changes are saving or after a save has failed. **Undo** and **Redo** are icon buttons, and **Export** opens the export sheet.
+- **Top bar**: the back chevron returns to the home screen. The project name opens the **Project** sheet, which renames the project, sets the canvas format, manages project backups, and has **Back to projects**. A dot after the name shows while changes are saving or after a save has failed. **Undo** and **Redo** are icon buttons, and **Export** opens the full-screen export page.
 - **Canvas**: the slides sit side by side with the selected one centered. A counter such as "2 / 5" appears below the canvas when there is room.
 - **Slide strip**: a thumbnail for each slide, then a + button to add one. See [Slides](#slides).
 - **Dock**: six tabs, **Photos**, **Grids**, **Text**, **Shapes**, **Canvas**, and **Layers**. Each opens a sheet. Tap the active tab again to close its sheet.
 - **Selection bar**: replaces the dock while a layer is selected. See [Selecting and editing](#selecting-and-editing).
 
-A sheet rises from the dock and the canvas shrinks to make room. The slide strip hides while a sheet is open. Most sheets open at half height; Export opens at full height. Drag the handle or title bar up to expand a sheet to full height, or down to collapse it. Drag further down, or tap the X, to close it. Tapping the handle or title bar toggles between half and full height.
+A sheet rises from the dock and the canvas shrinks to make room. The slide strip hides while a sheet is open. Sheets open at half height; drag the handle or title bar up to expand a sheet to full height, or down to collapse it. Drag further down, or tap the X, to close it. Tapping the handle or title bar toggles between half and full height. **Export** opens as its own full-screen page above the editor.
 
 ## Adding photos, grids, text, shapes, and backgrounds
 
@@ -126,27 +126,26 @@ The **Layers** sheet lists the current slide's layers, top layer first. Tap a ro
 
 ## Export and phone preview
 
-**Export** in the top bar opens the full-height export sheet. It has the same
-[export settings](./web-export.md) as desktop. Everything is rendered on the device.
+**Export** in the top bar opens a full-screen export page over the editor, sharing the same
+[export settings](./web-export.md) and on-device rendering as desktop. Project backup and restore live in the **Project** sheet under **Backup**.
 
-- The carousel appears as one panorama at the top. Slides left out of the export are dimmed.
-- **All slides** downloads a ZIP; **This slide** saves one file; **Choose slides** downloads a ZIP of the slides you tap in the panorama, keeping their original numbers.
-- Choose **PNG** or **JPEG**, a **1×** or **2×** size, and JPEG quality. Animated slides can stay **MP4** or become **Still** frames; MP4 keeps the original canvas size.
-- **File name** changes the download name. The summary shows the output size and name before export.
-- **Cancel export** stops a running export. Progress, completion, and errors appear in the sheet; after a failure you can retry.
-- The phone icon beside the export button opens **Preview on phone**, with Feed (Story for story formats) and Profile grid views. Swipe to move between slides.
+- The header shows the project name, slide count, and canvas format, a close button on the left, and a **Preview** pill on the right. **Preview** opens **Preview on phone** with Feed (Story for story formats) and Profile grid views; swipe to move between slides.
+- The carousel appears as a large continuous panorama at the top. Slides left out of the export are dimmed.
+- Choose **All** (downloads a ZIP), **This slide** (saves one file), or **Choose** (tap slides in the panorama, with **Select all** and **Clear**, keeping their original numbers).
+- Pick **PNG**, **JPEG**, or **HDR** (disabled when the browser does not support HDR), a **1×** or **2×** size showing the resulting pixel dimensions, and **Quality** for JPEG. Animated slides offer **MP4** or **Still**; MP4 keeps the original canvas size.
+- Expand **More options** to edit the **File name**.
+- The sticky footer shows a one-line output summary and the primary export button. While running, it shows progress and **Cancel export**.
+- After export completes, the file downloads and the footer switches to a result card with **Share images** (**Share image** for a single file) when the browser supports file sharing, so you can save to Photos or share straight to Instagram, alongside **Done** to close the page.
 
-<img src="./images/mobile-export.png" alt="The phone export sheet with slide selection, image format, and resolution controls." width="320" />
-
-Files download through the browser. Nothing is saved to Photos.
+<img src="./images/mobile-export.png" alt="The phone export page with panorama preview, slide scope, format tiles, and resolution controls." width="320" />
 
 ## Landscape
 
-On a phone turned sideways, the sheet opens as a panel on the right, about 46% of the screen width and no wider than 380 px, with the canvas on the left. The top bar and dock shrink, and the slide counter is hidden because there is no room for it.
+On a phone turned sideways, bottom sheets open as a panel on the right, about 46% of the screen width and no wider than 380 px, with the canvas on the left. The full-screen **Export** page splits into two columns, with the panorama preview and slide scope on the left and settings and footer on the right. The top bar and dock shrink, and the slide counter is hidden because there is no room for it.
 
 ## Known limitations
 
-- Projects can't be renamed or deleted from the home screen. Rename an open project from the **Project** sheet.
-- Exports download as files. They are not saved to Photos.
+- Projects can't be renamed or deleted from the home screen. Rename an open project or create a backup from the **Project** sheet.
+- Browsers without file sharing download exports as files instead of offering **Share images** to save directly to Photos.
 - Two-finger transform works on one unlocked layer at a time. With several layers selected, two fingers zoom the canvas.
 - Selecting several layers on touch is done through the **Layers** sheet, not by dragging a box on the canvas.
