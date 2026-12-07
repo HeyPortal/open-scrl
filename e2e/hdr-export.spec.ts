@@ -1,5 +1,8 @@
+import { readFile } from 'node:fs/promises';
+import { BlobReader, BlobWriter, ZipReader } from '@zip.js/zip.js';
 import { expect, test } from './fixtures/test';
 import { hdrPhoto } from './fixtures/hdrPhoto';
+import { parseGainJPEG } from '../src/export/gainmap/jpeg';
 
 test('HDR maps follow photo geometry, slide seams, background dimming and overlay alpha', async ({ page }) => {
   await page.goto('/');
@@ -61,4 +64,68 @@ test('HDR maps follow photo geometry, slide seams, background dimming and overla
   expect(result.background.stops[1]).toBeCloseTo(1.78, 1);
   expect(result.seam.stops[0]).toBeGreaterThan(1.8);
   expect(result.seam.stops[1]).toBeLessThan(0.1);
+});
+
+test('mixed HDR and text-slide carousel exports HDR and standard JPEGs with report', async ({ page }) => {
+  await page.goto('/');
+  const original = await hdrPhoto(page);
+  await page.getByRole('button', { name: 'Create carousel', exact: true }).click();
+  await page.getByLabel('Import media files').setInputFiles({ name: 'highlights.jpg', mimeType: 'image/jpeg', buffer: original });
+  await page.getByAltText('highlights.jpg').click();
+  await page.evaluate(async () => {
+    const storePath = '/src/editor/documentStore.ts';
+    const { useDocumentStore } = await import(storePath) as typeof import('../src/editor/documentStore');
+    useDocumentStore.setState((state) => {
+      const doc = structuredClone(state.doc);
+      doc.format = { name: 'Small', width: 120, height: 120 };
+      const first = doc.slideOrder[0];
+      const photo = Object.values(doc.layers).find(l => l.kind === 'image')!;
+      if (photo.kind !== 'image') throw new Error('Missing fixture photo');
+      doc.layers[photo.id] = { ...photo, x: 0, y: 0, width: 120, height: 120, rotation: 0, opacity: 1, cornerRadius: 0, cropScale: 1, cropOffsetX: 0, cropOffsetY: 0, strokeWidth: 0, shadow: null };
+      doc.slides[first].layerOrder = [photo.id];
+      doc.slideOrder.push('slide-text');
+      doc.slides['slide-text'] = { id: 'slide-text', layerOrder: ['title'], background: { kind: 'solid', color: '#111111' } };
+      doc.layers.title = {
+        id: 'title', kind: 'text', name: 'Title', x: 10, y: 40, width: 100, height: 40, rotation: 0, opacity: 1,
+        visible: true, locked: false, text: 'SDR caption', fontFamily: 'Inter', fontSize: 18, fontWeight: 600,
+        italic: false, fill: '#ffffff', align: 'center', lineHeight: 1.2, letterSpacing: 0,
+      };
+      return { ...state, doc };
+    });
+  });
+  const downloadPromise = page.waitForEvent('download');
+  const report = await page.evaluate(async () => {
+    const exportPath = '/src/editor/exportStore.ts';
+    const { useExport } = await import(exportPath) as typeof import('../src/editor/exportStore');
+    await useExport.getState().exportCarousel({ format: 'hdr', quality: .9, pixelRatio: 1, animation: 'auto' });
+    return {
+      outcome: useExport.getState().outcome,
+      error: useExport.getState().error,
+      lastHDRReport: useExport.getState().lastHDRReport,
+      lastFiles: useExport.getState().lastFiles.map(f => f.name),
+    };
+  });
+  const download = await downloadPromise;
+  expect(await download.failure()).toBeNull();
+  expect(download.suggestedFilename()).toMatch(/_HDR_instagram\.zip$/);
+  expect(report.outcome).toBe('complete');
+  expect(report.error).toBeNull();
+  expect(report.lastHDRReport).toEqual({ hdrSlides: [0], sdrSlides: [1], videoSlides: [] });
+  expect(report.lastFiles).toEqual([expect.stringMatching(/_01_HDR\.jpg$/), expect.stringMatching(/_02\.jpg$/)]);
+
+  const zipBytes = await readFile((await download.path())!);
+  const reader = new ZipReader(new BlobReader(new Blob([new Uint8Array(zipBytes)])));
+  try {
+    const entries = await reader.getEntries();
+    expect(entries.map(e => e.filename)).toEqual(['01_HDR.jpg', '02.jpg']);
+    const hdrEntry = entries[0], sdrEntry = entries[1];
+    if (hdrEntry.directory || sdrEntry.directory) throw new Error('Expected files');
+    const hdrBytes = new Uint8Array(await (await hdrEntry.getData(new BlobWriter())).arrayBuffer());
+    const sdrBytes = new Uint8Array(await (await sdrEntry.getData(new BlobWriter())).arrayBuffer());
+    const parsedHdr = parseGainJPEG(hdrBytes, { strict: true });
+    expect(parsedHdr).not.toBeNull();
+    expect(parsedHdr!.metadata.gainMapMax[0]).toBeCloseTo(1.98, 1);
+    expect([...sdrBytes.slice(0, 2)]).toEqual([0xff, 0xd8]);
+    expect(parseGainJPEG(sdrBytes)).toBeNull();
+  } finally { await reader.close(); }
 });

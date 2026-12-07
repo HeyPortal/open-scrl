@@ -11,29 +11,48 @@ export function surface(width: number, height: number) {
   if (!ctx) throw new Error('Canvas unavailable.');
   return { canvas, ctx };
 }
-/** HEIC decoding owns its worker so cancellation also frees the WASM heap. */
-async function heif(bytes: ArrayBuffer, signal?: AbortSignal): Promise<GainPixels | null> {
-  const worker = new Worker(new URL('./heif.worker.ts', import.meta.url), { type: 'module' });
-  return new Promise((resolve, reject) => {
-    const finish = () => { worker.terminate(); signal?.removeEventListener('abort', abort); };
-    const abort = () => { finish(); reject(new DOMException('Export cancelled.', 'AbortError')); };
-    if (signal?.aborted) { abort(); return; }
-    signal?.addEventListener('abort', abort, { once: true });
-    worker.onerror = (event) => { event.preventDefault(); finish(); reject(new Error(event.message || 'HEIC decoder failed.')); };
-    worker.onmessageerror = () => { finish(); reject(new Error('Could not read the HEIC decoder response.')); };
-    worker.onmessage = (event: MessageEvent<{ result?: GainPixels | null; error?: string; unsupported?: boolean }>) => {
-      finish();
-      if (event.data.error) reject(event.data.unsupported ? new UnsupportedHDRInput(event.data.error) : new Error(event.data.error));
-      else resolve(event.data.result ?? null);
-    };
-    worker.postMessage(bytes, [bytes]);
-  });
+export interface HeifSession {
+  decode(bytes: ArrayBuffer, signal?: AbortSignal): Promise<GainPixels | null>;
+  dispose(): void;
 }
-export async function decodeGainMap(source: Blob, preview: Blob, signal?: AbortSignal): Promise<HTMLCanvasElement | null> {
+/** Reuse one HEIC worker across an export job; terminate on dispose, error or abort. */
+export function createHeifSession(): HeifSession {
+  let worker: Worker | null = null;
+  const dispose = () => { worker?.terminate(); worker = null; };
+  return {
+    decode(bytes: ArrayBuffer, signal?: AbortSignal): Promise<GainPixels | null> {
+      if (signal?.aborted) { dispose(); return Promise.reject(new DOMException('Export cancelled.', 'AbortError')); }
+      if (!worker) worker = new Worker(new URL('./heif.worker.ts', import.meta.url), { type: 'module' });
+      const current = worker;
+      return new Promise((resolve, reject) => {
+        const cleanup = () => {
+          signal?.removeEventListener('abort', abort);
+          current.onmessage = null; current.onerror = null; current.onmessageerror = null;
+        };
+        const fail = (error: Error) => { cleanup(); dispose(); reject(error); };
+        const abort = () => fail(new DOMException('Export cancelled.', 'AbortError'));
+        signal?.addEventListener('abort', abort, { once: true });
+        current.onerror = (event) => { event.preventDefault(); fail(new Error(event.message || 'HEIC decoder failed.')); };
+        current.onmessageerror = () => fail(new Error('Could not read the HEIC decoder response.'));
+        current.onmessage = (event: MessageEvent<{ result?: GainPixels | null; error?: string; unsupported?: boolean }>) => {
+          cleanup();
+          if (event.data.error) reject(event.data.unsupported ? new UnsupportedHDRInput(event.data.error) : new Error(event.data.error));
+          else resolve(event.data.result ?? null);
+        };
+        current.postMessage(bytes, [bytes]);
+      });
+    },
+    dispose,
+  };
+}
+export async function decodeGainMap(source: Blob, preview: Blob, signal?: AbortSignal, session?: HeifSession): Promise<HTMLCanvasElement | null> {
   const bytes = new Uint8Array(await source.arrayBuffer());
   const container = new TextDecoder().decode(bytes.subarray(4, 12));
   if (container.startsWith('ftyp')) {
-    const result = await heif(bytes.buffer, signal);
+    const owned = !session;
+    const heifSession = session ?? createHeifSession();
+    let result: GainPixels | null;
+    try { result = await heifSession.decode(bytes.buffer, signal); } finally { if (owned) heifSession.dispose(); }
     if (!result) return null;
     if (result.width < 1 || result.height < 1 || result.width * result.height > MAX_PIXELS) {
       throw new Error('HEIC gain map exceeds the decode limit.');

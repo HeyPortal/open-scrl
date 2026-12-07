@@ -2,11 +2,16 @@ import type { ImageLayer, ProjectDocumentV2 } from '@/types';
 import { assetRepository } from '@/assets/indexeddb/IndexedDbAssetRepository';
 import { compileScene } from '@/core/scene/compileScene';
 import { getSlideViewport } from '@/core/document/coordinates';
+import { isTransparentColor } from '@/render/paint/color';
 import { paintBackground, paintLayer, paintLayerShadow } from '@/render/paint/layers';
+import { loadInterFonts } from '@/render/fonts/inter';
+import { ensureLayerFonts } from '@/render/fonts/families';
 import { renderProjectSlides } from './ExportController';
-import { decodeGainMap, surface } from './gainmap/decode';
+import { createHeifSession, decodeGainMap, surface, type HeifSession } from './gainmap/decode';
 import { COMMON_STOPS, linear, NoVisibleHDRError, OUTPUT_OFFSET, outputMetadata, rgb, type GainMetadata } from './gainmap/metadata';
 import { encodeGainJPEG, parseGainJPEG } from './gainmap/jpeg';
+
+export interface BrowserHDROptions { quality?: number; heifSession?: HeifSession }
 
 const HDR_LINEAR_MIN = 1.05;
 const SRGB_LINEAR = Float64Array.from({ length: 256 }, (_, i) => linear(i / 255));
@@ -79,9 +84,12 @@ export function hasHDR(gain: Uint8ClampedArray, sdr: Uint8ClampedArray, metadata
   }
   return false;
 }
-export async function renderBrowserHDRSlide(doc: ProjectDocumentV2, index: number, ratio: 1 | 2, signal?: AbortSignal): Promise<Blob> {
+export async function renderBrowserHDRSlide(doc: ProjectDocumentV2, index: number, ratio: 1 | 2, signal?: AbortSignal, options?: BrowserHDROptions): Promise<Blob> {
   const { width, height } = doc.format;
   const w = width * ratio, h = height * ratio;
+  const quality = options?.quality ?? .95;
+  const ownSession = !options?.heifSession;
+  const heifSession = options?.heifSession ?? createHeifSession();
   const { canvas, ctx } = surface(w, h);
   ctx.scale(ratio, ratio); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, width, height);
   const scratch = surface(w, h);
@@ -100,40 +108,47 @@ export async function renderBrowserHDRSlide(doc: ProjectDocumentV2, index: numbe
     aborted();
     const source = await assetRepository.readSource(id), preview = await assetRepository.readOriginal(id);
     if (!source || !preview) throw new Error('An original photo is missing. Restore a project backup.');
-    const gain = await decodeGainMap(source, preview, signal);
+    const gain = await decodeGainMap(source, preview, signal, heifSession);
     aborted();
     found ||= gain !== null;
-    const bitmap = await createImageBitmap(preview);
-    try {
-      if (!layer) {
+    if (!layer) {
+      try {
         const bg = doc.slides[doc.slideOrder[index]].background;
-        if (bg.kind !== 'image') return;
-        // A zero-boost SDR background is opaque and the same cover/blur painter
-        // applies to the normalized gain image. Dimming attenuates the boost.
-        const media = gain ?? surface(bitmap.width, bitmap.height).canvas;
-        if (!gain) { const c = media.getContext('2d')!; c.fillStyle = '#000'; c.fillRect(0, 0, media.width, media.height); }
-        paintBackground(ctx, { ...bg, color: '#000' }, width, height, { key: `hdr:${id}`, source: media, width: media.width, height: media.height });
-      } else {
-        // Shadows precede the photo, and borders follow it, just as in paintLayer.
+        // Gain canvas starts at #000 (zero boost), so an SDR background needs no cover/blur work.
+        if (bg.kind !== 'image' || !gain) return;
+        paintBackground(ctx, { ...bg, color: '#000' }, width, height, { key: `hdr:${id}`, source: gain, width: gain.width, height: gain.height });
+      } finally { if (gain) { gain.width = 1; gain.height = 1; } }
+      return;
+    }
+    const hasShadow = Boolean(layer.shadow && layer.shadow.opacity > 0 && !isTransparentColor(layer.shadow.color));
+    const hasStroke = (layer.strokeWidth ?? 0) > 0 && !isTransparentColor(layer.stroke);
+    const bitmap = hasShadow || !gain ? await createImageBitmap(preview) : null;
+    try {
+      // Shadows precede the photo, and borders follow it, just as in paintLayer.
+      if (hasShadow && bitmap) {
         overlay(c => {
           c.save(); c.translate(x + layer.x + layer.width / 2, layer.y + layer.height / 2);
           c.rotate(layer.rotation * Math.PI / 180); c.translate(-layer.width / 2, -layer.height / 2); c.globalAlpha = layer.opacity;
           paintLayerShadow(c, layer, { source: bitmap, width: bitmap.width, height: bitmap.height }); c.restore();
         });
-        const media = gain ?? surface(1, 1).canvas;
-        if (!gain) { const c = media.getContext('2d')!; c.fillStyle = '#000'; c.fillRect(0, 0, 1, 1); }
-        // Use the real photo alpha for SDR images, including transparent PNGs.
-        if (!gain) overlay(c => paintLayer(c, { ...layer, shadow: null, strokeWidth: 0 }, x, { source: bitmap, width: bitmap.width, height: bitmap.height }));
-        else paintLayer(ctx, { ...layer, shadow: null, strokeWidth: 0 }, x, { source: media, width: media.width, height: media.height });
-        overlay(c => paintLayer(c, { ...layer, shadow: null }, x));
       }
-    } finally { bitmap.close(); if (gain) { gain.width = 1; gain.height = 1; } }
+      // Use the real photo alpha for SDR images, including transparent PNGs.
+      if (!gain) overlay(c => paintLayer(c, { ...layer, shadow: null, strokeWidth: 0 }, x, { source: bitmap!, width: bitmap!.width, height: bitmap!.height }));
+      else paintLayer(ctx, { ...layer, shadow: null, strokeWidth: 0 }, x, { source: gain, width: gain.width, height: gain.height });
+      if (hasStroke) overlay(c => paintLayer(c, { ...layer, shadow: null }, x));
+    } finally { bitmap?.close(); if (gain) { gain.width = 1; gain.height = 1; } }
   };
   try {
     const slide = doc.slides[doc.slideOrder[index]];
-    if (slide.background.kind === 'image' && slide.background.assetId) await photo(null, slide.background.assetId);
     const viewport = getSlideViewport(doc, doc.slideOrder[index])!;
-    for (const item of compileScene(doc, viewport)) {
+    const scene = compileScene(doc, viewport);
+    if (scene.some(({ layer }) => layer.kind === 'text' && (layer.fontFamily === 'Inter' || layer.fontFamily === 'Inter Variable'))) {
+      await loadInterFonts();
+    }
+    await ensureLayerFonts(scene.map((item) => item.layer));
+    aborted();
+    if (slide.background.kind === 'image' && slide.background.assetId) await photo(null, slide.background.assetId);
+    for (const item of scene) {
       const layer = item.layer;
       if (!layer.visible || layer.opacity <= 0 || layer.width <= 0 || layer.height <= 0) continue;
       const x = item.bounds.x - layer.x - index * width;
@@ -141,7 +156,7 @@ export async function renderBrowserHDRSlide(doc: ProjectDocumentV2, index: numbe
       else overlay(c => paintLayer(c, layer, x));
     }
     if (!found) throw noHDR();
-    const [base] = await renderProjectSlides(doc, [index], { format: 'jpeg', quality: .95, pixelRatio: ratio, signal });
+    const [base] = await renderProjectSlides(doc, [index], { format: 'jpeg', quality, pixelRatio: ratio, signal });
     aborted();
     const bitmap = await createImageBitmap(base);
     try { scratch.ctx.setTransform(1, 0, 0, 1, 0, 0); scratch.ctx.drawImage(bitmap, 0, 0); } finally { bitmap.close(); }
@@ -162,5 +177,8 @@ export async function renderBrowserHDRSlide(doc: ProjectDocumentV2, index: numbe
     try { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(check, 0, 0); } finally { check.close(); }
     if (!hasHDR(ctx.getImageData(0, 0, w, h).data, sdrData, parsed.metadata)) throw new Error('HDR validation failed. No SDR substitution was made.');
     return new Blob([encoded], { type: 'image/jpeg' });
-  } finally { canvas.width = canvas.height = scratch.canvas.width = scratch.canvas.height = 1; }
+  } finally {
+    if (ownSession) heifSession.dispose();
+    canvas.width = canvas.height = scratch.canvas.width = scratch.canvas.height = 1;
+  }
 }

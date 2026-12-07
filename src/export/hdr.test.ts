@@ -1,12 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { newDocument } from '@/editor/documentStore';
-import { hdrCapabilities, renderHDRSlide } from './hdr';
+import { createHeifSession, hdrCapabilities, renderHDRSlide } from './hdr';
 import { hasHDR, peakGain, renderBrowserHDRSlide, rescaleGain } from './browserHDR';
 import { outputMetadata, rgb } from './gainmap/metadata';
+import * as interFonts from '@/render/fonts/inter';
+import * as familyFonts from '@/render/fonts/families';
 
 vi.mock('./video', () => ({ inspectSlideVideo: vi.fn(async () => ({ animated: false })) }));
-const canvas = { width: 0, height: 0, getContext: () => ({ scale: vi.fn(), fillRect: vi.fn(), fillStyle: '' }) };
-afterEach(() => vi.restoreAllMocks());
+const canvas = {
+  width: 0, height: 0,
+  getContext: () => ({
+    scale: vi.fn(), fillRect: vi.fn(), clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(),
+    translate: vi.fn(), rotate: vi.fn(), setTransform: vi.fn(), drawImage: vi.fn(),
+    fillText: vi.fn(), measureText: vi.fn(() => ({ width: 10 })),
+    fillStyle: '', font: '', textBaseline: '', textAlign: '', globalAlpha: 1, globalCompositeOperation: 'source-over',
+  }),
+};
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe('browser HDR safeguards', () => {
   it('reports support without asking for a development helper', async () => {
     vi.stubGlobal('createImageBitmap', vi.fn()); vi.stubGlobal('Worker', vi.fn());
@@ -69,5 +79,49 @@ describe('browser HDR safeguards', () => {
     expect(mixed[0]).toBe(mixed[1]); expect(mixed[1]).toBe(mixed[2]);
     expect(mixed[4]).toBe(255); expect(mixed[5]).toBe(255); expect(mixed[6]).toBe(255);
     expect(mixed[8]).toBeCloseTo(128, -1);
+  });
+  it('awaits Inter and custom layer fonts before painting HDR overlay masks', async () => {
+    vi.spyOn(document, 'createElement').mockReturnValue(canvas as unknown as HTMLCanvasElement);
+    const loadInter = vi.spyOn(interFonts, 'loadInterFonts').mockResolvedValue();
+    const ensureFonts = vi.spyOn(familyFonts, 'ensureLayerFonts').mockResolvedValue();
+    const doc = newDocument({ name: 'Fonts', width: 100, height: 100 });
+    const sid = doc.slideOrder[0];
+    doc.layers.t1 = {
+      id: 't1', kind: 'text', name: 'Title', x: 0, y: 0, width: 80, height: 30, rotation: 0, opacity: 1,
+      visible: true, locked: false, text: 'Hello', fontFamily: 'Inter', fontSize: 16, fontWeight: 600,
+      italic: false, fill: '#fff', align: 'left', lineHeight: 1.2, letterSpacing: 0,
+    };
+    doc.slides[sid].layerOrder = ['t1'];
+    await expect(renderBrowserHDRSlide(doc, 0, 1)).rejects.toThrow(/no visible HDR/);
+    expect(loadInter).toHaveBeenCalledOnce();
+    expect(ensureFonts).toHaveBeenCalledOnce();
+  });
+  it('reuses one HEIC worker across decodes and terminates it on dispose and abort', async () => {
+    let created = 0, terminated = 0, hold = false;
+    class FakeWorker {
+      onmessage: ((e: MessageEvent) => void) | null = null;
+      onerror: ((e: ErrorEvent) => void) | null = null;
+      onmessageerror: (() => void) | null = null;
+      postMessage = vi.fn(() => { if (!hold) queueMicrotask(() => this.onmessage?.({ data: { result: null } } as MessageEvent)); });
+      terminate = vi.fn(() => { terminated++; });
+      constructor() { created++; }
+    }
+    vi.stubGlobal('Worker', FakeWorker);
+    const session = createHeifSession();
+    expect(await session.decode(new ArrayBuffer(8))).toBeNull();
+    expect(await session.decode(new ArrayBuffer(8))).toBeNull();
+    expect(created).toBe(1);
+    expect(terminated).toBe(0);
+    session.dispose();
+    expect(terminated).toBe(1);
+
+    // Aborting during a pending decode terminates the worker immediately.
+    hold = true;
+    const hanging = createHeifSession();
+    const controller = new AbortController();
+    const pending = hanging.decode(new ArrayBuffer(8), controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(terminated).toBe(2);
   });
 });
