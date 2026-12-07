@@ -129,7 +129,7 @@ The **Layers** sheet lists the current slide's layers, top layer first. Tap a ro
 **Export** in the top bar opens a full-screen export page over the editor, sharing the same
 [export settings](./web-export.md) and on-device rendering as desktop. Project backup and restore live in the **Project** sheet under **Backup**.
 
-- The header shows the project name, slide count, and canvas format, a close button on the left, and a **Preview** pill on the right. **Preview** opens **Preview on phone** with Feed (Story for story formats) and Profile grid views; swipe to move between slides.
+- The header shows the project name, slide count, and canvas format, a close button on the left, and a **Preview** pill on the right. **Preview** opens the full-screen phone preview below.
 - The carousel appears as a large continuous panorama at the top. Slides left out of the export are dimmed.
 - Choose **All** (downloads a ZIP), **This slide** (saves one file), or **Choose** (tap slides in the panorama, with **Select all** and **Clear**, keeping their original numbers).
 - Pick **PNG**, **JPEG**, or **HDR** (disabled when the browser does not support HDR), a **1×** or **2×** size showing the resulting pixel dimensions, and **Quality** for JPEG. Animated slides offer **MP4** or **Still**; MP4 keeps the original canvas size.
@@ -139,9 +139,18 @@ The **Layers** sheet lists the current slide's layers, top layer first. Tap a ro
 
 <img src="./images/mobile-export.png" alt="The phone export page with panorama preview, slide scope, format tiles, and resolution controls." width="320" />
 
+### Phone preview
+
+Tapping **Preview** in the **Export** header opens an edge-to-edge Instagram-style preview sized 1:1 to your phone's screen—with no device bezel or fake status bar—following your system light or dark appearance:
+
+- **Feed & Story**: slides render at full viewport width (feed formats clamped between 1.91:1 and 4:5; tall story formats open in a full-bleed Story view with top progress bars). Swipe between slides with 1:1 tracking; the `1/N` counter pill fades out after swiping. Tap the heart or double-tap a post to preview the like interaction.
+- **Profile grid**: use the bottom **Home** and **Profile** tabs to switch between the post (or story) and a three-column 3:4 profile grid showing the first slide's cover crop.
+- **Full screen**: tap the expand button in the top bar for an immersive black canvas that fits each slide edge to edge without cropping or chrome. Single-tap to show or hide **Exit full screen**, swipe with auto-hiding indicators, or press **Escape** to return to the feed. On browsers that support it (such as Android Chrome), full screen also uses the browser's native fullscreen mode.
+- **Closing**: tap the back chevron (or close button on Story), or press **Escape** from the feed or profile view.
+
 ## Landscape
 
-On a phone turned sideways, bottom sheets open as a panel on the right, about 46% of the screen width and no wider than 380 px, with the canvas on the left. The full-screen **Export** page splits into two columns, with the panorama preview and slide scope on the left and settings and footer on the right. The top bar and dock shrink, and the slide counter is hidden because there is no room for it.
+On a phone turned sideways, bottom sheets open as a panel on the right, about 46% of the screen width and no wider than 380 px, with the canvas on the left. The full-screen **Export** page splits into two columns, with the panorama preview and slide scope on the left and settings and footer on the right. **Phone preview** opens straight into the immersive view filling the screen height with a dismissable hint to rotate back to portrait for the feed. The top bar and dock shrink, and the slide counter is hidden because there is no room for it.
 
 ## Known limitations
 
