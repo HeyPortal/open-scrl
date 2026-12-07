@@ -8,6 +8,7 @@ import './export/mobileExport.css';
 /** Full-screen, touch-first phone Export page. */
 export function MobileExportPanel({ onDone }: { onDone: () => void }) {
   const id = useId();
+  const pageRef = useRef<HTMLDivElement>(null);
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
 
@@ -21,6 +22,8 @@ export function MobileExportPanel({ onDone }: { onDone: () => void }) {
 
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // Move focus into the modal page so screen readers and keyboards start inside it.
+    pageRef.current?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -44,7 +47,7 @@ export function MobileExportPanel({ onDone }: { onDone: () => void }) {
   const isDone = !state.exporting && state.outcome === 'complete' && !error;
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Export" className="mexp-page">
+    <div ref={pageRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Export" className="mexp-page">
       <form className="mexp-form" onSubmit={(event) => void submit(event)}>
         <header className="mexp-header">
           <button type="button" className="mexp-close" aria-label="Close Export" onClick={onDone}>
@@ -75,7 +78,7 @@ export function MobileExportPanel({ onDone }: { onDone: () => void }) {
 
         <div className="mexp-body scrollbar-thin">
           <div className="mexp-hero-col">
-            <section className="mexp-stage" aria-label="Preview">
+            <section className="mexp-stage" aria-label="Preview" style={{ '--mexp-slides': doc.slideOrder.length, '--mexp-slide-aspect': doc.format.width / doc.format.height } as CSSProperties}>
               <ExportPanorama
                 doc={doc}
                 included={included}

@@ -45,7 +45,7 @@ export function ExportPanorama({ doc, included, choosing, checkerboard, onToggle
     : typeof maxHeight === 'number'
       ? maxHeight
       : (available && available < 420 ? 132 : 176);
-  const minWidth = maxHeight === 'fit' ? 64 : 40;
+  const minWidth = maxHeight === 'fit' ? 80 : 40;
   // Fill the stage when the carousel fits; long carousels keep a readable size and scroll.
   const width = Math.floor(Math.max(minWidth, Math.min(tallest * ratio, available > 0 ? available / Math.max(1, count) : tallest * ratio)));
   const height = Math.round(width / ratio);

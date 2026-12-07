@@ -1,4 +1,5 @@
 /* Full-screen phone Export page. Loaded only inside the lazy mobile shell. */
+.mexp-page:focus { outline: none; }
 .mexp-page {
   position: fixed;
   inset: 0;
@@ -145,6 +146,7 @@
   flex-direction: column;
   gap: 8px;
   flex-shrink: 0;
+  container-type: inline-size;
 }
 .mexp-controls-col {
   display: flex;
@@ -158,7 +160,13 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  height: clamp(184px, 34dvh, 296px);
+  /* As tall as the panorama needs at full width (slides, aspect and 14px padding come from the
+     page), capped so the settings stay in view. Long carousels keep an 80px-wide slide and scroll. */
+  --mexp-stage-max: clamp(184px, 34dvh, 296px);
+  height: min(var(--mexp-stage-max), max(
+    calc(80px / var(--mexp-slide-aspect, 0.8) + 28px),
+    calc((100cqw - 28px) / (var(--mexp-slides, 1) * var(--mexp-slide-aspect, 0.8)) + 28px)
+  ));
   overflow: hidden;
   border-radius: 16px;
   background-color: rgb(var(--c-canvas-bg));
@@ -746,7 +754,7 @@
     gap: 10px;
   }
   .mexp-stage {
-    height: clamp(148px, 30dvh, 210px);
+    --mexp-stage-max: clamp(148px, 30dvh, 210px);
   }
   .mexp-format-grid {
     gap: 6px;
