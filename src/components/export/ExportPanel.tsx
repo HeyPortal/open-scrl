@@ -95,8 +95,8 @@ export function ExportPanel({ onDone }: { onDone: () => void }) {
   const hdrNote = capabilities === null
     ? 'Checking HDR export support…'
     : capabilities.hdr
-      ? (isHdr ? 'Each exported slide must contain visible HDR highlights. Animated media is excluded. Files include an SDR image and an HDR gain map.' : 'HDR export uses untouched originals and your Mac’s image helper. The editing canvas shows an SDR preview.')
-      : (capabilities.error || 'HDR export needs the local macOS image helper. PNG and JPEG SDR exports work in the browser.');
+      ? (isHdr ? 'Each file is a standard JPEG with an HDR gain map. Every slide needs an HDR photo with visible highlights; animated media is left out.' : 'HDR keeps the bright highlights of iPhone and other HDR photos. The editor shows a standard preview.')
+      : (capabilities.error || 'This browser can’t export HDR. PNG and JPEG exports still work.');
 
   return <form className="export-panel" onSubmit={(event) => void submit(event)}>
     <div className="export-fields scrollbar-thin">
