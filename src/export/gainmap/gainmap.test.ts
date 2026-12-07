@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { encodeGainJPEG, parseGainJPEG, parseISO } from './jpeg';
-import { appleGain, appleHeadroom, attenuateGain, COMMON_STOPS, decodeGainChannel, normalizeGain, normalizeGainRGB, OUTPUT_OFFSET, outputMetadata, rgb, validateMetadata } from './metadata';
+import { encodeGainJPEG, parseGainJPEG, parseISO, parseXMP } from './jpeg';
+import { appleGain, appleHeadroom, attenuateGain, COMMON_STOPS, decodeGainChannel, normalizeGain, normalizeGainRGB, OUTPUT_OFFSET, outputMetadata, rgb, UnsupportedHDRInput, validateMetadata } from './metadata';
 import { readAppleHeadroom } from './apple';
-import { orientPixels } from './orientation';
+import { exifOrientation, exifOrientationTag, orientPixels } from './orientation';
+import { hasIsobmffTmap } from './heif';
 
 const tinyJPEG = new Uint8Array([255, 216, 255, 218, 0, 2, 1, 255, 0, 2, 255, 208, 3, 255, 217]);
 const blob = (bytes: Uint8Array) => ({ arrayBuffer: async () => bytes.slice().buffer }) as Blob;
@@ -154,5 +155,155 @@ describe('Apple HEIC auxiliary extraction', () => {
     const sample = (x: number, y: number) => gain!.data[(y * gain!.width + x) * 4];
     expect(sample(0, 0)).toBeLessThan(3);
     expect(sample(gain!.width - 1, gain!.height - 1)).toBeCloseTo(96, 0);
+  });
+  it('treats non-HDR auxiliary images (depth/alpha/matte) as SDR and rejects unknown HDR auxiliaries', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { extractAppleHEIF } = await import('./heif');
+    const replaceUrn = (src: Uint8Array, replacement: string) => {
+      const from = new TextEncoder().encode('urn:com:apple:photo:2020:aux:hdrgainmap');
+      const to = new TextEncoder().encode(replacement);
+      expect(to.length).toBe(from.length);
+      const copy = src.slice();
+      const idx = copy.findIndex((_, i) => from.every((b, j) => copy[i + j] === b));
+      expect(idx).toBeGreaterThan(0);
+      copy.set(to, idx);
+      return copy;
+    };
+    const file = new Uint8Array(await readFile('src/test/fixtures/hdr/apple-gain-1.heic'));
+    const withDepthAux = replaceUrn(file, 'urn:com:apple:photo:2020:aux:depthmatte');
+    expect(await extractAppleHEIF(withDepthAux)).toBeNull();
+    const withUnknownHdrAux = replaceUrn(file, 'urn:com:apple:photo:2020:aux:custom_hdr');
+    await expect(extractAppleHEIF(withUnknownHdrAux)).rejects.toBeInstanceOf(UnsupportedHDRInput);
+  });
+  it('detects ISO tmap via bounded meta/iinf/infe parsing without scanning mdat', () => {
+    const box = (type: string, body: Uint8Array) => {
+      const out = new Uint8Array(8 + body.length), v = new DataView(out.buffer);
+      v.setUint32(0, out.length); out.set(new TextEncoder().encode(type), 4); out.set(body, 8);
+      return out;
+    };
+    const concat = (...parts: Uint8Array[]) => {
+      const out = new Uint8Array(parts.reduce((s, p) => s + p.length, 0));
+      let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+      return out;
+    };
+    const infe = (version: 2 | 3, itemType: string) => {
+      const body = new Uint8Array(version === 2 ? 12 : 14);
+      body[0] = version;
+      body.set(new TextEncoder().encode(itemType), version === 2 ? 8 : 10);
+      return box('infe', body);
+    };
+    const iinf = (entries: Uint8Array[]) => {
+      const head = new Uint8Array(6); new DataView(head.buffer).setUint16(4, entries.length);
+      return box('iinf', concat(head, ...entries));
+    };
+    const meta = (child: Uint8Array) => box('meta', concat(new Uint8Array(4), child));
+    expect(hasIsobmffTmap(meta(iinf([infe(2, 'hvc1'), infe(2, 'tmap')])))).toBe(true);
+    expect(hasIsobmffTmap(meta(iinf([infe(3, 'tmap')])))).toBe(true);
+    expect(hasIsobmffTmap(meta(iinf([infe(2, 'hvc1')])))).toBe(false);
+    // Raw 'tmap' bytes inside mdat must not falsely trigger tmap detection.
+    expect(hasIsobmffTmap(concat(meta(iinf([infe(2, 'hvc1')])), box('mdat', new TextEncoder().encode('tmap'))))).toBe(false);
+    // Truncated ISOBMFF buffers return false without throwing RangeError.
+    expect(hasIsobmffTmap(new Uint8Array([0, 0, 0, 99, 0x6d, 0x65, 0x74, 0x61]))).toBe(false);
+    expect(hasIsobmffTmap(new Uint8Array([0, 0, 0, 1, 0x6d, 0x65, 0x74, 0x61]))).toBe(false);
+  });
+});
+
+function exifApp1(orientation?: number) {
+  const count = orientation === undefined ? 1 : 2;
+  const out = new Uint8Array(6 + 8 + 2 + count * 12);
+  out.set(new TextEncoder().encode('Exif\0\0'));
+  out.set(new TextEncoder().encode('MM'), 6);
+  const v = new DataView(out.buffer, 6);
+  v.setUint16(2, 42); v.setUint32(4, 8); v.setUint16(8, count);
+  // Tag 0x0131 (Software)
+  v.setUint16(10, 0x0131); v.setUint16(12, 2); v.setUint32(14, 1);
+  if (orientation !== undefined) {
+    v.setUint16(22, 0x0112); v.setUint16(24, 3); v.setUint32(26, 1); v.setUint16(30, orientation);
+  }
+  return out;
+}
+function withSegment(jpegBytes: Uint8Array, marker: number, payload: Uint8Array) {
+  const seg = new Uint8Array(4 + payload.length), v = new DataView(seg.buffer);
+  seg[0] = 255; seg[1] = marker; v.setUint16(2, payload.length + 2); seg.set(payload, 4);
+  const out = new Uint8Array(jpegBytes.length + seg.length);
+  out.set(jpegBytes.subarray(0, 2), 0); out.set(seg, 2); out.set(jpegBytes.subarray(2), 2 + seg.length);
+  return out;
+}
+
+describe('untrusted metadata and container hardening', () => {
+  it('never throws RangeError on truncated JPEG, ISO, EXIF and MakerNote buffers', () => {
+    const assertNotRangeError = (fn: () => unknown) => {
+      try { fn(); throw new Error('Expected failure'); } catch (e) { expect(e).not.toBeInstanceOf(RangeError); }
+    };
+    assertNotRangeError(() => parseGainJPEG(new Uint8Array([255, 216, 255])));
+    assertNotRangeError(() => parseGainJPEG(new Uint8Array([255, 216, 255, 225])));
+    assertNotRangeError(() => parseGainJPEG(new Uint8Array([255, 216, 255, 225, 0])));
+    assertNotRangeError(() => parseISO(new Uint8Array(3)));
+    assertNotRangeError(() => parseISO(new Uint8Array([0, 0, 0, 0, 64, 0, 0, 0])));
+    assertNotRangeError(() => parseISO(new Uint8Array([0, 0, 0, 0, 64 | 8, 0, 0])));
+    assertNotRangeError(() => exifOrientation(new Uint8Array([...new TextEncoder().encode('Exif\0\0'), 77, 77, 0])));
+    assertNotRangeError(() => exifOrientation(new Uint8Array([...new TextEncoder().encode('Exif\0\0'), 77, 77, 0, 42, 0, 0, 0, 99])));
+    assertNotRangeError(() => readAppleHeadroom(new TextEncoder().encode('Apple iOS\0\0\0MM')));
+    const badRational = makerNote(false, true);
+    new DataView(badRational.buffer).setUint32(16 + 8, 9999, false);
+    assertNotRangeError(() => readAppleHeadroom(badRational));
+  });
+  it('requires GainMapMax and HDRCapacityMax in XMP and accepts dotted/hyphenated prefixes', () => {
+    const base = 'xmlns:hdr.gm-1="http://ns.adobe.com/hdr-gain-map/1.0/"';
+    expect(() => parseXMP(`<rdf:Description ${base} hdr.gm-1:Version="1.0" hdr.gm-1:HDRCapacityMax="2"/>`)).toThrow(/GainMapMax/);
+    expect(() => parseXMP(`<rdf:Description ${base} hdr.gm-1:Version="1.0" hdr.gm-1:GainMapMax="2"/>`)).toThrow(/HDRCapacityMax/);
+    const parsed = parseXMP(`<rdf:Description ${base} hdr.gm-1:GainMapMax="2.5" hdr.gm-1:HDRCapacityMax="2.5"/>`)!;
+    expect(parsed.gainMapMax).toEqual(rgb(2.5));
+    expect(parsed.hdrCapacityMax).toBe(2.5);
+  });
+  it('checks secondary EXIF specifically for tag 0x0112 before suppressing primary orientation', async () => {
+    expect(exifOrientationTag(exifApp1())).toBeNull();
+    expect(exifOrientationTag(exifApp1(6))).toBe(6);
+    const primaryRotated = withSegment(tinyJPEG, 225, exifApp1(6));
+    const secondaryNoOrientation = withSegment(tinyJPEG, 225, exifApp1());
+    const encodedInherit = await encodeGainJPEG(blob(primaryRotated), blob(secondaryNoOrientation), 1, 1, metadata);
+    expect(parseGainJPEG(encodedInherit)!.orientation).toBe(6);
+    const secondaryWithOrientation = withSegment(tinyJPEG, 225, exifApp1(6));
+    const encodedOwn = await encodeGainJPEG(blob(primaryRotated), blob(secondaryWithOrientation), 1, 1, metadata);
+    expect(parseGainJPEG(encodedOwn)!.orientation).toBe(1);
+  });
+  it('skips non-gain-map and padded MPF entries on input while enforcing strict checks on output', async () => {
+    const encoded = await encodeGainJPEG(blob(tinyJPEG), blob(tinyJPEG), 1, 1, metadata);
+    const baseParsed = parseGainJPEG(encoded, { strict: true })!;
+    // Build a 3-entry MPF: primary, padded thumbnail, padded gain map.
+    const thumb = new Uint8Array([...tinyJPEG, 0, 0]);
+    const paddedGain = new Uint8Array([...baseParsed.gain, 0, 0]);
+    const mpfPayload = new Uint8Array(4 + 8 + 2 + 2 * 12 + 4 + 3 * 16);
+    mpfPayload.set(new TextEncoder().encode('MPF\0'));
+    mpfPayload.set(new TextEncoder().encode('MM'), 4);
+    const mv = new DataView(mpfPayload.buffer, 4);
+    mv.setUint16(2, 42); mv.setUint32(4, 8); mv.setUint16(8, 2);
+    mv.setUint16(10, 0xb001); mv.setUint16(12, 4); mv.setUint32(14, 1); mv.setUint32(18, 3);
+    const entriesOffset = 8 + 2 + 2 * 12 + 4;
+    mv.setUint16(22, 0xb002); mv.setUint16(24, 7); mv.setUint32(26, 48); mv.setUint32(30, entriesOffset);
+    const primary = withSegment(tinyJPEG, 226, mpfPayload);
+    // Offset from MPF TIFF start (2 SOI + 4 APP2 header + 4 'MPF\0' = 10) to end of primary.
+    const mpTiffStart = 10;
+    const primaryWithEntries = primary.slice();
+    const pv = new DataView(primaryWithEntries.buffer, mpTiffStart);
+    pv.setUint32(entriesOffset + 4, primaryWithEntries.length);
+    pv.setUint32(entriesOffset + 16 + 4, thumb.length);
+    pv.setUint32(entriesOffset + 16 + 8, primaryWithEntries.length - mpTiffStart);
+    pv.setUint32(entriesOffset + 32 + 4, paddedGain.length);
+    pv.setUint32(entriesOffset + 32 + 8, primaryWithEntries.length + thumb.length - mpTiffStart);
+    const combined = new Uint8Array(primaryWithEntries.length + thumb.length + paddedGain.length);
+    combined.set(primaryWithEntries, 0);
+    combined.set(thumb, primaryWithEntries.length);
+    combined.set(paddedGain, primaryWithEntries.length + thumb.length);
+    const parsed = parseGainJPEG(combined)!;
+    expect(parsed.metadata.gainMapMax).toEqual(rgb(2));
+    expect(() => parseGainJPEG(combined, { strict: true })).toThrow(/Invalid MPF image size/);
+  });
+  it('rejects oversized JPEG gain map dimensions before canvas allocation', async () => {
+    // SOF0 declaring 8000 x 8000 (64 MP > 48 MP cap).
+    const sof0 = new Uint8Array([8, 0x1f, 0x40, 0x1f, 0x40, 1, 1, 0x11, 0]);
+    const oversizedGain = withSegment(tinyJPEG, 192, sof0);
+    const encoded = await encodeGainJPEG(blob(tinyJPEG), blob(oversizedGain), 8000, 8000, metadata);
+    expect(() => parseGainJPEG(encoded)).toThrow(/decode limit/);
   });
 });

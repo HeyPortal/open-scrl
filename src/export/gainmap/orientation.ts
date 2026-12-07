@@ -21,12 +21,17 @@ export function orientPixels(input: Pixels, orientation: number): Pixels {
   }
   return { width: w, height: h, data };
 }
-export function exifOrientation(bytes: Uint8Array): number {
-  if (new TextDecoder().decode(bytes.subarray(0, 6)) !== 'Exif\0\0') return 1;
-  const t = bytes.subarray(6), v = new DataView(t.buffer, t.byteOffset, t.byteLength);
+export function exifOrientationTag(bytes: Uint8Array): number | null {
+  if (bytes.length < 6 || new TextDecoder().decode(bytes.subarray(0, 6)) !== 'Exif\0\0') return null;
+  const t = bytes.subarray(6);
+  if (t.length < 8) throw new Error('Truncated EXIF header.');
+  const v = new DataView(t.buffer, t.byteOffset, t.byteLength);
   const le = t[0] === 73 && t[1] === 73;
   if (!le && !(t[0] === 77 && t[1] === 77)) throw new Error('Invalid EXIF orientation.');
-  const p = v.getUint32(4, le), count = v.getUint16(p, le);
+  const p = v.getUint32(4, le);
+  if (p + 2 > t.length) throw new Error('Truncated EXIF IFD.');
+  const count = v.getUint16(p, le);
+  if (count > 1024 || p + 2 + count * 12 > t.length) throw new Error('Truncated EXIF IFD.');
   for (let i = 0; i < count; i++) {
     const e = p + 2 + i * 12;
     if (v.getUint16(e, le) === 0x112) {
@@ -34,5 +39,8 @@ export function exifOrientation(bytes: Uint8Array): number {
       return v.getUint16(e + 8, le);
     }
   }
-  return 1;
+  return null;
+}
+export function exifOrientation(bytes: Uint8Array): number {
+  return exifOrientationTag(bytes) ?? 1;
 }

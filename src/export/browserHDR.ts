@@ -156,7 +156,7 @@ export async function renderBrowserHDRSlide(doc: ProjectDocumentV2, index: numbe
     aborted();
     // Parse the produced MPF/metadata and decode the actual lossy gain JPEG. A
     // metadata-only check would accept an all-black map or hidden HDR layers.
-    const parsed = parseGainJPEG(encoded);
+    const parsed = parseGainJPEG(encoded, { strict: true });
     if (!parsed) throw new Error('HDR validation failed. No SDR substitution was made.');
     const check = await createImageBitmap(new Blob([parsed.gain]), { colorSpaceConversion: 'none' });
     try { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(check, 0, 0); } finally { check.close(); }
