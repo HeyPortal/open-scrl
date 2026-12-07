@@ -13,14 +13,22 @@ struct ProjectSnapshot: @unchecked Sendable {
     /// Media file wrappers keyed by their file name in the package's `Media` folder.
     var media: [String: FileWrapper]
     var thumbnailPNG: Data?
+    /// Assets whose bytes are saved in `Media`. Everything else in `project.assets` is saved
+    /// as a link.
+    var stored: Set<String> = []
+    /// Assets whose bytes this save can't read, but whose copy in the package being replaced
+    /// must survive: used media, or media whose original can't be confirmed.
+    var retained: Set<String> = []
 }
 
 /// A project package:
 ///
 ///     Name.openscrl/
 ///       project.json            schema v2, compatible with the web app
-///       Media/<asset>.<ext>     original photos, animated images and videos
+///       Media/<asset>.<ext>     media used on slides, and copies made by older versions
 ///       QuickLook/Thumbnail.png first slide, for Finder and the welcome window
+///
+/// Media that isn't on a slide is saved as a link to its original file or Photos item.
 @Observable
 @MainActor
 final class ProjectDocument: Document {
@@ -50,14 +58,15 @@ final class ProjectDocument: Document {
     @ObservationIgnored private var coalesceTime: TimeInterval = 0
     /// Called after undo or redo replaces the project, so UI-only state can follow it.
     @ObservationIgnored var onHistoryStep: (() -> Void)?
+    /// Media on slides that the last save couldn't store because its original couldn't be read.
+    private(set) var unstoredMediaIDs: Set<String> = []
 
     convenience init(format: CanvasFormat, media: [URL]) {
         self.init(format: format)
         pendingMedia = media
     }
 
-    init(format: CanvasFormat? = nil, configuration: URLDocumentConfiguration? = nil) {
-        let media = MediaStore()
+    init(format: CanvasFormat? = nil, configuration: URLDocumentConfiguration? = nil, media: MediaStore = MediaStore()) {
         self.media = media
         images = ImageCache(media: media)
         committedProject = Project(format: format ?? Preferences.defaultFormat)
@@ -91,8 +100,10 @@ final class ProjectDocument: Document {
     func apply(snapshot: sending ProjectSnapshot, previous: sending ProjectSnapshot?) async throws {
         gesturePreview = nil
         gestureBase = nil
+        media.reset()
+        unstoredMediaIDs = []
         for asset in snapshot.project.assets {
-            if let wrapper = snapshot.media[asset.fileName] { media.register(asset.id, wrapper: wrapper) }
+            if let wrapper = snapshot.media[asset.fileName] { media.register(asset.id, wrapper: wrapper, fileName: asset.fileName) }
         }
         project = snapshot.project
         needsFormatChoice = false
@@ -106,12 +117,61 @@ final class ProjectDocument: Document {
         }
     }
 
+    /// Saves media on slides into the package and links the rest. See `MediaSaving`.
     func snapshot(contentType: UTType) async throws -> sending ProjectSnapshot {
-        var wrappers: [String: FileWrapper] = [:]
-        for asset in project.assets {
-            if let wrapper = media.wrapper(for: asset) { wrappers[asset.fileName] = wrapper }
+        // Edits made while Photos media is fetched belong to the next save.
+        let current = project
+        let used = current.usedAssetIDs
+        // Linked Photos items on slides are fetched if access was already granted; saving
+        // never asks for access.
+        for asset in current.assets where used.contains(asset.id) && asset.origin?.kind == .photos
+            && media.photos.hasAccess && !media.hasBytes(asset) {
+            await media.prepare(asset)
         }
-        return ProjectSnapshot(project: project, media: wrappers, thumbnailPNG: renderThumbnailPNG())
+        var wrappers: [String: FileWrapper] = [:]
+        var stored = Set<String>()
+        var retained = Set<String>()
+        var unstored = Set<String>()
+        var confirmed = Set<String>()
+        var assets: [MediaAsset] = []
+        func store(_ asset: MediaAsset) -> Bool {
+            guard let wrapper = media.wrapperForSaving(asset) else { return false }
+            wrappers[asset.fileName] = wrapper
+            stored.insert(asset.id)
+            return true
+        }
+        for var asset in current.assets {
+            let isUsed = used.contains(asset.id)
+            let link: MediaStore.LinkCheck = asset.isLinked ? media.checkLink(of: asset, fresh: false) : .missing
+            if link == .found { confirmed.insert(asset.id) }
+            if asset.origin?.kind == .file, link == .found, let original = media.originalURL(for: asset, fresh: false),
+               let origin = media.origin(of: asset) {
+                let updated = MediaSaving.refreshed(origin, at: original)
+                if updated != asset.origin { media.remember(updated, for: asset) }
+                asset.origin = updated
+            }
+            let hasBytes = media.hasBytes(asset)
+            var decision = MediaSaving.decide(asset, used: isUsed, hasBytes: hasBytes, link: link, inPackage: media.isStored(asset.id))
+            if decision == .store, !store(asset), asset.isLinked { decision = .link }
+            if decision == .link {
+                if isUsed { unstored.insert(asset.id) }
+                // A copy an earlier save stored stays, unless the original was confirmed.
+                if link != .found { retained.insert(asset.id) }
+            }
+            if decision != .drop { assets.append(asset) }
+        }
+        // The package is about to be replaced, so media this save leaves out stops being read
+        // from it. Unless its original was confirmed, a working copy keeps it for undo.
+        for id in media.packagedAssetIDs where !stored.contains(id) && !retained.contains(id) {
+            guard !media.leavePackage(id, keepCopy: !confirmed.contains(id)), let asset = current.asset(id) else { continue }
+            // No copy could be made, so the package keeps storing it.
+            if store(asset), !assets.contains(where: { $0.id == id }) { assets.append(asset) }
+        }
+        var saved = current
+        saved.assets = assets
+        unstoredMediaIDs = unstored
+        media.markSaved(stored.union(retained))
+        return ProjectSnapshot(project: saved, media: wrappers, thumbnailPNG: renderThumbnailPNG(current), stored: stored, retained: retained)
     }
 
     nonisolated static func makeFileWrapper(_ snapshot: ProjectSnapshot, previous: FileWrapper?) throws -> FileWrapper {
@@ -122,7 +182,9 @@ final class ProjectDocument: Document {
         let existing = previous?.fileWrappers?["Media"]?.fileWrappers ?? [:]
         var media: [String: FileWrapper] = [:]
         for asset in snapshot.project.assets {
-            if let wrapper = existing[asset.fileName] ?? snapshot.media[asset.fileName] {
+            if snapshot.stored.contains(asset.id), let wrapper = existing[asset.fileName] ?? snapshot.media[asset.fileName] {
+                media[asset.fileName] = wrapper
+            } else if snapshot.retained.contains(asset.id), let wrapper = existing[asset.fileName] {
                 media[asset.fileName] = wrapper
             }
         }
@@ -135,7 +197,7 @@ final class ProjectDocument: Document {
         return FileWrapper(directoryWithFileWrappers: children)
     }
 
-    private func renderThumbnailPNG() -> Data? {
+    private func renderThumbnailPNG(_ project: Project) -> Data? {
         guard !project.slides.isEmpty else { return nil }
         let edge = 512.0
         let scale = edge / max(project.format.width, project.format.height)

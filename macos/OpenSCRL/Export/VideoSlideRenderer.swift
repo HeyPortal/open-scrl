@@ -136,6 +136,7 @@ enum VideoSlideRenderer {
         let pixelScale = Double(width) / project.format.width
 
         let images = ExportImageSource(media: media)
+        await images.prepareMedia(for: project.usedAssets)
         var gifs: [String: AnimatedFrames] = [:]
         var videos: [String: VideoFrameReader] = [:]
         for asset in animatedAssets(in: project, slide: index) {

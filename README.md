@@ -96,8 +96,10 @@ Apple silicon). Builds aren't notarized yet, so allow the first launch in
 ## Your data
 
 The web app saves everything in your browser. **Clearing the site's data deletes your
-projects.** The Mac app saves everything, photos included, in the `.openscrl` file. The
-two apps can't open each other's projects yet.
+projects.** The Mac app saves each project in an `.openscrl` file with the photos and
+videos on its slides; the rest of its media library links to your original files
+([media storage](docs/mac.md#media-storage)). The two apps can't open each other's
+projects yet.
 
 ## Development
 

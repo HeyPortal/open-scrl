@@ -15,7 +15,7 @@ enum MediaImportError: LocalizedError {
     }
 }
 
-/// Analyzes and copies a media file into a project's media store.
+/// Analyzes media files and adds them to a project's media store, linked or copied.
 enum MediaImporter {
     static let supportedTypes: [UTType] = [.image, .movie, .gif]
 
@@ -39,9 +39,12 @@ enum MediaImporter {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    /// Copies `url` into the store's working folder and describes it. The caller decides whether
-    /// the asset is a duplicate (by hash) before adding it to the project.
-    static func importFile(at source: URL, into store: MediaStore) async throws -> MediaAsset {
+    /// Describes `source` and adds it to the store. A file on disk is linked where it is,
+    /// without a copy. Photos-library items, pasted media and files in temporary folders
+    /// (drags from browsers or Mail) are copied into the store's working folder instead.
+    /// The caller decides whether the asset is a duplicate (by hash) before adding it to the
+    /// project, and discards it from the store if it is.
+    static func importFile(at source: URL, into store: MediaStore, photosID: String? = nil, pasted: Bool = false) async throws -> MediaAsset {
         let accessing = source.startAccessingSecurityScopedResource()
         defer { if accessing { source.stopAccessingSecurityScopedResource() } }
         let name = source.lastPathComponent
@@ -50,35 +53,51 @@ enum MediaImporter {
         let id = UID.make()
         let ext = source.pathExtension.isEmpty ? (type.preferredFilenameExtension ?? "bin") : source.pathExtension.lowercased()
         let fileName = "\(id).\(ext)"
-        let destination = store.workDirectory.appending(path: fileName)
-        try FileManager.default.copyItem(at: source, to: destination)
+        let links = photosID == nil && !pasted && !isTransient(source)
+        let file = links ? source : store.workDirectory.appending(path: fileName)
+        if !links { try FileManager.default.copyItem(at: source, to: file) }
 
         do {
-            let hash = try sha256(of: destination)
-            let size = (try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            let hash = try sha256(of: file)
+            let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             var asset = MediaAsset(id: id, name: name, fileName: fileName, mime: type.preferredMIMEType ?? "application/octet-stream",
                                    contentType: type.identifier, width: 0, height: 0, size: size, hash: hash, mediaKind: .image, duration: 0)
+            asset.origin = links ? MediaOrigin.file(source) : (photosID.map(MediaOrigin.photos) ?? MediaOrigin.pasted)
             if type.conforms(to: .movie) || type.conforms(to: .audiovisualContent) {
-                try await describeVideo(destination, into: &asset)
+                try await describeVideo(file, into: &asset)
             } else {
-                try describeImage(destination, into: &asset)
+                try describeImage(file, into: &asset)
             }
-            store.register(id, fileURL: destination)
+            if links { store.register(id, original: file, origin: asset.origin) } else { store.register(id, workingCopy: file) }
             return asset
         } catch {
-            try? FileManager.default.removeItem(at: destination)
+            if !links { try? FileManager.default.removeItem(at: file) }
             throw error
         }
     }
 
-    /// Imports raw image data (for example from the pasteboard).
+    /// Imports raw image data (for example from the pasteboard). Pasted media has no
+    /// original, so it's saved only while it's on a slide.
     static func importData(_ data: Data, type: UTType, name: String, into store: MediaStore) async throws -> MediaAsset {
         let temp = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).\(type.preferredFilenameExtension ?? "png")")
         try data.write(to: temp)
         defer { try? FileManager.default.removeItem(at: temp) }
-        var asset = try await importFile(at: temp, into: store)
+        var asset = try await importFile(at: temp, into: store, pasted: true)
         asset.name = name
         return asset
+    }
+
+    /// Files that won't last or aren't the user's to link: temporary and cache folders, app
+    /// containers (Mail downloads, drags from sandboxed apps), the Trash and project packages.
+    static func isTransient(_ url: URL) -> Bool {
+        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+        let temporary = [FileManager.default.temporaryDirectory, URL(fileURLWithPath: NSTemporaryDirectory())]
+            .map { $0.resolvingSymlinksInPath().standardizedFileURL.path }
+        if temporary.contains(where: { path.hasPrefix($0) }) { return true }
+        let prefixes = ["/private/var/folders/", "/var/folders/", "/private/tmp/", "/tmp/"]
+        // Files inside another project package belong to that project.
+        let fragments = ["/Library/Caches/", "/Library/Containers/", "/.Trash/", "/.Trashes/", ".openscrl/"]
+        return prefixes.contains { path.hasPrefix($0) } || fragments.contains { path.contains($0) }
     }
 
     private static func describeImage(_ url: URL, into asset: inout MediaAsset) throws {

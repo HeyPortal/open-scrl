@@ -283,8 +283,41 @@ struct MediaAsset: Codable, Hashable, Identifiable, Sendable {
     var mediaKind: MediaKind
     /// Seconds, for animated images and videos.
     var duration: Double
+    /// Where the media came from. `nil` for media copied in by older versions, which stays
+    /// stored in the project until the user removes unused copies.
+    var origin: MediaOrigin? = nil
 
     var pixelSize: CGSize { CGSize(width: width, height: height) }
+
+    /// Media the project links to instead of keeping when it isn't on a slide.
+    var isLinked: Bool { origin?.kind == .file || origin?.kind == .photos }
+}
+
+/// The original of a media item. Media used on a slide is saved in the project; other linked
+/// media is saved only as this link, and pasted media without an original isn't saved.
+struct MediaOrigin: Codable, Hashable, Sendable {
+    enum Kind: String, Codable, Sendable {
+        case file, photos, pasted
+    }
+
+    var kind: Kind
+    /// A file bookmark, which follows the original when it's moved or renamed.
+    var bookmark: Data?
+    /// The original's last known location, for display and as a fallback.
+    var path: String?
+    /// The Photos library's local identifier, which belongs to this Mac's library.
+    var photosID: String?
+
+    static let pasted = MediaOrigin(kind: .pasted)
+
+    static func file(_ url: URL) -> MediaOrigin {
+        MediaOrigin(kind: .file, bookmark: try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil),
+                    path: url.path)
+    }
+
+    static func photos(_ identifier: String) -> MediaOrigin {
+        MediaOrigin(kind: .photos, photosID: identifier)
+    }
 }
 
 struct Project: Equatable, Sendable {
@@ -374,6 +407,12 @@ extension Project {
             for layer in slide.layers { if let id = layer.image?.assetID { ids.insert(id) } }
         }
         return ids
+    }
+
+    /// Media shown by a layer or slide background, in library order.
+    var usedAssets: [MediaAsset] {
+        let used = usedAssetIDs
+        return assets.filter { used.contains($0.id) }
     }
 
     func references(toAsset id: String) -> Int {

@@ -57,7 +57,7 @@ enum CarouselExporter {
             return
         }
         let images = ExportImageSource(media: media)
-        await images.preparePosters(for: project.assets)
+        await images.preparePosters(for: project.usedAssets)
         guard let image = renderStill(project, slide: index, images: images, scale: options.scale),
               let data = encode(image, options: options) else { throw ExportError.renderFailed }
         try data.write(to: url, options: .atomic)
@@ -69,6 +69,7 @@ enum CarouselExporter {
                           progress: @escaping @Sendable (_ slide: Int, _ fraction: Double, _ video: Bool) -> Void) async throws -> [URL] {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let images = ExportImageSource(media: media)
+        await images.prepareMedia(for: project.usedAssets)
         var files: [URL] = []
         for index in project.slides.indices {
             try Task.checkCancellation()

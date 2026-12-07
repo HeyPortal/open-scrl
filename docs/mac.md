@@ -59,6 +59,34 @@ The **Media** sidebar can sort filenames naturally or group by file type. Combin
 shows everything. The sort and filters stay in the current window's session,
 without changing the project or undo history. See [media sorting and filtering](media-library.md).
 
+## Media storage
+
+Importing doesn't copy your photos. The media library links to the originals, and a
+project stores only what it needs:
+
+- Photos and videos on a slide (in a layer or a slide background, hidden or not) are saved
+  inside the `.openscrl` file, so the project opens anywhere and shares with AirDrop.
+- Everything else in the library is saved as a link to the original. Links follow files
+  you move or rename on the same disk.
+- Items from your Photos library link to Photos. Open-SCRL asks for Photos access the first
+  time it needs to show or reload one; links to Photos only work on the Mac they were made
+  on.
+- Pasted images and files dragged in from temporary places, such as a browser or Mail,
+  have no original to link to. They're kept only while they're on a slide.
+
+Media tiles show a link badge for linked items and a warning when an original can't be
+found, for example on a disconnected drive. Right-click a tile to **Show in Finder** or
+**Locate Original…**; locating one also relinks other missing files from that folder when
+their contents match. Importing an original again relinks it too.
+
+When a photo leaves your slides, its stored copy is removed at the next save, as long as
+the original can be found. If it can't, the copy stays.
+
+Projects from earlier versions keep every copied photo. When some aren't on a slide, the
+Media sidebar shows their size and a **Remove Unused Copies…** button. Removing them
+can't be undone; files elsewhere on your Mac aren't affected. Earlier versions of
+Open-SCRL show linked items as missing, and saving there drops the links.
+
 ## Seam blending
 
 Select two or more photo or video layers and choose **Arrange ▸ Blend Photos**, or choose a partner
@@ -150,6 +178,7 @@ There's no Xcode test target. These scripts cover the native code instead:
 | Script | What it does |
 | --- | --- |
 | `zsh macos/Scripts/test-seam-blend.sh` | Seam blending regression checks |
+| `zsh macos/Scripts/test-linked-media.sh` | Linked media: importing, what saves store or link, reopening, Photos links, and older projects |
 | `zsh macos/Scripts/benchmark-seam-blend.sh` | Compares the original blend paths and benchmarks the newer styles |
 | `zsh macos/Scripts/test-gpu-rendering.sh` | Rendering and MP4 parity checks between the Metal and Core Graphics paths |
 | `zsh macos/Scripts/benchmark-gpu-rendering.sh` | Optimized composition benchmark |
