@@ -116,6 +116,11 @@ extension EditorController {
         panel.message = "Each slide becomes a numbered file in posting order. Slides with GIFs or videos export as MP4."
         panel.canCreateDirectories = true
         let model = ExportPanelModel(panel: panel, baseName: "\(base) Carousel")
+        Task { @MainActor [weak self, weak model] in
+            guard let self else { return }
+            let count = await self.hdrSlideIndices().count
+            model?.hdrSlideCount = count
+        }
         let accessory = NSHostingView(rootView: ExportAccessoryView(model: model))
         accessory.frame.size = accessory.fittingSize
         panel.accessoryView = accessory
@@ -202,6 +207,8 @@ final class ExportPanelModel: ObservableObject {
     weak var panel: NSSavePanel?
     let baseName: String
     @Published var packaging = Preferences.packaging { didSet { UserDefaults.standard.set(packaging.rawValue, forKey: Preferences.Key.packaging); apply() } }
+    /// Slides whose photos carry HDR highlights; nil while the originals are still being checked.
+    @Published var hdrSlideCount: Int?
 
     init(panel: NSSavePanel, baseName: String) {
         self.panel = panel
@@ -220,13 +227,21 @@ final class ExportPanelModel: ObservableObject {
     }
 }
 
-// TODO: Bind the export sheet HDR toggle to Preferences.Key.adaptiveHDR (JPEG/HEIC only).
 struct ExportAccessoryView: View {
     @ObservedObject var model: ExportPanelModel
     @AppStorage(Preferences.Key.stillFormat) private var stillFormat = Preferences.StillFormat.png.rawValue
     @AppStorage(Preferences.Key.jpegQuality) private var quality = 0.92
     @AppStorage(Preferences.Key.exportScale) private var scale = 1.0
     @AppStorage(Preferences.Key.videoFrameRate) private var frameRate = 30
+    @AppStorage(Preferences.Key.adaptiveHDR) private var adaptiveHDR = false
+
+    private var hdrNote: String {
+        switch model.hdrSlideCount {
+        case nil: return "Checking photos for HDR…"
+        case 0?: return "No slides have HDR photos."
+        case let count?: return "\(count) slide\(count == 1 ? " has" : "s have") HDR photos. Other slides export as standard images."
+        }
+    }
 
     var body: some View {
         Form {
@@ -241,6 +256,16 @@ struct ExportAccessoryView: View {
                     Slider(value: $quality, in: 0.5...1) { Text("Quality") } minimumValueLabel: { Text("Smaller") } maximumValueLabel: { Text("Best") }
                         .labelsHidden()
                         .frame(width: 220)
+                }
+                LabeledContent("HDR:") {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Toggle("Keep HDR highlights", isOn: $adaptiveHDR)
+                        Text(hdrNote)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(width: 220, alignment: .leading)
                 }
             }
             Picker("Resolution:", selection: $scale) {
