@@ -29,26 +29,139 @@ enum HDRExportError: LocalizedError {
     }
 }
 
+/// Caches whether each photo asset carries HDR highlights, keyed by asset ID and the
+/// current backing file/package stamp so unchanged originals aren't re-decoded across
+/// sheet counts, preflight checks, and exports.
+final class HDRInspectionCache: @unchecked Sendable {
+    private struct Entry {
+        let stamp: MediaStore.HDRSourceStamp
+        let hasHDR: Bool
+    }
+
+    private let lock = NSLock()
+    private var entries: [String: Entry] = [:]
+    private var inspections = 0
+
+    var inspectionCount: Int { lock.withLock { inspections } }
+
+    func cachedHasHDR(for asset: MediaAsset, media: MediaStore) -> Bool? {
+        guard asset.mediaKind == .image, let stamp = media.hdrSourceStamp(for: asset) else { return nil }
+        return lock.withLock {
+            guard let entry = entries[asset.id], entry.stamp == stamp else { return nil }
+            return entry.hasHDR
+        }
+    }
+
+    func hasHDR(for asset: MediaAsset, media: MediaStore, inspect: () -> Bool) -> Bool {
+        guard asset.mediaKind == .image else { return false }
+        let stamp = media.hdrSourceStamp(for: asset)
+        if let stamp, let cached = lock.withLock({ entries[asset.id]?.stamp == stamp ? entries[asset.id]?.hasHDR : nil }) {
+            return cached
+        }
+        let result = inspect()
+        if let stamp {
+            lock.withLock {
+                inspections += 1
+                entries[asset.id] = Entry(stamp: stamp, hasHDR: result)
+            }
+        }
+        return result
+    }
+
+    func store(_ hasHDR: Bool, for asset: MediaAsset, media: MediaStore) {
+        guard asset.mediaKind == .image, let stamp = media.hdrSourceStamp(for: asset) else { return }
+        lock.withLock {
+            if entries[asset.id]?.stamp != stamp { inspections += 1 }
+            entries[asset.id] = Entry(stamp: stamp, hasHDR: hasHDR)
+        }
+    }
+
+    func invalidate(_ assetID: String) {
+        lock.withLock { entries[assetID] = nil }
+    }
+
+    func removeAll() {
+        lock.withLock { entries.removeAll() }
+    }
+}
+
 /// Task-local provider. Editor and normal export continue using their SDR ImageIO decodes.
 /// Lazy CIImages retain the original bytes, including gain maps, until encoding finishes.
+/// Each HDR original is paired with a full-resolution SDR decode of the same bytes so
+/// both passes share identical resolution and resampling, canceling out on SDR regions.
 final class HDRExportImageSource: GPUImageProviding {
+    private struct Pair {
+        let expanded: CIImage
+        let reference: CIImage
+    }
+
+    private final class ReferenceImageSource: GPUImageProviding {
+        private let owner: HDRExportImageSource
+        init(owner: HDRExportImageSource) { self.owner = owner }
+        func image(for asset: MediaAsset, pixelEdge: CGFloat) -> CGImage? {
+            owner.sdr.image(for: asset, pixelEdge: pixelEdge)
+        }
+        func gpuImage(for asset: MediaAsset, pixelEdge: CGFloat) -> CIImage? {
+            owner.referenceImage(for: asset) ?? owner.sdr.gpuImage(for: asset, pixelEdge: pixelEdge)
+        }
+    }
+
     let sdr: ExportImageSource
+    var reference: GPUImageProviding { ReferenceImageSource(owner: self) }
     private let media: MediaStore
-    private var originals: [String: CIImage] = [:]
+    private let cache: HDRInspectionCache
+    private var pairs: [String: Pair] = [:]
     private var inspected: Set<String> = []
 
-    init(media: MediaStore, sdr: ExportImageSource) { self.media = media; self.sdr = sdr }
+    init(media: MediaStore, sdr: ExportImageSource, cache: HDRInspectionCache? = nil) {
+        self.media = media
+        self.sdr = sdr
+        self.cache = cache ?? media.hdrInspectionCache
+    }
+
+    func hasHDR(for asset: MediaAsset) -> Bool {
+        guard asset.mediaKind == .image else { return false }
+        if inspected.contains(asset.id) { return pairs[asset.id] != nil }
+        return cache.hasHDR(for: asset, media: media) {
+            self.loadPair(for: asset) != nil
+        }
+    }
 
     func expandedImage(for asset: MediaAsset) -> CIImage? {
+        pair(for: asset)?.expanded
+    }
+
+    func referenceImage(for asset: MediaAsset) -> CIImage? {
+        pair(for: asset)?.reference
+    }
+
+    private func pair(for asset: MediaAsset) -> Pair? {
         guard asset.mediaKind == .image else { return nil }
-        if inspected.contains(asset.id) { return originals[asset.id] }
+        if inspected.contains(asset.id) { return pairs[asset.id] }
+        if let cached = cache.cachedHasHDR(for: asset, media: media), !cached {
+            inspected.insert(asset.id)
+            return nil
+        }
+        let loaded = loadPair(for: asset)
+        cache.store(loaded != nil, for: asset, media: media)
+        return loaded
+    }
+
+    private func loadPair(for asset: MediaAsset) -> Pair? {
         inspected.insert(asset.id)
         guard let data = media.data(for: asset),
-              let image = CIImage(data: data, options: [.applyOrientationProperty: true, .expandToHDR: true]),
-              image.contentHeadroom > 1.01 else { return nil }
-        let aligned = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
-        originals[asset.id] = aligned
-        return aligned
+              let expanded = CIImage(data: data, options: [.applyOrientationProperty: true, .expandToHDR: true]),
+              expanded.contentHeadroom > 1.01,
+              let reference = CIImage(data: data, options: [.applyOrientationProperty: true, .expandToHDR: false]) else {
+            return nil
+        }
+        let pair = Pair(expanded: Self.alignToOrigin(expanded), reference: Self.alignToOrigin(reference))
+        pairs[asset.id] = pair
+        return pair
+    }
+
+    private static func alignToOrigin(_ image: CIImage) -> CIImage {
+        image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
     }
 
     func image(for asset: MediaAsset, pixelEdge: CGFloat) -> CGImage? { sdr.image(for: asset, pixelEdge: pixelEdge) }
@@ -91,7 +204,7 @@ enum HDRStillExporter {
             var ids = project.scene(intersecting: project.viewport(ofSlide: index))
                 .filter { $0.layer.opacity > 0 }.compactMap { $0.layer.image?.assetID }
             if let id = project.slides[index].background.imageAssetID { ids.append(id) }
-            return ids.contains { id in assets[id].flatMap { images.expandedImage(for: $0) } != nil }
+            return ids.contains { id in assets[id].map { images.hasHDR(for: $0) } == true }
         }
     }
 
@@ -100,7 +213,7 @@ enum HDRStillExporter {
         guard let gpu = GPUSceneRenderer.shared,
               let graph = gpu.slide(project, index: index, images: images, scale: scale,
                                     hdrReferenceImages: images.sdr),
-              let reference = gpu.slide(project, index: index, images: images.sdr, scale: scale,
+              let reference = gpu.slide(project, index: index, images: images.reference, scale: scale,
                                         hdrReferenceImages: images.sdr),
               let base = sdrBase ?? CarouselExporter.renderStill(project, slide: index, images: images.sdr, scale: scale),
               let opaqueBase = ExportCompositing.overWhite(base) else { throw HDRExportError.rendererUnavailable }
@@ -130,14 +243,17 @@ enum HDRStillExporter {
             || CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, 0, kCGImageAuxiliaryDataTypeHDRGainMap) != nil
     }
 
-    /// Writes to a sibling file and validates before replacing the destination. An encoder
+    /// Writes to a temporary file and validates before replacing the destination. An encoder
     /// failure must not leave an SDR file masquerading as a successful HDR export.
     static func write(sdr: CGImage, hdr: CIImage, options: ExportOptions, to url: URL) throws {
         guard options.supportsHDR, let opaque = ExportCompositing.overWhite(sdr) else { throw HDRExportError.encodingFailed }
-        let temporary = url.deletingLastPathComponent().appending(path: ".\(UUID().uuidString).\(options.stillFormat.fileExtension)")
-        defer { try? FileManager.default.removeItem(at: temporary) }
         let peak = maximumLinearRGB(hdr)
         guard peak.isFinite, peak > 1.01 else { throw HDRExportError.encodingFailed }
+        let tempDir = FileManager.default.temporaryDirectory
+            .appending(path: "OpenSCRL-HDR-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let temporary = tempDir.appending(path: "validate.\(options.stillFormat.fileExtension)")
         let encoding: [CIImageRepresentationOption: Any] = [
             .hdrImage: hdr.settingContentHeadroom(Float(max(1, peak))), .hdrGainMapAsRGB: true,
             kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: options.jpegQuality,

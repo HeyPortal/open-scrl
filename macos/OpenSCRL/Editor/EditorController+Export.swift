@@ -116,10 +116,9 @@ extension EditorController {
         panel.message = "Each slide becomes a numbered file in posting order. Slides with GIFs or videos export as MP4."
         panel.canCreateDirectories = true
         let model = ExportPanelModel(panel: panel, baseName: "\(base) Carousel")
-        Task { @MainActor [weak self, weak model] in
-            guard let self else { return }
-            let count = await self.hdrSlideIndices().count
-            model?.hdrSlideCount = count
+        let hdrScan = Task { await CarouselExporter.hdrSlideIndices(project, media: media) }
+        Task { @MainActor [weak model] in
+            model?.hdrSlideCount = await hdrScan.value.count
         }
         let accessory = NSHostingView(rootView: ExportAccessoryView(model: model))
         accessory.frame.size = accessory.fittingSize
@@ -128,7 +127,10 @@ extension EditorController {
         model.apply()
 
         let handler: (NSApplication.ModalResponse) -> Void = { [weak self] response in
-            guard response == .OK, let url = panel.url, let self else { return }
+            guard response == .OK, let url = panel.url, let self else {
+                hdrScan.cancel()
+                return
+            }
             let options = ExportOptions.current
             let zip = Preferences.packaging == .zip
             let count = project.slides.count
@@ -137,9 +139,11 @@ extension EditorController {
             self.runExport("Exporting Carousel", notification: notification) { report in
                 // Validate explicit HDR before the existing folder-replacement step.
                 if options.adaptiveHDR && options.supportsHDR,
-                   project.slides.indices.contains(where: { !VideoSlideRenderer.isAnimated(project, slide: $0) }),
-                   await CarouselExporter.hdrSlideIndices(project, media: media).isEmpty {
-                    throw HDRExportError.noHDRContent
+                   project.slides.indices.contains(where: { !VideoSlideRenderer.isAnimated(project, slide: $0) }) {
+                    _ = await hdrScan.value
+                    if await CarouselExporter.hdrSlideIndices(project, media: media).isEmpty {
+                        throw HDRExportError.noHDRContent
+                    }
                 }
                 let folder: URL
                 if zip {

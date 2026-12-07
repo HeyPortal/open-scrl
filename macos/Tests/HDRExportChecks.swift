@@ -26,10 +26,18 @@ struct HDRExportChecks {
         cg.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         return Array(UnsafeBufferPointer(start: cg.data!.assumingMemoryBound(to: UInt8.self), count: image.width * image.height * 4))
     }
-    static func asset(_ id: String, file: URL) -> MediaAsset {
+    static func linearPixels(_ image: CIImage, in rect: CGRect) -> [Float] {
+        let w = Int(rect.width), h = Int(rect.height)
+        var data = [Float](repeating: 0, count: w * h * 4)
+        HDRStillExporter.context.render(image, toBitmap: &data, rowBytes: w * 16,
+            bounds: rect, format: .RGBAf, colorSpace: HDRStillExporter.linearSRGB)
+        return data
+    }
+    static func asset(_ id: String, file: URL, width: Double = 192, height: Double = 128,
+                      origin: MediaOrigin? = nil) -> MediaAsset {
         MediaAsset(id: id, name: id, fileName: file.lastPathComponent, mime: "image/jpeg",
-                   contentType: "public.jpeg", width: size.width, height: size.height,
-                   size: 0, hash: id, mediaKind: .image, duration: 0)
+                   contentType: "public.jpeg", width: width, height: height,
+                   size: 0, hash: id, mediaKind: .image, duration: 0, origin: origin)
     }
     static func photo(_ id: String = "hdr", x: Double = 0, width: Double = 192) -> Layer {
         Layer(id: id, name: id, x: x, y: 0, width: width, height: 128,
@@ -196,6 +204,167 @@ struct HDRExportChecks {
         project.slides[0].layers = [photo(), p3Photo]
         let coveredByP3 = try HDRStillExporter.render(project, slide: 0, images: hdrImages, scale: 1)
         expect(HDRStillExporter.maximumLinearRGB(coveredByP3) <= 1.01, "Opaque wide-gamut SDR photo suppresses all HDR boost")
+
+        // Textured high-contrast synthetic HDR photo (4000x2000): sharp black/white SDR edge
+        // patterns on the left half and an HDR patch on the right, placed downscaled into a
+        // 500x250 cell (8x downscale). Paired full-res expanded/reference decodes must cancel
+        // cleanly on SDR edges with zero halo, and cropping to the SDR region must export SDR.
+        let hiW = 4000, hiH = 2000
+        let hiRect = CGRect(x: 0, y: 0, width: hiW, height: hiH)
+        let hiCG = CGContext(data: nil, width: hiW, height: hiH, bitsPerComponent: 8,
+                             bytesPerRow: hiW * 4, space: HexColor.srgb,
+                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        hiCG.setFillColor(CGColor(colorSpace: HexColor.srgb, components: [0.5, 0.5, 0.5, 1])!)
+        hiCG.fill(hiRect)
+        // Sharp high-contrast SDR edge patterns across x in 0..<2400: thin and medium black/white
+        // vertical bars, horizontal bars, and checkerboard cells.
+        for x in stride(from: 0, to: 1200, by: 8) {
+            let white = ((x / 8) % 2) == 0
+            let v: CGFloat = white ? 1 : 0
+            hiCG.setFillColor(CGColor(colorSpace: HexColor.srgb, components: [v, v, v, 1])!)
+            hiCG.fill(CGRect(x: x, y: 0, width: 8, height: 1000))
+        }
+        for y in stride(from: 1000, to: 2000, by: 16) {
+            for x in stride(from: 0, to: 2400, by: 16) {
+                let white = (((x / 16) + (y / 16)) % 2) == 0
+                let v: CGFloat = white ? 1 : 0
+                hiCG.setFillColor(CGColor(colorSpace: HexColor.srgb, components: [v, v, v, 1])!)
+                hiCG.fill(CGRect(x: x, y: y, width: 16, height: 16))
+            }
+        }
+        for x in stride(from: 1200, to: 2400, by: 64) {
+            let white = ((x / 64) % 2) == 0
+            let v: CGFloat = white ? 1 : 0
+            hiCG.setFillColor(CGColor(colorSpace: HexColor.srgb, components: [v, v, v, 1])!)
+            hiCG.fill(CGRect(x: x, y: 0, width: 64, height: 1000))
+        }
+        // Bright SDR base for the HDR patch on the right (x in 2800..<3800, y in 400..<1600).
+        let hdrPatch = CGRect(x: 2800, y: 400, width: 1000, height: 1200)
+        hiCG.setFillColor(CGColor(colorSpace: HexColor.srgb, components: [0.85, 0.85, 0.85, 1])!)
+        hiCG.fill(hdrPatch)
+        let hiSDRBase = hiCG.makeImage()!
+        let hiHDRPatch = CIImage(color: CIColor(red: 4, green: 4, blue: 4, alpha: 1,
+                                                colorSpace: HDRStillExporter.linearSRGB)!).cropped(to: hdrPatch)
+        let hiHDRImage = hiHDRPatch.composited(over: CIImage(cgImage: hiSDRBase)).cropped(to: hiRect)
+        let texturedURL = output.appending(path: "textured-4000-hdr.jpg")
+        options.stillFormat = .jpeg
+        try HDRStillExporter.write(sdr: hiSDRBase, hdr: hiHDRImage, options: options, to: texturedURL)
+        expect(HDRStillExporter.hasGainMap(texturedURL), "4000px textured synthetic fixture has a gain map")
+        expect(expanded(texturedURL).contentHeadroom > 1.01, "4000px textured synthetic fixture has HDR headroom")
+
+        let texturedMedia = MediaStore()
+        let texturedAsset = asset("textured-hdr", file: texturedURL, width: Double(hiW), height: Double(hiH))
+        texturedMedia.register(texturedAsset.id, original: texturedURL, origin: nil)
+        var hiProject = Project(format: CanvasFormat(name: "Downscaled HDR", width: 500, height: 250))
+        hiProject.assets = [texturedAsset]
+        hiProject.slides[0].layers = [
+            Layer(id: "hi-photo", name: "hi-photo", x: 0, y: 0, width: 500, height: 250,
+                  content: .image(ImageProperties(assetID: texturedAsset.id)))
+        ]
+        let hiImages = ExportImageSource(media: texturedMedia)
+        let hiHDRImages = HDRExportImageSource(media: texturedMedia, sdr: hiImages)
+        let hiBase = CarouselExporter.renderStill(hiProject, slide: 0, images: hiImages, scale: 1)!
+        let hiRendered = try HDRStillExporter.render(hiProject, slide: 0, images: hiHDRImages, scale: 1, sdrBase: hiBase)
+        let sdrEdgeRegion = CGRect(x: 0, y: 0, width: 260, height: 250)
+        expect(HDRStillExporter.maximumLinearRGB(hiRendered.cropped(to: sdrEdgeRegion)) <= 1.01,
+               "Downscaled sharp SDR edges inside HDR photo have no >1.01 headroom")
+        let renderedEdge = linearPixels(hiRendered, in: sdrEdgeRegion)
+        let baseEdge = linearPixels(CIImage(cgImage: ExportCompositing.overWhite(hiBase)!), in: sdrEdgeRegion)
+        var maxEdgeBoost: Float = 0
+        for i in stride(from: 0, to: renderedEdge.count, by: 4) {
+            for c in 0..<3 {
+                maxEdgeBoost = max(maxEdgeBoost, renderedEdge[i + c] - baseEdge[i + c])
+            }
+        }
+        expect(maxEdgeBoost < 0.01, "Downscaled sharp SDR edges have zero boost above SDR base (got \(maxEdgeBoost))")
+        expect(sample(hiRendered, x: 412, y: 125) > 2, "Downscaled HDR patch retains HDR highlights")
+
+        // Cropping the same 4000px HDR photo to only its SDR edge region must export as SDR.
+        var croppedProject = Project(format: CanvasFormat(name: "Cropped SDR-only", width: 250, height: 250))
+        croppedProject.assets = [texturedAsset]
+        croppedProject.slides[0].layers = [
+            Layer(id: "cropped-sdr", name: "cropped-sdr", x: 0, y: 0, width: 250, height: 250,
+                  content: .image(ImageProperties(assetID: texturedAsset.id, cropOffsetX: -0.5, cropOffsetY: 0, cropScale: 1)))
+        ]
+        for format in [Preferences.StillFormat.jpeg, .heic] {
+            options.stillFormat = format
+            let croppedURL = output.appending(path: "cropped-sdr-only.\(format.fileExtension)")
+            let report = try await CarouselExporter.exportSlide(croppedProject, slide: 0, media: texturedMedia,
+                                                                options: options, to: croppedURL) { _ in }
+            expect(report.sourceSlideIndices == [0] && report.hdrSlideIndices.isEmpty,
+                   "SDR-only crop of 4000px HDR photo reports SDR output for \(format)")
+            expect(!HDRStillExporter.hasGainMap(croppedURL),
+                   "SDR-only crop of 4000px HDR photo does not export as HDR (\(format))")
+        }
+
+        // Shared inspection cache avoids repeated decodes across sheet count, preflight, and export,
+        // while invalidating when the underlying file or bookmark changes.
+        let cacheDir = output.appending(path: "cache-check", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+        let mutableURL = cacheDir.appending(path: "mutable.jpg")
+        try Data(contentsOf: sdrURL).write(to: mutableURL)
+        let cacheMedia = MediaStore()
+        let cachedHDRAsset = asset("cached-hdr", file: sourceURL, origin: MediaOrigin.file(sourceURL))
+        let mutableAsset = asset("mutable", file: mutableURL, origin: MediaOrigin.file(mutableURL))
+        cacheMedia.register(cachedHDRAsset.id, original: sourceURL, origin: cachedHDRAsset.origin)
+        cacheMedia.register(mutableAsset.id, original: mutableURL, origin: mutableAsset.origin)
+        var cacheProject = Project(format: CanvasFormat(name: "Cache check", width: 192, height: 128))
+        cacheProject.assets = [cachedHDRAsset, mutableAsset]
+        cacheProject.slides[0].layers = [
+            Layer(id: "c0", name: "c0", x: 0, y: 0, width: 192, height: 128,
+                  content: .image(ImageProperties(assetID: cachedHDRAsset.id)))
+        ]
+        cacheProject.slides.append(Slide(id: "c-slide-1", background: .white, layers: [
+            Layer(id: "c1", name: "c1", x: 0, y: 0, width: 192, height: 128,
+                  content: .image(ImageProperties(assetID: mutableAsset.id)))
+        ]))
+        let sheetScan = await CarouselExporter.hdrSlideIndices(cacheProject, media: cacheMedia)
+        expect(sheetScan == [0], "Initial sheet scan finds only slide 0")
+        let afterSheet = cacheMedia.hdrInspectionCache.inspectionCount
+        expect(afterSheet == 2, "Sheet scan inspects each asset once (got \(afterSheet))")
+        let preflightScan = await CarouselExporter.hdrSlideIndices(cacheProject, media: cacheMedia)
+        expect(preflightScan == [0], "Preflight scan matches sheet scan")
+        expect(cacheMedia.hdrInspectionCache.inspectionCount == afterSheet,
+               "Preflight scan reuses inspection cache without re-decoding")
+        options.stillFormat = .jpeg
+        _ = try await CarouselExporter.exportAll(cacheProject, media: cacheMedia, options: options,
+                                                 into: cacheDir.appending(path: "export")) { _, _, _ in }
+        expect(cacheMedia.hdrInspectionCache.inspectionCount == afterSheet,
+               "Carousel export reuses inspection cache without re-scanning")
+        // Overwrite the SDR file on disk with HDR content; mtime/size/inode change invalidates cache.
+        try Data(contentsOf: sourceURL).write(to: mutableURL, options: .atomic)
+        let afterDiskChange = await CarouselExporter.hdrSlideIndices(cacheProject, media: cacheMedia)
+        expect(afterDiskChange == [0, 1], "Modified original on disk invalidates HDR inspection cache")
+        expect(cacheMedia.hdrInspectionCache.inspectionCount == afterSheet + 1,
+               "Only the modified asset is re-inspected")
+        // Changing the asset's origin bookmark also invalidates the cache entry.
+        var relinkedProject = cacheProject
+        let relinkedOrigin = MediaOrigin.file(sdrURL)
+        relinkedProject.assets[1].origin = relinkedOrigin
+        let afterRelink = await CarouselExporter.hdrSlideIndices(relinkedProject, media: cacheMedia)
+        expect(afterRelink == [0], "Updated bookmark invalidates cached HDR status")
+
+        // HDRStillExporter.write validates in temporaryDirectory, never leaving hidden sibling
+        // files in the destination directory or temporary folders behind.
+        let cleanDir = output.appending(path: "clean-dest", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: cleanDir, withIntermediateDirectories: true)
+        let beforeTemp = Set((try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path))?
+            .filter { $0.hasPrefix("OpenSCRL-HDR-") } ?? [])
+        let cleanTarget = cleanDir.appending(path: "output.jpg")
+        try HDRStillExporter.write(sdr: base, hdr: hdr, options: options, to: cleanTarget)
+        let destContents = try FileManager.default.contentsOfDirectory(atPath: cleanDir.path)
+        expect(destContents == ["output.jpg"], "Destination directory has no hidden sibling files (got \(destContents))")
+        do {
+            try HDRStillExporter.write(sdr: base, hdr: CIImage(cgImage: base), options: options,
+                                       to: cleanDir.appending(path: "failed.jpg"))
+            fatalError("SDR-only write must fail validation")
+        } catch HDRExportError.encodingFailed { checks += 1 }
+        let destAfterFail = try FileManager.default.contentsOfDirectory(atPath: cleanDir.path)
+        expect(destAfterFail == ["output.jpg"], "Failed HDR write leaves no files in destination directory")
+        let afterTemp = Set((try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path))?
+            .filter { $0.hasPrefix("OpenSCRL-HDR-") } ?? [])
+        expect(afterTemp == beforeTemp, "Temporary HDR validation folders are cleaned up on every path")
+
         print("PASS: \(checks) HDR export checks; artifacts: \(output.path)")
     }
 }
