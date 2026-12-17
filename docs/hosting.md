@@ -18,6 +18,8 @@ uses `bun install --frozen-lockfile`, and builds for the base path reported by
 `actions/configure-pages`. The Vite asset URLs, manifest launch URL, manifest
 scope, service-worker registration, and application logo use that base path.
 The bundle check runs against the same build before it is uploaded and deployed.
+If the first deploy step fails, the job waits 30 seconds and retries it once,
+because GitHub does not always list a newly uploaded artifact immediately.
 
 In the repository's **Settings → Pages**, choose **GitHub Actions** as the
 publishing source. This is configured for the canonical repository. Forks need
