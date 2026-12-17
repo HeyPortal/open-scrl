@@ -1,5 +1,6 @@
+import { newDocument } from '@/editor/documentStore';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { getDatabase, listProjectSummaries, type StoredProjectSummary } from './database';
+import { deleteProjectRecord, writeProject, getDatabase, listProjectSummaries, type StoredProjectSummary } from './database';
 
 const project = (id: string, updatedAt: number): StoredProjectSummary => ({
   id, name: id, format: { name: 'Square', width: 100, height: 100 },
@@ -26,4 +27,21 @@ describe('project index migration', () => {
   it('handles an empty project library', async () => {
     expect(await listProjectSummaries()).toEqual([]);
   });
+});
+
+it('deletes every current and legacy record without resurrecting a migrated summary', async () => {
+  const db = await getDatabase();
+  const doc = newDocument();
+  const keep = project('keep', 1);
+  await db.put('documents', [keep, project(doc.id, 2)], 'projectIndex');
+  await db.put('documents', doc, `project:${doc.id}`);
+  await db.put('legacyBackups', doc, doc.id);
+  await writeProject(doc, project(doc.id, 3));
+  await deleteProjectRecord(doc.id);
+  expect(await listProjectSummaries()).toEqual([keep]);
+  expect(await db.get('documents', 'projectIndex')).toEqual([keep]);
+  expect(await db.get('documents', `project:${doc.id}`)).toBeUndefined();
+  for (const store of ['legacyBackups', 'projectIndex', 'projects'] as const) {
+    expect(await db.get(store, doc.id)).toBeUndefined();
+  }
 });

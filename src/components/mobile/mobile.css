@@ -9,7 +9,9 @@
   --mobile-dock-h: calc(60px + env(safe-area-inset-bottom));
   --mobile-strip-h: 72px;
   --sheet-half: min(46dvh, 420px);
-  --sheet-full: calc(100dvh - var(--mobile-topbar-h) - var(--mobile-dock-h) - 120px);
+  /* Expanded sheets leave about 160px of canvas (200px less the islands' gaps), so rotation and corner handles stay
+     usable. Very short screens have no room for that and keep the half height instead. */
+  --sheet-full: max(var(--sheet-half), calc(100dvh - var(--mobile-topbar-h) - var(--mobile-dock-h) - 204px));
 
   position: relative;
   display: flex;
@@ -80,7 +82,6 @@ body:has(.mobile-root) {
   .mobile-root {
     --mobile-topbar-h: calc(44px + env(safe-area-inset-top));
     --mobile-dock-h: calc(52px + env(safe-area-inset-bottom));
-    --mobile-strip-h: 56px;
     --sheet-half: 100%;
     --sheet-full: 100%;
   }
@@ -95,8 +96,9 @@ body:has(.mobile-root) {
   .mobile-root .mobile-sheet {
     flex: 1 1 auto;
   }
-  .mobile-dock span {
-    font-size: 10px;
+  /* Both detents fill the height here, so there is nothing to drag. */
+  .mobile-root .mobile-sheet-handle {
+    display: none;
   }
 }
 
@@ -152,19 +154,6 @@ body:has(.mobile-root) {
 }
 .mobile-sheet-body .field-label {
   font-size: 12px;
-}
-
-/* The context menu renders in a portal outside .mobile-root. */
-body:has(.mobile-root) .menu {
-  min-width: 220px;
-  padding: 6px;
-  border-radius: 14px;
-}
-body:has(.mobile-root) .menu-item {
-  height: 44px;
-  padding: 0 12px;
-  font-size: 15px;
-  border-radius: 8px;
 }
 
 @media (prefers-reduced-motion: reduce) {

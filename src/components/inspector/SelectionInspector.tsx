@@ -32,6 +32,7 @@ import type { Layer } from '@/types';
 import { NumberField, Section, Slider } from '../ui';
 import { Segmented } from './controls';
 import { PhotoSwapSection } from './PhotoSwapSection';
+import { useTouchInspector, useTouchSections } from './touch';
 import { useEditGesture } from './useLayerGesture';
 
 export const ALIGN_BUTTONS: { edge: AlignEdge; label: string; Icon: typeof AlignStartVertical }[] = [
@@ -68,6 +69,8 @@ export function SelectionInspector({ ids }: { ids: string[] }) {
   const deleteLayers = useEditor((s) => s.deleteLayers);
   const groupLayers = useEditor((s) => s.groupLayers);
   const ungroupLayers = useEditor((s) => s.ungroupLayers);
+  const touch = useTouchInspector();
+  const show = useTouchSections();
   const [alignTo, setAlignTo] = useState<'selection' | 'slide'>('selection');
   const moveGesture = useEditGesture('Move layers');
   const sizeGesture = useEditGesture('Resize layers');
@@ -108,15 +111,17 @@ export function SelectionInspector({ ids }: { ids: string[] }) {
           <IconButton title={allVisible ? 'Hide all' : 'Show all'} active={!allVisible} onClick={() => set({ visible: !allVisible })}>
             {allVisible ? <Eye size={14} /> : <EyeOff size={14} />}
           </IconButton>
-          <IconButton title={`Duplicate (${shortcut('duplicate-layer')})`} onClick={() => duplicateLayers(ids)}>
+          {/* The phone's selection bar already holds these two. */}
+          {!touch && <><IconButton title={`Duplicate (${shortcut('duplicate-layer')})`} onClick={() => duplicateLayers(ids)}>
             <Copy size={14} />
           </IconButton>
           <IconButton title="Delete (Del)" danger onClick={() => deleteLayers(ids)}>
             <Trash2 size={14} />
-          </IconButton>
+          </IconButton></>}
         </div>
       </div>
 
+      {show('arrange') && <>
       {ids.length === 2 && <PhotoSwapSection ids={ids} />}
 
       <Section title="Group">
@@ -130,7 +135,7 @@ export function SelectionInspector({ ids }: { ids: string[] }) {
         </div>
         <p className="text-[11px] leading-snug text-ink-faint">
           {isOneGroup
-            ? 'Moves, scales and stacks as one. Double-click a layer on the canvas to edit it on its own.'
+            ? 'Moves, scales and stacks as one. ' + (touch ? 'Ungroup to edit a layer on its own.' : 'Double-click a layer on the canvas to edit it on its own.')
             : 'Group these to move, scale and stack them as one.'}
         </p>
       </Section>
@@ -157,8 +162,9 @@ export function SelectionInspector({ ids }: { ids: string[] }) {
         </div>
         {units.length < 3 && <p className="text-[11px] leading-snug text-ink-faint">Select three or more to space them evenly.</p>}
       </Section>
+      </>}
 
-      <Section title="Position & size">
+      {show('layout') && <Section title="Position & size">
         <div className="grid grid-cols-2 gap-2">
           <NumberField prefix="X" ariaLabel="X position" value={bounds.x} disabled={allLocked} gesture={moveGesture} onChange={(x) => moveLayers(ids, x - bounds.x, 0)} />
           <NumberField prefix="Y" ariaLabel="Y position" value={bounds.y} disabled={allLocked} gesture={moveGesture} onChange={(y) => moveLayers(ids, 0, y - bounds.y)} />
@@ -176,9 +182,9 @@ export function SelectionInspector({ ids }: { ids: string[] }) {
           gesture={opacityGesture}
           valueText={mixedOpacity ? 'Mixed' : `${Math.round(opacity * 100)} percent`}
         />
-      </Section>
+      </Section>}
 
-      <Section title="Stack">
+      {show('arrange') && <Section title="Stack">
         <div className="segmented grid-cols-4" role="group" aria-label="Stack position">
           {([
             { title: 'Send to back', direction: 'bottom', Icon: ChevronsDown },
@@ -191,7 +197,7 @@ export function SelectionInspector({ ids }: { ids: string[] }) {
             </button>
           ))}
         </div>
-      </Section>
+      </Section>}
     </div>
   );
 }

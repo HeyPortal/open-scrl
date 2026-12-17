@@ -1,17 +1,20 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Copy, Plus, Trash2, type LucideIcon } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Copy, MoreHorizontal, Play, SlidersHorizontal, Plus, Trash2, type LucideIcon } from 'lucide-react';
 import { useEditor } from '@/store/editor';
 import { useEditorSession } from '@/editor/sessionStore';
 import { materializeSlides } from '@/core/document/selectors';
+import { useAssets } from '@/store/assets';
+import { isAnimatedMedia, slideHasAnimatedMedia } from '@/lib/media';
 import { slideScene, type SlideScene } from '@/render/preview';
 import type { Slide } from '@/types';
 import { SlidePreviewImage } from '../SlidePreviewCanvas';
 import { mobileHaptic } from '@/lib/mobileHaptics';
 
-const MIN_TILE_W = 44;
+/** Tiles never shrink below a comfortable touch target, whatever the format's shape. */
+const MIN_TILE = 44;
 const LANDSCAPE_PHONE = '(orientation: landscape) and (max-height: 500px)';
 
-/** True on a phone held on its side, where the strip shrinks to leave the canvas room. */
+/** True on a phone held on its side, where the strip becomes a column at the right of the canvas. */
 function useLandscapePhone() {
   const [match, setMatch] = useState(() => !!window.matchMedia?.(LANDSCAPE_PHONE).matches);
   useEffect(() => {
@@ -30,31 +33,30 @@ interface SlideTileProps {
   scene: SlideScene;
   index: number;
   active: boolean;
+  animated: boolean;
   thumbW: number;
   thumbH: number;
   format: { width: number; height: number };
   onSelect: (slideId: string) => void;
 }
 
-const SlideTile = memo(function SlideTile({ slide, scene, index, active, thumbW, thumbH, format, onSelect }: SlideTileProps) {
+const SlideTile = memo(function SlideTile({ slide, scene, index, active, animated, thumbW, thumbH, format, onSelect }: SlideTileProps) {
   return (
     <button
       type="button"
       data-slide-id={slide.id}
       onClick={() => onSelect(slide.id)}
-      aria-label={`Slide ${index + 1}${active ? ', selected. Tap for slide actions' : ''}`}
+      aria-label={`Slide ${index + 1}${animated ? ', animated' : ''}${active ? ', selected. Tap for slide actions' : ''}`}
       aria-current={active ? 'true' : undefined}
       className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg transition-shadow duration-150 ${
         active ? 'shadow-[0_0_0_2px_rgb(var(--c-accent))]' : 'shadow-[0_0_0_1px_rgb(var(--c-line-strong)/var(--c-line-strong-alpha))]'
       }`}
-      style={{ width: Math.max(thumbW, MIN_TILE_W), height: thumbH }}
+      style={{ width: Math.max(thumbW, MIN_TILE), height: Math.max(thumbH, MIN_TILE) }}
     >
       <SlidePreviewImage scene={scene} format={format} width={thumbW} height={thumbH} delay={150} />
-      {active && (
-        <span className="absolute bottom-1 left-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold tabular-nums leading-none text-accent-ink shadow">
-          {index + 1}
-        </span>
-      )}
+      {animated && <span className="mobile-slide-mark mobile-slide-play" aria-hidden><Play size={9} fill="currentColor" /></span>}
+      <span className="mobile-slide-number" aria-hidden>{index + 1}</span>
+      {active && <span className="mobile-slide-mark mobile-slide-more" aria-hidden><MoreHorizontal size={12} strokeWidth={2.5} /></span>}
     </button>
   );
 });
@@ -66,7 +68,7 @@ function ActionButton({ label, Icon, onClick, disabled, danger }: { label: strin
       role="menuitem"
       disabled={disabled}
       onClick={onClick}
-      className={`flex h-14 w-[68px] flex-col items-center justify-center gap-1 rounded-control text-[11px] font-medium transition-colors active:bg-bg-hover disabled:pointer-events-none disabled:opacity-35 ${
+      className={`flex h-14 w-[68px] min-w-0 flex-col items-center justify-center gap-1 whitespace-nowrap rounded-control text-[11px] font-medium transition-colors active:bg-bg-hover disabled:pointer-events-none disabled:opacity-35 ${
         danger ? 'text-danger' : 'text-ink'
       }`}
     >
@@ -76,8 +78,8 @@ function ActionButton({ label, Icon, onClick, disabled, danger }: { label: strin
   );
 }
 
-/** Horizontal slide thumbnails. Tapping the selected one opens duplicate / move / delete. */
-export function MobileSlideStrip({ visible = true }: { visible?: boolean }) {
+/** Slide thumbnails: a row under the canvas, or a column beside it in landscape. Tapping the selected one opens its actions. */
+export function MobileSlideStrip({ visible = true, onDesign }: { visible?: boolean; onDesign?: () => void }) {
   const liveDoc = useEditor((s) => s.doc);
   // While a sheet hides the strip, keep the last document so thumbnails aren't repainted for nothing.
   const [shown, setShown] = useState(liveDoc);
@@ -91,6 +93,9 @@ export function MobileSlideStrip({ visible = true }: { visible?: boolean }) {
   const deleteSlide = useEditor((s) => s.deleteSlide);
   const moveSlide = useEditor((s) => s.moveSlide);
 
+  const assets = useAssets((s) => s.assets);
+  // Compiling every slide is only worth it once the project has something that moves.
+  const animated = useMemo(() => new Set(assets.some(isAnimatedMedia) ? doc.slideOrder.filter((id) => slideHasAnimatedMedia(doc, id, assets)) : []), [assets, doc]);
   const slides = materializeSlides(doc);
   const scenes = useMemo(() => new Map(doc.slideOrder.map((id) => [id, slideScene(doc, id)])), [doc]);
   const format = doc.format;
@@ -102,11 +107,15 @@ export function MobileSlideStrip({ visible = true }: { visible?: boolean }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [menuLeft, setMenuLeft] = useState(0);
-  const [caretLeft, setCaretLeft] = useState(0);
+  /** Where the menu starts and where its caret points, along the strip's own direction. */
+  const [menuAt, setMenuAt] = useState(0);
+  const [caretAt, setCaretAt] = useState(0);
 
-  const thumbH = useLandscapePhone() ? 44 : 56;
-  const thumbW = Math.round(thumbH * (format.width / format.height));
+  const vertical = useLandscapePhone();
+  const ratio = format.width / format.height;
+  // The row fixes the height; the column fits a 52 × 72 box so a story doesn't fill the screen's height by itself.
+  const thumbW = Math.round(vertical ? Math.min(52, 72 * ratio) : 56 * ratio);
+  const thumbH = vertical ? Math.round(thumbW / ratio) : 56;
 
   const activeTile = () => scrollerRef.current?.querySelector<HTMLElement>(`[data-slide-id="${selectedId}"]`) ?? null;
 
@@ -117,11 +126,16 @@ export function MobileSlideStrip({ visible = true }: { visible?: boolean }) {
     const tile = activeTile();
     if (!scroller || !tile) return;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    scroller.scrollTo({ left: tile.offsetLeft - (scroller.clientWidth - tile.offsetWidth) / 2, behavior: reduce ? 'auto' : 'smooth' });
+    scroller.scrollTo({
+      ...(vertical
+        ? { top: tile.offsetTop - (scroller.clientHeight - tile.offsetHeight) / 2 }
+        : { left: tile.offsetLeft - (scroller.clientWidth - tile.offsetWidth) / 2 }),
+      behavior: reduce ? 'auto' : 'smooth',
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, index, visible, thumbW]);
+  }, [selectedId, index, visible, thumbW, vertical]);
 
-  // Anchor the action bar over the selected thumbnail, kept inside the screen.
+  // Anchor the action bar to the selected thumbnail (above the row, beside the column), kept inside the strip's length.
   useLayoutEffect(() => {
     if (!menuOpen) return;
     const wrap = wrapRef.current;
@@ -131,18 +145,20 @@ export function MobileSlideStrip({ visible = true }: { visible?: boolean }) {
     const place = () => {
       const wrapBox = wrap.getBoundingClientRect();
       const tileBox = tile.getBoundingClientRect();
-      const width = menu.offsetWidth;
-      const centre = tileBox.left - wrapBox.left + tileBox.width / 2;
-      const left = Math.max(8, Math.min(centre - width / 2, wrapBox.width - width - 8));
-      setMenuLeft(left);
-      setCaretLeft(Math.max(18, Math.min(centre - left, width - 18)));
+      const length = vertical ? menu.offsetHeight : menu.offsetWidth;
+      const room = vertical ? wrapBox.height : wrapBox.width;
+      const inset = vertical ? 0 : 1;
+      const centre = vertical ? tileBox.top - wrapBox.top + tileBox.height / 2 : tileBox.left - wrapBox.left + tileBox.width / 2;
+      const start = Math.max(inset, Math.min(centre - length / 2, room - length - inset));
+      setMenuAt(start);
+      setCaretAt(Math.max(18, Math.min(centre - start, length - 18)));
     };
     place();
     const scroller = scrollerRef.current;
     scroller?.addEventListener('scroll', place, { passive: true });
     return () => scroller?.removeEventListener('scroll', place);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [menuOpen, selectedId, index, count, thumbW]);
+  }, [menuOpen, selectedId, index, count, thumbW, vertical]);
 
   useEffect(() => { setMenuOpen(false); }, [selectedId, visible]);
 
@@ -180,21 +196,22 @@ export function MobileSlideStrip({ visible = true }: { visible?: boolean }) {
           ref={popoverRef}
           role="menu"
           aria-label="Slide actions"
-          className="mobile-strip-menu absolute bottom-[calc(100%+10px)] z-30 flex rounded-panel border border-line-strong bg-bg-overlay p-1 shadow-mobile-menu"
-          style={{ left: menuLeft }}
+          className={`mobile-strip-menu absolute z-30 flex rounded-panel border border-line-strong bg-bg-overlay p-1 shadow-mobile-menu ${vertical ? 'right-[calc(100%+10px)]' : 'bottom-[calc(100%+10px)]'}`}
+          style={vertical ? { top: menuAt } : { left: menuAt, maxWidth: 'calc(100% - 2px)' }}
         >
+          {onDesign && <ActionButton label="Slide design" Icon={SlidersHorizontal} onClick={() => { setMenuOpen(false); onDesign(); }} />}
           <ActionButton label="Duplicate" Icon={Copy} onClick={() => { setMenuOpen(false); duplicateSlide(selectedId); }} />
           <ActionButton label="Move left" Icon={ChevronLeft} disabled={index === 0} onClick={() => moveSlide(index, index - 1)} />
           <ActionButton label="Move right" Icon={ChevronRight} disabled={index >= count - 1} onClick={() => moveSlide(index, index + 1)} />
           <ActionButton label="Delete" Icon={Trash2} danger disabled={count <= 1} onClick={() => { setMenuOpen(false); deleteSlide(selectedId); }} />
           <span
             aria-hidden
-            className="absolute -bottom-[5px] h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b border-r border-line-strong bg-bg-overlay"
-            style={{ left: caretLeft }}
+            className={`absolute h-2.5 w-2.5 rotate-45 border-line-strong bg-bg-overlay ${vertical ? '-right-[5px] -translate-y-1/2 border-r border-t' : '-bottom-[5px] -translate-x-1/2 border-b border-r'}`}
+            style={vertical ? { top: caretAt } : { left: caretAt }}
           />
         </div>
       )}
-      <div ref={scrollerRef} className="no-scrollbar relative flex items-center gap-2.5 overflow-x-auto px-3" style={{ height: 'var(--mobile-strip-h)' }}>
+      <div ref={scrollerRef} className="mobile-strip-scroller no-scrollbar relative flex items-center gap-2.5 overflow-x-auto px-3">
         {slides.map((slide, i) => (
           <SlideTile
             key={slide.id}
@@ -202,6 +219,7 @@ export function MobileSlideStrip({ visible = true }: { visible?: boolean }) {
             scene={scenes.get(slide.id)!}
             index={i}
             active={slide.id === selectedId}
+            animated={animated.has(slide.id)}
             thumbW={thumbW}
             thumbH={thumbH}
             format={format}
@@ -213,7 +231,7 @@ export function MobileSlideStrip({ visible = true }: { visible?: boolean }) {
           aria-label="Add slide"
           onClick={onAdd}
           className="flex shrink-0 items-center justify-center rounded-lg border border-dashed border-line-strong text-ink-dim transition-colors active:border-accent active:bg-accent-soft active:text-accent"
-          style={{ width: Math.max(thumbW, MIN_TILE_W), height: thumbH }}
+          style={{ width: Math.max(thumbW, MIN_TILE), height: Math.max(thumbH, MIN_TILE) }}
         >
           <Plus size={22} aria-hidden />
         </button>

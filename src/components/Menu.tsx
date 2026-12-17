@@ -25,6 +25,10 @@ export function MenuList({ items, onClose, label }: { items: MenuEntry[]; onClos
 
   useEffect(() => { ref.current?.focus(); }, []);
 
+  useEffect(() => {
+    ref.current?.querySelector('[data-active="true"]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [active]);
+
   const move = (dir: 1 | -1) => {
     if (!selectable.length) return;
     const at = selectable.indexOf(active);
@@ -37,6 +41,7 @@ export function MenuList({ items, onClose, label }: { items: MenuEntry[]; onClos
       role="menu"
       aria-label={label}
       tabIndex={-1}
+      style={{ maxHeight: 'calc(100dvh - 16px)', overflowY: 'auto', overscrollBehavior: 'contain' }}
       className="menu outline-none focus-visible:ring-0"
       onKeyDown={(e) => {
         if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
@@ -90,7 +95,7 @@ function Floating({ x, y, onClose, ignore, children }: { x: number; y: number; o
     const { width, height } = el.getBoundingClientRect();
     setPos({
       x: Math.max(8, Math.min(x, window.innerWidth - width - 8)),
-      y: y + height > window.innerHeight - 8 ? Math.max(8, y - height) : y,
+      y: Math.max(8, Math.min(window.innerHeight - height - 8, y + height > window.innerHeight - 8 ? y - height : y)),
     });
   }, [x, y]);
   useEffect(() => {
@@ -158,6 +163,7 @@ export function DropdownMenu({
   items,
   label,
   align = 'start',
+  disabled = false,
   className = '',
   title,
   children,
@@ -165,13 +171,18 @@ export function DropdownMenu({
   items: MenuEntry[] | (() => MenuEntry[]);
   label: string;
   align?: 'start' | 'end';
+  disabled?: boolean;
   className?: string;
   title?: string;
   children: ReactNode;
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
-  const close = () => setAnchor(null);
+  const close = () => {
+    setAnchor(null);
+    // Like the context menu: only reclaim focus from the menu itself, never from wherever an outside tap moved it.
+    if (document.activeElement?.closest('[role="menu"]')) button.current?.focus({ preventScroll: true });
+  };
   const toggle = () => {
     if (anchor) return close();
     const rect = button.current!.getBoundingClientRect();
@@ -179,10 +190,10 @@ export function DropdownMenu({
   };
   return (
     <>
-      <button ref={button} type="button" className={className} aria-haspopup="menu" aria-expanded={!!anchor} aria-label={label} title={title} onClick={toggle}>
+      <button ref={button} disabled={disabled} type="button" className={className} aria-haspopup="menu" aria-expanded={!!anchor} aria-label={label} title={title} onClick={toggle}>
         {children}
       </button>
-      {anchor && (
+      {anchor && !disabled && (
         <Floating x={anchor.x} y={anchor.y} onClose={close} ignore={button}>
           <div className="w-[220px]">
             <MenuList items={typeof items === 'function' ? items() : items} onClose={close} label={label} />

@@ -1,61 +1,87 @@
-import { ChevronDown, ChevronLeft, Loader2, Redo2, Share, Undo2 } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import { ChevronLeft, Loader2, Redo2, Share, Smartphone, Undo2 } from 'lucide-react';
 import { useEditor } from '@/store/editor';
 import { useEditorSession } from '@/editor/sessionStore';
+import { useEditorView } from '@/editor/viewStore';
 import { useExport } from '@/editor/exportStore';
+import { mobileHaptic } from '@/lib/mobileHaptics';
 import { goToProjects } from './editorActions';
 
-function SaveDot() {
+/** The second line of the title: says in words whether the work is on the device yet. */
+function SaveStatus() {
   const status = useEditorSession((s) => s.saveStatus);
   const saveError = useEditor((s) => s.saveError);
-  const label = saveError ? 'Not saved' : status === 'saved' ? 'Saved' : 'Saving';
-  const tone = saveError ? 'bg-red-400' : status === 'saved' ? 'bg-transparent' : 'animate-pulse bg-ink-faint';
+  const label = saveError ? 'Not saved' : status === 'saved' ? 'Saved' : 'Saving…';
   return (
-    <span role="status" aria-live="polite" className="flex h-2 w-2 shrink-0 items-center justify-center">
-      <span className="sr-only">{label}</span>
-      <span aria-hidden className={`h-1.5 w-1.5 rounded-full transition-colors duration-200 ${tone}`} />
+    <span role="status" aria-live="polite" className={`mobile-title-status ${saveError ? 'text-danger' : 'text-ink-dim'}`}>
+      {label}
     </span>
   );
 }
 
 const barButton = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-dim transition-colors active:bg-bg-hover active:text-ink disabled:pointer-events-none disabled:opacity-30';
 
-/** Project name, history and export, pinned above the canvas. */
+/** Project name and save state, history, preview and export, pinned above the canvas. */
 export function MobileTopBar({ onOpenProject, onOpenExport }: { onOpenProject: () => void; onOpenExport: () => void }) {
+  const projectId = useEditor((s) => s.doc.id);
   const docName = useEditor((s) => s.doc.name);
   const past = useEditor((s) => s.past.length);
   const future = useEditor((s) => s.future.length);
   const undo = useEditor((s) => s.undo);
   const redo = useEditor((s) => s.redo);
-  const exporting = useExport((s) => s.exporting);
+  const exporting = useExport((s) => s.exporting && s.projectId === projectId);
+
+  // The preview covers the whole screen; hand focus back to the button that opened it.
+  const previewOpen = useEditorView((s) => s.previewOpen);
+  const previewButton = useRef<HTMLButtonElement>(null);
+  const openedPreview = useRef(false);
+  useEffect(() => {
+    if (previewOpen || !openedPreview.current) return;
+    openedPreview.current = false;
+    previewButton.current?.focus({ preventScroll: true });
+  }, [previewOpen]);
 
   return (
     <header className="mobile-topbar relative z-20 flex shrink-0 items-center px-0.5">
       <button type="button" className={barButton} aria-label="Projects" onClick={goToProjects}>
         <ChevronLeft size={24} aria-hidden />
       </button>
-      <button
-        type="button"
-        className="flex h-11 min-w-0 flex-1 items-center gap-1 rounded-full pl-1 pr-1.5 text-left active:bg-bg-hover"
-        aria-label={`Project settings: ${docName || 'Untitled'}`}
-        onClick={onOpenProject}
-      >
-        {/* Narrower than 380 px (e.g. 360) the serif name drops to 20 px and the chevron hides, so a
-            name like "Florida, mostly" still fits beside undo, redo and Export. */}
-        <span className="heading-md min-w-0 truncate text-ink max-[379px]:text-[20px]">{docName || 'Untitled'}</span>
-        <ChevronDown size={15} className="shrink-0 text-ink-faint max-[379px]:hidden" aria-hidden />
-        <SaveDot />
-      </button>
+      {/* The status sits beside the button, not inside it, so its live region isn't hidden by the button's label. */}
+      <div className="relative h-11 min-w-0 flex-1">
+        <button
+          type="button"
+          className="mobile-title h-full w-full rounded-control px-1.5 text-left active:bg-bg-hover"
+          aria-label={`Project settings: ${docName || 'Untitled'}`}
+          onClick={onOpenProject}
+        >
+          <span className="mobile-title-name">{docName || 'Untitled'}</span>
+        </button>
+        <SaveStatus />
+      </div>
       <button type="button" className={barButton} aria-label="Undo" disabled={past === 0} onClick={undo}>
         <Undo2 size={20} aria-hidden />
       </button>
-      {/* The redo target overlaps undo by 4 px; both keep their full 44 px hit box. */}
+      {/* Redo and Preview overlap the button before them by 4 px; all keep their full 44 px hit box. */}
       <button type="button" className={`${barButton} -ml-1`} aria-label="Redo" disabled={future === 0} onClick={redo}>
         <Redo2 size={20} aria-hidden />
       </button>
-      <button type="button" className="flex h-11 shrink-0 items-center px-0.5" aria-label={exporting ? 'Exporting' : 'Export'} onClick={onOpenExport}>
-        <span className="flex h-9 items-center gap-1.5 rounded-full bg-accent pl-3 pr-3.5 text-[15px] font-semibold text-accent-ink transition-colors active:bg-accent-hover">
-          {exporting ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Share size={16} aria-hidden />}
-          Export
+      <button
+        ref={previewButton}
+        type="button"
+        className={`${barButton} -ml-1`}
+        aria-label="Preview on phone"
+        onClick={() => {
+          mobileHaptic('selection');
+          openedPreview.current = true;
+          useEditorView.getState().setPreviewOpen(true);
+        }}
+      >
+        <Smartphone size={20} aria-hidden />
+      </button>
+      <button type="button" className="flex h-11 min-w-11 shrink-0 items-center justify-center" aria-label={exporting ? 'Exporting' : 'Export'} onClick={onOpenExport}>
+        <span className="mobile-export-button">
+          {exporting ? <Loader2 size={17} className="animate-spin" aria-hidden /> : <Share size={17} aria-hidden />}
+          <span className="mobile-export-label">Export</span>
         </span>
       </button>
     </header>

@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { newDocument, useDocumentStore } from '@/editor/documentStore';
 import { useEditorSession } from '@/editor/sessionStore';
-import type { ImageLayer, Layer, TextLayer } from '@/types';
+import type { ImageLayer, Layer, ShapeLayer, TextLayer } from '@/types';
+import { GRID_TEMPLATES } from '@/lib/grids';
 import { Inspector } from '@/components/Inspector';
 import { MobileInspector } from './MobileInspector';
 
@@ -22,6 +23,10 @@ function select(layer: Layer) {
   useEditorSession.getState().selectLayers([layer.id]);
 }
 
+const openTab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
+const shape: ShapeLayer = { ...base, id: 's', kind: 'shape', name: 'Box', shape: 'rect', fill: '#ff0000', stroke: 'transparent', strokeWidth: 0, cornerRadius: 0 };
+const headings = () => screen.getAllByRole('heading').map((item) => item.textContent);
+
 beforeEach(() => {
   // jsdom has no canvas; the photo-shape glyphs just skip drawing.
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
@@ -33,9 +38,92 @@ afterEach(() => {
 });
 
 describe('MobileInspector', () => {
+  it('edits the live grid and shuffles photos with no selected layer', () => {
+    const editor = useDocumentStore.getState();
+    editor.applyGrid(GRID_TEMPLATES[1], 10, 12);
+    const slideId = editor.doc.slideOrder[0];
+    const slide = () => useDocumentStore.getState().doc.slides[slideId];
+    const [a, b] = slide().layerOrder;
+    editor.assignPhotos(a, ['one', 'two']);
+    render(<MobileInspector />);
+    fireEvent.change(screen.getByRole('slider', { name: 'Gap' }), { target: { value: '27' } });
+    fireEvent.change(screen.getByRole('slider', { name: 'Outer margin' }), { target: { value: '31' } });
+    expect(slide().grid).toMatchObject({ gap: 27, margin: 31 });
+    fireEvent.click(screen.getByRole('button', { name: 'Shuffle photos' }));
+    expect(useDocumentStore.getState().doc.layers[a]).toMatchObject({ assetId: 'two', x: 31 });
+    expect(useDocumentStore.getState().doc.layers[b]).toMatchObject({ assetId: 'one' });
+  });
+
+  it('clears the photo and keeps the frame', () => {
+    select({ ...photo, assetId: 'filled' });
+    render(<MobileInspector />);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear photo' }));
+    expect(useDocumentStore.getState().doc.layers.p).toMatchObject(photo);
+  });
+
   it('wraps the shared inspector in the touch container', () => {
     const { container } = render(<MobileInspector />);
     expect(container.firstElementChild).toHaveClass('mobile-inspector');
+  });
+
+  it('splits each kind’s sections over its own tabs', () => {
+    const tabs = () => screen.getAllByRole('tab').map((item) => item.textContent);
+    const sections = (layer: Layer) => {
+      select(layer);
+      const view = render(<MobileInspector />);
+      const found = tabs().map((name) => { openTab(name!); return [name, headings()]; });
+      view.unmount();
+      return found;
+    };
+    expect(sections({ ...photo, assetId: 'filled' })).toEqual([['Crop', ['Crop']], ['Shape', ['Shape']], ['Effects', ['Border', 'Shadow']], ['Layout', ['Position & size', 'Arrange']]]);
+    expect(sections(title)).toEqual([['Text', ['Content', 'Typography', 'Spacing']], ['Color', ['Fill']], ['Effects', ['Outline', 'Highlight', 'Shadow']], ['Layout', ['Position & size', 'Arrange']]]);
+    expect(sections(shape)).toEqual([['Style', ['Rectangle']], ['Effects', ['Shadow']], ['Layout', ['Position & size', 'Arrange']]]);
+  });
+
+  it('keeps a shared tab open when another kind of layer is picked', () => {
+    const doc = newDocument({ name: 'Test', width: 1000, height: 1000 });
+    doc.layers = { p: photo, t: title };
+    doc.slides[doc.slideOrder[0]].layerOrder = ['p', 't'];
+    useDocumentStore.setState({ doc });
+    useEditorSession.getState().selectLayers(['p']);
+    render(<MobileInspector />);
+    openTab('Layout');
+    act(() => useEditorSession.getState().selectLayers(['t']));
+    expect(screen.getByRole('tab', { name: 'Layout' })).toHaveAttribute('aria-selected', 'true');
+    act(() => useEditorSession.getState().selectLayers(['p', 't']));
+    expect(screen.getAllByRole('tab').map((item) => item.textContent)).toEqual(['Arrange', 'Layout']);
+  });
+
+  it('renames, locks and hides from the header, leaving duplicate and delete to the selection bar', () => {
+    render(<MobileInspector />);
+    const layer = () => useDocumentStore.getState().doc.layers.t;
+    const name = () => screen.getByRole('textbox', { name: 'Layer name' });
+    fireEvent.change(name(), { target: { value: 'Discarded' } });
+    fireEvent.keyDown(name(), { key: 'Escape' });
+    expect(layer().name).toBe('Title');
+    fireEvent.change(name(), { target: { value: '  Cover line ' } });
+    fireEvent.blur(name());
+    expect(layer().name).toBe('Cover line');
+    fireEvent.click(screen.getByRole('button', { name: 'Lock layer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide layer' }));
+    expect(layer()).toMatchObject({ locked: true, visible: false });
+    expect(screen.queryByRole('button', { name: /duplicate|delete/i })).toBeNull();
+  });
+
+  it('keeps a typed name when the selection changes before the field blurs', () => {
+    render(<MobileInspector />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Layer name' }), { target: { value: 'Kept' } });
+    act(() => useEditorSession.getState().selectLayers([]));
+    expect(useDocumentStore.getState().doc.layers.t.name).toBe('Kept');
+  });
+
+  it('offers a grid from Slide design when the slide has none', () => {
+    useEditorSession.getState().selectLayers([]);
+    const onChooseGrid = vi.fn();
+    render(<MobileInspector onChooseGrid={onChooseGrid} />);
+    expect(headings()).toEqual(['Photo grid']);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a grid' }));
+    expect(onChooseGrid).toHaveBeenCalledOnce();
   });
 
   it('edits a text layer’s content', () => {
@@ -47,6 +135,7 @@ describe('MobileInspector', () => {
   it('keeps rotation in [-180, 180) when turning by 90°', () => {
     const rotation = () => useDocumentStore.getState().doc.layers.t.rotation;
     const view = render(<MobileInspector />);
+    openTab('Layout');
     fireEvent.click(screen.getByRole('button', { name: 'Rotate 90° right' }));
     expect(rotation()).toBe(90);
     fireEvent.click(screen.getByRole('button', { name: 'Rotate 90° right' }));
@@ -57,12 +146,15 @@ describe('MobileInspector', () => {
 
     select({ ...title, rotation: 180 });
     render(<MobileInspector />);
+    openTab('Layout');
     fireEvent.click(screen.getByRole('button', { name: 'Rotate 90° right' }));
     expect(rotation()).toBe(-90);
   });
 
   it('adds quick rotate buttons that the desktop inspector does not have', () => {
     const view = render(<MobileInspector />);
+    openTab('Layout');
+    expect(screen.getByRole('button', { name: 'Rotate 90° right' })).toBeInTheDocument();
     view.unmount();
     render(<Inspector onShowLayers={vi.fn()} />);
     expect(screen.queryByRole('button', { name: 'Rotate 90° right' })).toBeNull();

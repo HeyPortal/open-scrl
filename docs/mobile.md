@@ -14,9 +14,10 @@ The mobile layout is used when the browser window is 767 px wide or narrower, or
 
 The page shows the Open-SCRL icon and a loading indicator while the app, bundled fonts, and saved projects get ready. The indicator appears before JavaScript downloads, including on slower connections, and respects reduced-motion preferences. Opening the editor shows the same indicator with “Opening editor…” until it is ready.
 
-- **New carousel**: pick a canvas size from the cards (IG Portrait, IG Square, IG Story / Reels, IG Landscape, TikTok, or Pinterest; swipe sideways for the rest), type a name, and tap **Create carousel**. A blank name keeps the project called Untitled. Scrolling past the card shows a floating **New carousel** button above the bottom edge that scrolls back up to it; it hides while the keyboard is open.
+- **New carousel**: pick a canvas size from the cards (Portrait, Square, Story / Reel, Landscape, TikTok, or Pinterest; swipe sideways for the rest), type a name, and tap **Create carousel**. Once you have projects, the name and a shorter **Create** button share one row. A blank name keeps the project called Untitled. Scrolling past the card shows a floating **New carousel** button above the bottom edge that scrolls back up to it; it hides while the keyboard is open.
 - **Start from a grid layout**: expand this section to choose from eight photo layouts, such as a 2 × 2 grid or a 1 + 2 layout. Tapping one creates a project in the chosen size with that grid already placed.
-- **Recent projects**: each row shows the opening slides as a small strip (two or three for portrait and story carousels), the name, canvas size, slide count, and when it was last edited ("Edited 2 hours ago"). Tap a row to open it. A search box appears once you have more than three projects, with **Clear search** when nothing matches. Previews are drawn on the device only for rows near the screen.
+- **Recent projects**: each row shows the opening slides as a small strip (two or three for portrait and story carousels), the name, canvas size, slide count, and when it was last edited ("Edited 2 hours ago"). Tap a row to open it. Sort by last edit, creation date, or name. Use the row’s ⋯ menu to open, rename, duplicate, back up, or delete a project. **Rename** opens a small sheet with the current name filled in. **Delete** names the project, warns that it can't be undone, and offers **Back up first**, which downloads a backup and keeps the sheet open. Copies share photos on this device. Deleting one project keeps media linked to other projects. The sort menu sits beside the project count once there are two projects, and a search box appears once you have more than three projects, with **Clear search** when nothing matches. Previews are drawn on the device only for rows near the screen.
+- **Restore backup**: on the empty home screen it sits under "No carousels yet". Once you have projects it moves to the ⋯ menu in the header.
 
 The footer reads "Saved on this device. Nothing is uploaded." Clearing the site's data in that browser deletes them.
 
@@ -27,23 +28,26 @@ on a dotted stage, with lilac actions and selection outlines. They stay in flow
 so the canvas measures the space available. The home screen uses the Mac app
 icon with blue, teal and pink format previews and grid diagrams.
 
-- **Top bar**: the back chevron returns to the home screen. The project name opens the **Project** sheet, which renames the project, sets the canvas format, manages project backups, and has **Back to projects**. A dot after the name shows while changes are saving or after a save has failed. **Undo** and **Redo** are icon buttons, and **Export** opens the full-screen export page.
-- **Canvas**: the slides sit side by side with the selected one centered. A counter such as "2 / 5" appears below the canvas when there is room.
+- **Top bar**: the back chevron returns to the home screen. The project name opens the **Project** sheet, which renames the project, changes its **Slide size** (folded to one row until you tap it), turns haptics on or off, and manages project backups. The line under the name reads "Saved", "Saving…", or a red "Not saved". **Undo**, **Redo**, and **Preview on phone** are icon buttons. **Export** opens the full-screen export page; on screens narrower than 430 px it shows only its icon.
+- **Canvas**: the slides sit side by side with the selected one centered. A counter such as "2 / 5" appears below the canvas when there is room. While you are zoomed in or in Wide view, a **Fit** / **Wide** switch appears in the top corner of the canvas, in both orientations.
+- **Quick start**: a project with one empty slide shows **Add photos** and **Choose a grid** over the blank canvas. They go away as soon as the slide has a layer, or while a sheet is open.
 - **Slide strip**: a thumbnail for each slide, then a + button to add one. See [Slides](#slides).
 - **Dock**: six tabs, **Photos**, **Grids**, **Text**, **Shapes**, **Canvas**, and **Layers**. Each opens a sheet. Tap the active tab again to close its sheet.
 - **Selection bar**: replaces the dock while a layer is selected. See [Selecting and editing](#selecting-and-editing).
 
-A sheet rises from the dock and the canvas shrinks to make room. The slide strip hides while a sheet is open. Sheets open at half height; drag the handle or title bar up to expand a sheet to full height, or down to collapse it. Drag further down, or tap the X, to close it. Tapping the handle or title bar toggles between half and full height. **Export** opens as its own full-screen page above the editor.
+A sheet rises from the dock and the canvas shrinks to make room. The slide strip hides while a sheet is open. Sheets open at half height; drag the handle or title bar up to expand a sheet, or down to collapse it. An expanded sheet still leaves about 160 px of canvas, so a selected layer's handles stay usable. Drag further down, or tap the X, to close it. Tapping the handle or title bar toggles between the two heights. **Export** opens as its own full-screen page above the editor.
 
 ## Adding photos, grids, text, shapes, and backgrounds
 
 - **Photos**: the large **Import media** drop zone opens the file picker for images, GIFs, and videos. **As slides** imports each file onto its own new slide, and panoramas span as many slides as they need. Tap a photo to add it to the current slide. The ⋯ button in a photo's corner offers **Add to slide**, **Spread across N slides**, **New slide with this**, and **Remove from project**. When a photo frame is selected, the menu also offers to fill or replace it. Files stay on the device.
-- **Grids**: tap a grid to apply it to the current slide. This replaces the slide's layers with empty photo frames. Open **Spacing** to set the gap and margin the grid uses. To fill an empty frame, select it and then tap a photo in **Photos**.
-- **Text**: **Add text box** adds a box that reads "Double-tap to edit". The style presets below it work two ways. With a text layer selected, a preset replaces that layer's text, size, and weight. Otherwise it adds a new box. Inter is bundled with the app, including italics, so it uses the same face while editing and in exported images and videos. Existing Inter text also uses the bundled face; its line wrapping may change from the previous fallback font.
+- **Grids**: tap a grid to apply it to the current slide. This replaces the slide's layers with empty photo frames; if that removed photos or other layers, a message offers **Undo** until your next edit. The slide's current grid is outlined and checked, and **Edit this slide’s spacing** opens **Slide design** to adjust it without replacing photos. Open **Spacing** (**New grid spacing** when the slide already has a grid) to set the gap and margin the next grid uses. To fill an empty frame, select it and then tap a photo in **Photos**. **Fill empty frames** uses the first items in the visible library order and preserves filled frames.
+- **Text**: **Add text box** opens a new box for immediate editing. The style presets below it work two ways. With a text layer selected, a preset replaces that layer's text, size, and weight. Otherwise it adds a new box. Inter is bundled with the app, including italics, so it uses the same face while editing and in exported images and videos. Existing Inter text also uses the bundled face; its line wrapping may change from the previous fallback font.
 - **Shapes**: tap a shape to add it to the slide.
 - **Canvas**: sets the background of the current slide to a color, gradient, photo, or none. **Apply to all N slides** copies it to every slide.
 
-In **Photos**, **Sort media** orders filenames naturally or groups files by type.
+In **Photos**, the **Sort and filter** button in the sheet header shows or hides
+the sorting and shape controls. A dot marks it while a shape filter is on, and the
+controls then open with the sheet. **Sort media** orders filenames naturally or groups files by type.
 Combine **Square**, **Vertical**, and **Horizontal** to narrow the library; none
 selected shows everything. **Clear filters** keeps the chosen sort. These choices
 last for the current app session and do not change your slides or undo history.
@@ -53,13 +57,31 @@ See [media sorting and filtering](media-library.md) for details.
 
 ## Selecting and editing
 
-Tap a layer on the canvas to select it. The selection bar starts with a label (Photo, Text, Shape, Group, or the number of layers) followed by four actions and **Done**:
+Tap a layer on the canvas to select it. The selection bar starts with a label (Photo, Text, Shape, Group, or the number of layers), followed by five actions and a check button, **Done**, that clears the selection. **Delete** and **More** are always fourth and fifth:
 
-- **Edit**, **Delete**, and **Duplicate** (**Replace**, or **Add photo** on an empty frame, for a photo)
-- **More** opens a menu with **Forward**, **Backward**, and **Lock** (or **Unlock**), plus **Group** and **Ungroup** when they apply, and **Duplicate** for a photo. Escape or a tap outside closes it.
-- **Done** clears the selection.
+| Selection | Actions |
+| --- | --- |
+| Photo | Edit, Replace, Duplicate, Delete, More |
+| Empty photo frame | Add photo, Edit, Duplicate, Delete, More |
+| Text | Edit text, Style, Duplicate, Delete, More |
+| Shape | Edit, Duplicate, Lock (or Unlock), Delete, More |
+| Several layers or a group | Group (or Ungroup), Edit, Duplicate, Delete, More |
 
-**Edit** opens a properties sheet titled Photo, Text, Shape, Layer, or "N layers". It holds the desktop inspector's controls with larger targets. In a photo's section, **Replace** (or **Choose photo** for an empty frame) opens **Photos**.
+**More** opens a sheet above the bar, or beside it in landscape:
+
+- **Stack** has Front, Forward, Backward, and Back. **Align** has left, center, right, top, middle, and bottom. The sheet stays open after these, so you can step a layer through the stack or line it up both ways.
+- The rows below lock or unlock, hide or show, group or ungroup, open **Layers** with your selection intact, or select all editable layers. **Clear photo** empties a frame and preserves its styling. These close the sheet, as do Escape and a tap outside.
+
+**Edit text** opens the inline field on the canvas. **Edit**, or **Style** for text, opens a properties sheet titled Photo, Text, Shape, Layer, or "N layers". Its controls are the desktop inspector's, with larger targets, grouped into tabs. The layer's name, **Lock**, and **Hide** stay at the top of every tab:
+
+| Selection | Tabs |
+| --- | --- |
+| Photo | Crop, Shape, Effects, Layout |
+| Text | Text, Color, Effects, Layout |
+| Shape | Style, Effects, Layout |
+| Several layers | Arrange, Layout |
+
+The sheet remembers the tab you were on as you select other layers. **Replace** (or **Choose photo** for an empty frame) in a photo's **Crop** tab opens **Photos**.
 
 For text, **Typography → Manage fonts** imports your own font files or browses
 the Google Fonts catalog. Google Fonts requires a configured API key and an
@@ -80,7 +102,7 @@ On the canvas, one finger selects one layer at a time. To select several, open *
 - **Pinch** on empty canvas to zoom around your fingers. Pinching together past the fit view shows several slides side by side. Pinching back to near fit snaps to fit.
 - **Two fingers on a selected layer**: if one unlocked layer is selected and your fingers start on or just around it, pinching scales it, twisting rotates it (snapping to 45° when within 4°), and moving both fingers moves it. Releasing commits the whole change as a single undo step. Two fingers that start elsewhere zoom the canvas instead.
 - **Double-tap** a text layer to edit it in place. The box grows with the text and stays within the screen above the keyboard. Tap **Done** above it, or tap outside it, to finish.
-- **Double-tap** empty canvas while zoomed in to return to the fit view. At fit zoom, a double-tap does nothing extra.
+- **Double-tap** empty canvas while zoomed in to return to the fit view. **Fit** also resets a custom zoom or Wide view.
 
 Touch selection follows the current position, rotation, and stacking order of the visible layers. A title above a photo remains selectable, including after moving layers or reopening a project. Layers moved across slide boundaries can be selected, dragged, and edited where they appear; selecting them keeps the canvas on the slide you are viewing.
 
@@ -116,20 +138,21 @@ keep the same visual feedback. Simulators cannot verify the physical feel.
 
 ## Slides
 
-- **Select**: tap a thumbnail. The strip keeps the selected one centered.
+- **Select**: tap a thumbnail. The strip keeps the selected one centered. Every thumbnail shows its number, slides with a GIF or video show a play mark, and the selected one shows a ⋯ mark because tapping it again opens its menu.
 - **Add**: the + at the end of the strip adds a blank slide after the selected one and selects it.
+- **Slide design** opens from the selected thumbnail’s menu. Toggle **Wide view** to see the whole carousel. Shuffle photos, change live grid spacing, link gap and margin, reattach slots, or apply spacing across slides.
 - **Duplicate, move, or delete**: tap the selected thumbnail to open its menu with **Duplicate**, **Move left**, **Move right**, and **Delete**. Move left and Move right are dimmed at the ends, and Delete is off when only one slide is left. Slides are reordered from this menu, not by dragging.
 
 ## Layers
 
-The **Layers** sheet lists the current slide's layers, top layer first. Tap a row to select it, and drag its grip to reorder. Each row has lock and visibility buttons. The selected row also shows **Duplicate**, **Delete**, and **Edit properties**. Group rows have a chevron to expand or collapse them. The **Select** button in the sheet header turns on multi-select.
+The **Layers** sheet lists the current slide's layers, top layer first. Tap a row to select it, and drag its grip to reorder. Each row shows a thumbnail, the layer's name, a lock badge when it is locked, and a visibility button. The row's ⋯ menu has **Edit properties**, **Rename**, **Duplicate**, **Lock** (or **Unlock**), and **Delete**. Group rows have a chevron to expand or collapse them. The **Select** button in the sheet header turns on multi-select; the selection bar stays available below the sheet to act on everything you picked.
 
 ## Export and phone preview
 
 **Export** in the top bar opens a full-screen export page over the editor, sharing the same
 [export settings](./web-export.md) and on-device rendering as desktop. Project backup and restore live in the **Project** sheet under **Backup**.
 
-- The header shows the project name, slide count, and canvas format, a close button on the left, and a **Preview** pill on the right. **Preview** opens the full-screen phone preview below.
+- The header shows the project name, slide count, and canvas format, a close button on the left, and a **Preview** pill on the right. **Preview** opens the full-screen phone preview below. Closing it returns to Export with your choices intact.
 - The carousel appears as a large continuous panorama at the top. Slides left out of the export are dimmed.
 - Choose **All** (downloads a ZIP), **This slide** (saves one file), or **Choose** (tap slides in the panorama, with **Select all** and **Clear**, keeping their original numbers).
 - Pick **PNG**, **JPEG**, or **HDR** (disabled when the browser does not support HDR), a **1×** or **2×** size showing the resulting pixel dimensions, and **Quality** for JPEG. Animated slides offer **MP4** or **Still**; MP4 keeps the original canvas size.
@@ -150,11 +173,10 @@ Tapping **Preview** in the **Export** header opens an edge-to-edge Instagram-sty
 
 ## Landscape
 
-On a phone turned sideways, bottom sheets open as a panel on the right, about 46% of the screen width and no wider than 380 px, with the canvas on the left. The full-screen **Export** page splits into two columns, with the panorama preview and slide scope on the left and settings and footer on the right. **Phone preview** opens straight into the immersive view filling the screen height with a dismissable hint to rotate back to portrait for the feed. The top bar and dock shrink, and the slide counter is hidden because there is no room for it.
+On a phone turned sideways, bottom sheets open as a panel on the right, about 46% of the screen width and no wider than 380 px, with the canvas on the left. The dock and selection bar become a rail on the left, and the slide strip becomes a column on the right, which gives the canvas the full height under the top bar. A sheet takes the column's place while it is open, and sheets have one size, so they have no drag handle. The full-screen **Export** page splits into two columns, with the panorama preview and slide scope on the left and settings and footer on the right. **Phone preview** opens straight into the immersive view filling the screen height with a dismissable hint to rotate back to portrait for the feed. The top bar shrinks, and the slide counter is hidden because there is no room for it.
 
 ## Known limitations
 
-- Projects can't be renamed or deleted from the home screen. Rename an open project or create a backup from the **Project** sheet.
 - Browsers without file sharing download exports as files instead of offering **Share images** to save directly to Photos.
 - Two-finger transform works on one unlocked layer at a time. With several layers selected, two fingers zoom the canvas.
 - Selecting several layers on touch is done through the **Layers** sheet, not by dragging a box on the canvas.

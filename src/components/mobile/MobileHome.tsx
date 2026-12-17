@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { mobileHaptic, startMobileHaptics } from '@/lib/mobileHaptics';
-import { AlertTriangle, ChevronDown, Lock, Plus } from 'lucide-react';
+import { AlertTriangle, ChevronDown, FolderOpen, Lock, MoreHorizontal, Plus } from 'lucide-react';
 import { AppLogo } from '../AppLogo';
 import type { Format } from '@/types';
 import { FORMATS } from '@/lib/format';
@@ -10,7 +10,8 @@ import { BLANK, useHomeActions } from '../home/useHomeActions';
 import { useNow } from '../home/useNow';
 import { NewCarouselCard } from './home/NewCarouselCard';
 import { ProjectList } from './home/ProjectList';
-import { ProjectTransfer } from '../ProjectTransfer';
+import { DropdownMenu } from '../Menu';
+import { useProjectRestore } from '../home/useProjectRestore';
 import './home/home.css';
 
 /** Scroll distance (px) after which the large title hands over to the compact bar. */
@@ -48,6 +49,7 @@ export default function MobileHome() {
   useEffect(startMobileHaptics, []);
   const projects = useEditor((s) => s.projects);
   const actions = useHomeActions();
+  const restore = useProjectRestore();
   const now = useNow();
 
   const [format, setFormat] = useState<Format>(FORMATS[0]);
@@ -98,6 +100,12 @@ export default function MobileHome() {
               <AppLogo className="home-logo home-logo-lg" size={44} />
               <h1 className="home-phone-title app-wordmark">Open-SCRL</h1>
             </div>
+            {/* With no projects the empty state offers this itself. */}
+            {projects.length > 0 && (
+              <DropdownMenu label="More options" align="end" className="home-phone-more" disabled={actions.busy} items={[{ label: 'Restore backup', icon: <FolderOpen size={17} aria-hidden />, onSelect: restore.pick }]}>
+                <MoreHorizontal size={22} aria-hidden />
+              </DropdownMenu>
+            )}
           </header>
 
           {actions.openError && (
@@ -109,6 +117,7 @@ export default function MobileHome() {
 
           <NewCarouselCard
             ref={createCard}
+            compact={projects.length > 0}
             format={format}
             onFormatChange={(next) => { if (next.name !== format.name) mobileHaptic('selection'); setFormat(next); }}
             name={name}
@@ -131,15 +140,14 @@ export default function MobileHome() {
           <ProjectList
             projects={projects}
             openingId={actions.openingId}
+            onRename={actions.rename}
+            onDuplicate={actions.duplicate}
+            onBackup={actions.backupProject}
+            onRemove={actions.remove}
             busy={actions.busy}
             now={now}
             onOpen={(project) => { mobileHaptic('selection'); void actions.open(project); }}
           />
-
-          <div className="home-phone-backup">
-            <p>Restore a project backup (.openscrl) saved from another device.</p>
-            <ProjectTransfer />
-          </div>
 
           <footer className="home-phone-footer">
             <Lock size={12} strokeWidth={2.25} aria-hidden />

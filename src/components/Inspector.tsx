@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignLeft,
@@ -26,6 +26,7 @@ import {
   Type,
 } from 'lucide-react';
 import { useEditor } from '@/store/editor';
+import { editorActivity } from '@/editor/activity';
 import { useEditorSession } from '@/editor/sessionStore';
 import type { ImageLayer, Layer, ShapeLayer, TextLayer } from '@/types';
 import { GRADIENT_SWATCHES, SOLID_SWATCHES, backgroundCss, backgroundLabel, sameBackground } from '@/lib/palette';
@@ -34,7 +35,7 @@ import { normalizeDegrees } from './canvas/touchMath';
 import { ColorField, LinkedSliders, NumberField, Section, Slider } from './ui';
 import { useEditGesture, useLayerGesture } from './inspector/useLayerGesture';
 import { Switch } from './inspector/controls';
-import { TouchInspectorContext, useTouchInspector, type TouchInspectorHost } from './inspector/touch';
+import { TouchInspectorContext, useTouchInspector, useTouchSections, type TouchInspectorHost } from './inspector/touch';
 import { PhotoSwapSection } from './inspector/PhotoSwapSection';
 import { SlidePhotoActions } from './inspector/SlidePhotoActions';
 import { ImageFrameSection, ShadowSection, TextFillSection, TextHighlightSection, TextOutlineSection } from './inspector/effects';
@@ -103,6 +104,64 @@ function LayerHeader({ layer }: { layer: Layer }) {
           <Trash2 size={14} />
         </button>
       </div>
+    </div>
+  );
+}
+
+/** The layer's name as an ordinary text field. Commits on Done, blur, or when another layer replaces it; Escape restores it. */
+function LayerNameField({ layer }: { layer: Layer }) {
+  const projectId = useEditor((s) => s.doc.id);
+  const draft = useRef<string | null>(null);
+  const hold = useRef<(() => void) | null>(null);
+  const releaseHold = useCallback(() => {
+    hold.current?.();
+    hold.current = null;
+  }, []);
+  const commit = useCallback(() => {
+    const name = draft.current?.trim();
+    draft.current = null;
+    const editor = useEditor.getState();
+    if (name && name !== layer.name && editor.doc.id === projectId && editor.doc.layers[layer.id]) {
+      editor.renameLayer(layer.id, name);
+    }
+  }, [layer.id, layer.name, projectId]);
+  // Touching the canvas can select another layer without the field ever receiving a blur.
+  useEffect(() => () => { commit(); releaseHold(); }, [commit, releaseHold]);
+  return (
+    <input
+      className="input min-w-0 flex-1 font-medium"
+      defaultValue={layer.name}
+      aria-label="Layer name"
+      autoComplete="off"
+      enterKeyHint="done"
+      onFocus={() => { if (!hold.current) hold.current = editorActivity.begin(); }}
+      onChange={(e) => { draft.current = e.target.value; }}
+      onBlur={(e) => { if (!e.target.value.trim()) e.target.value = layer.name; commit(); releaseHold(); }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') { draft.current = null; e.currentTarget.value = layer.name; }
+        if (e.key === 'Enter' || e.key === 'Escape') { e.stopPropagation(); e.currentTarget.blur(); }
+      }}
+    />
+  );
+}
+
+/** The phone's header: name, lock and hide. Duplicate and delete are in the selection bar. */
+function TouchLayerHeader({ layer }: { layer: Layer }) {
+  const toggleLocked = useEditor((s) => s.toggleLocked);
+  const toggleVisible = useEditor((s) => s.toggleVisible);
+  const selectGroup = () => useEditorSession.getState().selectLayers(groupMemberIds(useEditor.getState().doc, layer.id), layer.id);
+  return (
+    <div className="insp-touch-header">
+      <div className="flex items-center gap-1">
+        <LayerNameField key={`${layer.id}:${layer.name}`} layer={layer} />
+        <button type="button" className={`icon-btn ${layer.locked ? 'icon-btn-active' : ''}`} aria-label={layer.locked ? 'Unlock layer' : 'Lock layer'} aria-pressed={layer.locked} onClick={() => toggleLocked(layer.id)}>
+          {layer.locked ? <Lock size={14} aria-hidden /> : <LockOpen size={14} aria-hidden />}
+        </button>
+        <button type="button" className={`icon-btn ${layer.visible ? '' : 'icon-btn-active'}`} aria-label={layer.visible ? 'Hide layer' : 'Show layer'} aria-pressed={!layer.visible} onClick={() => toggleVisible(layer.id)}>
+          {layer.visible ? <Eye size={14} aria-hidden /> : <EyeOff size={14} aria-hidden />}
+        </button>
+      </div>
+      {layer.groupId && <button type="button" className="insp-link insp-group-link text-xs font-medium text-accent" onClick={selectGroup}>Select the whole group</button>}
     </div>
   );
 }
@@ -226,6 +285,7 @@ function ImageInspector({ layer }: { layer: ImageLayer }) {
   const updateLayer = useEditor((s) => s.updateLayer);
   const setLeftPanel = useEditorSession((s) => s.setLeftPanel);
   const touch = useTouchInspector();
+  const show = useTouchSections();
   const patch = (next: Partial<ImageLayer>) => updateLayer(layer.id, next);
   const cropScale = Math.min(4, Math.max(1, layer.cropScale || 1));
   const cropGesture = useLayerGesture(layer.id, 'Change crop');
@@ -233,10 +293,12 @@ function ImageInspector({ layer }: { layer: ImageLayer }) {
     (p) => Math.abs(p.x - layer.cropOffsetX) < 0.01 && Math.abs(p.y - layer.cropOffsetY) < 0.01,
   );
 
+  const clearPhoto = <button type="button" className="btn btn-secondary btn-sm w-full" onClick={() => useEditor.getState().assignPhoto(layer.id, null)}>Clear photo</button>;
+
   return (
     <>
-      <Section
-        title="Photo"
+      {show('crop') && <Section
+        title={touch ? 'Crop' : 'Photo'}
         action={
           // On a phone the side panel doesn't exist; the host opens its own photo picker, or the link is hidden.
           touch && !touch.onReplacePhoto ? undefined : (
@@ -246,6 +308,7 @@ function ImageInspector({ layer }: { layer: ImageLayer }) {
           )
         }
       >
+        {layer.assetId && !touch && clearPhoto}
         {!layer.assetId && (
           <p className="rounded-lg bg-accent-soft px-3 py-2 text-xs leading-relaxed text-accent">
             {touch ? 'This frame is empty. Choose a photo to fill it.' : <>This slot is empty. Pick an item in <strong>Media</strong> to fill it.</>}
@@ -313,10 +376,11 @@ function ImageInspector({ layer }: { layer: ImageLayer }) {
             <p className="mt-1 text-[11px] leading-snug text-ink-faint">Keeps this part of the photo in view when cropping.</p>
           </div>
         </div>
-      </Section>
-      {layer.assetId && <PhotoSwapSection key={layer.id} ids={[layer.id]} />}
+        {layer.assetId && touch && clearPhoto}
+      </Section>}
+      {show('crop') && layer.assetId && <PhotoSwapSection key={layer.id} ids={[layer.id]} />}
       <ImageFrameSection layer={layer} />
-      <ShadowSection layer={layer} />
+      {show('effects') && <ShadowSection layer={layer} />}
     </>
   );
 }
@@ -326,6 +390,8 @@ const FONT_SIZE_MAX = 400;
 
 function TextInspector({ layer }: { layer: TextLayer }) {
   const updateLayer = useEditor((s) => s.updateLayer);
+  const touch = useTouchInspector();
+  const show = useTouchSections();
   const u = (patch: Partial<TextLayer>) => updateLayer(layer.id, patch);
   const sizeGesture = useLayerGesture(layer.id, 'Change font size');
   const lineGesture = useLayerGesture(layer.id, 'Change line height');
@@ -338,7 +404,7 @@ function TextInspector({ layer }: { layer: TextLayer }) {
 
   return (
     <>
-      <Section title="Text">
+      {show('text') && <><Section title={touch ? 'Content' : 'Text'}>
         <textarea className="input min-h-[4.5rem] resize-y" rows={3} value={layer.text} onChange={(e) => u({ text: e.target.value })} aria-label="Text content" />
       </Section>
       <Section title="Typography">
@@ -382,9 +448,9 @@ function TextInspector({ layer }: { layer: TextLayer }) {
           </div>
           <Switch checked={!!layer.autoFit} onChange={(autoFit) => u({ autoFit })} label="Shrink text to fit its box" />
         </div>
-      </Section>
-      <TextFillSection layer={layer} />
-      <Section title="Spacing">
+      </Section></>}
+      {show('color') && <TextFillSection layer={layer} />}
+      {show('text') && <Section title="Spacing">
         <Slider
           label="Line height"
           display={layer.lineHeight.toFixed(2)}
@@ -406,16 +472,17 @@ function TextInspector({ layer }: { layer: TextLayer }) {
           gesture={spacingGesture}
           valueText={`${layer.letterSpacing} pixels`}
         />
-      </Section>
-      <TextOutlineSection layer={layer} />
-      <TextHighlightSection layer={layer} />
-      <ShadowSection layer={layer} />
+      </Section>}
+      {show('effects') && <TextOutlineSection layer={layer} />}
+      {show('effects') && <TextHighlightSection layer={layer} />}
+      {show('effects') && <ShadowSection layer={layer} />}
     </>
   );
 }
 
 function ShapeInspector({ layer }: { layer: ShapeLayer }) {
   const updateLayer = useEditor((s) => s.updateLayer);
+  const show = useTouchSections();
   const u = (patch: Partial<ShapeLayer>) => updateLayer(layer.id, patch);
   const strokePickerValue = layer.stroke === 'transparent' ? '#000000' : layer.stroke;
   const cornerMax = Math.min(layer.width, layer.height) / 2;
@@ -423,7 +490,7 @@ function ShapeInspector({ layer }: { layer: ShapeLayer }) {
 
   return (
     <>
-    <Section title={layer.shape === 'ellipse' ? 'Ellipse' : 'Rectangle'}>
+    {show('style') && <Section title={layer.shape === 'ellipse' ? 'Ellipse' : 'Rectangle'}>
       <div>
         <p className="field-label mb-1">Fill</p>
         <ColorField value={layer.fill} onChange={(hex) => u({ fill: hex })} label="Shape fill" />
@@ -447,8 +514,8 @@ function ShapeInspector({ layer }: { layer: ShapeLayer }) {
           valueText={`${Math.round(layer.cornerRadius)} pixels`}
         />
       )}
-    </Section>
-    <ShadowSection layer={layer} />
+    </Section>}
+    {show('effects') && <ShadowSection layer={layer} />}
     </>
   );
 }
@@ -505,6 +572,23 @@ function GridSection({ slideId }: { slideId: string }) {
   );
 }
 
+/** Phone Slide design: spacing for the slide's grid and its photo order, or a way to start with a grid. */
+function TouchSlideDesign({ slideId, onChooseGrid }: { slideId: string; onChooseGrid?: () => void }) {
+  const hasGrid = useEditor((s) => !!getLiveGrid(s.doc, slideId));
+  return (
+    <div className="text-ink">
+      <GridSection slideId={slideId} />
+      <SlidePhotoActions slideId={slideId} />
+      {!hasGrid && (
+        <Section title="Photo grid">
+          <p className="text-xs leading-relaxed text-ink-dim">This slide has no grid. Choosing one replaces its layers with photo frames.</p>
+          {onChooseGrid && <button type="button" className="btn btn-secondary btn-sm w-full" onClick={onChooseGrid}><LayoutGrid size={14} aria-hidden /> Choose a grid</button>}
+        </Section>
+      )}
+    </div>
+  );
+}
+
 /** Shown when no layer is selected: settings for the current slide. */
 function SlideInspector({ onShowLayers }: { onShowLayers: () => void }) {
   const selectedSlideId = useEditorSession((s) => s.selectedSlideId);
@@ -527,6 +611,9 @@ function SlideInspector({ onShowLayers }: { onShowLayers: () => void }) {
     ...GRADIENT_SWATCHES.slice(0, 3).map((g) => ({ kind: 'gradient' as const, ...g })),
   ];
 
+  // The phone has the Canvas sheet for backgrounds and Slide actions for adding and removing, so only layout is left here.
+  if (touch) return <TouchSlideDesign slideId={slideId} onChooseGrid={touch.onChooseGrid} />;
+
   const empty = slide.layerOrder.length === 0;
   const quickStart = [
     { label: 'Photo grid', Icon: LayoutGrid, run: () => setLeftPanel('templates') },
@@ -546,7 +633,7 @@ function SlideInspector({ onShowLayers }: { onShowLayers: () => void }) {
           <p className="text-[11px] text-ink-faint">{slideOrder.length} slide{slideOrder.length === 1 ? '' : 's'} · {slide.layerOrder.length} layer{slide.layerOrder.length === 1 ? '' : 's'}</p>
         </div>
       </div>
-      {empty && !touch && (
+      {empty && (
         <Section title="Start this slide">
           <div className="insp-grid grid-cols-2 gap-1.5">
             {quickStart.map(({ label, Icon, run }) => (
@@ -558,7 +645,7 @@ function SlideInspector({ onShowLayers }: { onShowLayers: () => void }) {
         </Section>
       )}
       <GridSection slideId={slideId} />
-      <Section title="Background" action={touch ? undefined : <button className="text-[11px] font-medium text-accent hover:text-accent-hover" onClick={() => setLeftPanel('background')}>More</button>}>
+      <Section title="Background" action={<button className="text-[11px] font-medium text-accent hover:text-accent-hover" onClick={() => setLeftPanel('background')}>More</button>}>
         <div className="insp-grid grid-cols-8 gap-1.5">
           {quick.map((bg) => {
             const active = sameBackground(slide.background, bg);
@@ -595,7 +682,7 @@ function SlideInspector({ onShowLayers }: { onShowLayers: () => void }) {
           </button>
         </div>
       </Section>
-      {!touch && <div className="p-3">
+      <div className="p-3">
         <div className="flex gap-2.5 rounded-lg border border-line p-3 text-[11px] leading-relaxed text-ink-faint">
           <MousePointerClick size={14} className="mt-0.5 shrink-0 text-ink-dim" aria-hidden />
           <p>
@@ -606,7 +693,7 @@ function SlideInspector({ onShowLayers }: { onShowLayers: () => void }) {
             . Press <kbd className="kbd">{isMac ? '⌘' : 'Ctrl'} K</kbd> for every command.
           </p>
         </div>
-      </div>}
+      </div>
     </div>
   );
 }
@@ -624,6 +711,8 @@ function InspectorBody({ onShowLayers }: { onShowLayers: () => void }) {
   const selectedIds = useEditorSession((s) => s.selectedLayerIds);
   const layer = useEditor((s) => selectedLayerId ? s.doc.layers[selectedLayerId] : undefined);
   const updateLayer = useEditor((s) => s.updateLayer);
+  const touch = useTouchInspector();
+  const show = useTouchSections();
 
   if (selectedIds.length > 1) return <SelectionInspector ids={selectedIds} />;
   if (!layer) return <SlideInspector onShowLayers={onShowLayers} />;
@@ -632,12 +721,12 @@ function InspectorBody({ onShowLayers }: { onShowLayers: () => void }) {
 
   return (
     <div className="text-ink">
-      <LayerHeader layer={layer} />
+      {touch ? <TouchLayerHeader layer={layer} /> : <LayerHeader layer={layer} />}
       {layer.kind === 'image' && <ImageInspector key={layer.id} layer={layer} />}
       {layer.kind === 'text' && <TextInspector layer={layer} />}
       {layer.kind === 'shape' && <ShapeInspector layer={layer} />}
-      <LayoutSection layer={layer} onPatch={u} />
-      <ArrangeSection layer={layer} />
+      {show('layout') && <LayoutSection layer={layer} onPatch={u} />}
+      {show('layout') && <ArrangeSection layer={layer} />}
     </div>
   );
 }

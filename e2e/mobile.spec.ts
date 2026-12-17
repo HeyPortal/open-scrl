@@ -31,6 +31,113 @@ async function addRectangle(page: Page) {
 test.describe('mobile editor', () => {
   test.use({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 
+  test('keyboard export is modal and view commands survive sheet resizing until Fit', async ({ page }) => {
+    await createCarousel(page);
+    await addSlideButton(page).tap();
+    await page.keyboard.press('w');
+    const fit = page.getByRole('button', { name: 'Zoom to fit' });
+    await expect(fit).toBeVisible();
+    await page.keyboard.press('Shift+0');
+    const zoom = () => page.evaluate(async () => {
+      const path = '/src/editor/sessionStore.ts';
+      return (await import(path)).useEditorSession.getState().zoom;
+    });
+    await expect.poll(zoom).toBe(1);
+    await dockTab(page, 'Photos').tap();
+    await expect(sheetRegion(page, 'Photos')).toBeVisible();
+    await expect.poll(zoom).toBe(1);
+    await fit.tap();
+    await expect(fit).toHaveCount(0);
+    await expect.poll(zoom).toBeLessThan(1);
+    await dockTab(page, 'Photos').tap();
+    await addRectangle(page);
+    await page.keyboard.press('Control+Shift+e');
+    const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
+    await expect(dialog.getByRole('button', { name: 'Close Export' })).toBeVisible();
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Escape');
+    await expect(selectionBar(page).getByLabel('Selected: Shape')).toBeVisible();
+    await page.getByRole('button', { name: /Slide 2, selected/ }).tap();
+    await page.getByRole('menuitem', { name: 'Slide design' }).tap();
+    const design = sheetRegion(page, 'Slide design');
+    await expect(design).toBeVisible();
+    await design.getByRole('button', { name: 'Wide view' }).tap();
+    await expect(fit).toBeVisible();
+    await fit.tap();
+    await expect(fit).toHaveCount(0);
+  });
+
+  test('manages saved projects and downloads a backup while staying on Home', async ({ page }) => {
+    await createCarousel(page);
+    await page.getByRole('button', { name: 'Projects', exact: true }).tap();
+    const actions = (name: string) => page.getByRole('button', { name: `Project actions for ${name}`, exact: true });
+    await actions('Untitled').tap();
+    await page.getByRole('menuitem', { name: 'Rename' }).tap();
+    const rename = page.getByRole('dialog', { name: 'Rename project' });
+    const nameField = rename.getByRole('textbox', { name: 'Project name' });
+    await expect(nameField).toHaveValue('Untitled');
+    await nameField.fill('Not kept');
+    await rename.getByRole('button', { name: 'Cancel' }).tap();
+    await expect(rename).toHaveCount(0);
+    await expect(actions('Untitled')).toBeFocused();
+    await actions('Untitled').tap();
+    await page.getByRole('menuitem', { name: 'Rename' }).tap();
+    await nameField.fill('Travel');
+    await nameField.press('Enter');
+    await expect(rename).toHaveCount(0);
+    await actions('Travel').tap();
+    await page.getByRole('menuitem', { name: 'Duplicate' }).tap();
+    await page.getByLabel('Sort projects').selectOption('name');
+    await actions('Travel copy').tap();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('menuitem', { name: 'Back up' }).tap(),
+    ]);
+    expect(download.suggestedFilename()).toBe('Travel_copy.openscrl');
+    await actions('Travel').tap();
+    await page.getByRole('menuitem', { name: 'Delete' }).tap();
+    const remove = page.getByRole('dialog', { name: 'Delete “Travel”?' });
+    await expect(remove.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    const [safety] = await Promise.all([
+      page.waitForEvent('download'),
+      remove.getByRole('button', { name: 'Back up first' }).tap(),
+    ]);
+    expect(safety.suggestedFilename()).toBe('Travel.openscrl');
+    await expect(remove.getByRole('status')).toContainText('Backup download started');
+    await expect(actions('Travel')).toHaveCount(1);
+    await remove.getByRole('button', { name: 'Delete' }).tap();
+    await expect(actions('Travel')).toHaveCount(0);
+    await page.reload();
+    await expect(actions('Travel copy')).toBeVisible();
+    await expect(actions('Travel')).toHaveCount(0);
+  });
+
+  test('Layers keeps bulk actions and inline text does not reopen on another selection', async ({ page }) => {
+    await createCarousel(page);
+    await dockTab(page, 'Text').tap();
+    const inline = page.getByRole('textbox', { name: 'Edit text', exact: true });
+    await page.getByRole('button', { name: 'Add text box' }).tap();
+    await expect(inline).toBeFocused();
+    await page.keyboard.insertText('First');
+    await page.getByRole('button', { name: 'Done editing text' }).tap();
+    await page.getByRole('button', { name: 'Close Text' }).tap();
+    const more = selectionBar(page).getByRole('button', { name: 'More actions' });
+    await selectionBar(page).getByRole('button', { name: 'Edit text' }).tap();
+    await expect(inline).toBeFocused();
+    await expect(inline).toHaveValue('First');
+    await page.keyboard.press('Escape');
+    await selectionBar(page).getByRole('button', { name: 'Duplicate' }).tap();
+    await expect(inline).toHaveCount(0);
+    await more.tap();
+    await page.getByRole('menuitem', { name: 'Layers', exact: true }).tap();
+    const layers = sheetRegion(page, 'Layers');
+    await expect(layers.getByRole('button', { name: 'Select', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await layers.getByRole('option').last().tap();
+    await expect(selectionBar(page).getByLabel('Selected: 2 layers')).toBeVisible();
+    await selectionBar(page).getByRole('button', { name: 'Delete' }).tap();
+    await expect(layers.getByText('Empty slide')).toBeVisible();
+  });
+
   test('fresh profile shows the mobile home and "Create carousel" opens the mobile editor', async ({ page }) => {
 
     await test.step('Mobile home instead of the desktop landing page', async () => {
@@ -215,6 +322,7 @@ test.describe('mobile editor', () => {
     await createCarousel(page);
     await dockTab(page, 'Text').tap();
     await page.getByRole('button', { name: 'Add text box', exact: true }).tap();
+    await expect(page.getByRole('textbox', { name: 'Edit text', exact: true })).toBeFocused();
     await page.getByRole('button', { name: 'Close Text', exact: true }).tap();
     const point = await page.evaluate(async () => {
       const Konva = (window as unknown as Window & { Konva: typeof import('konva').default }).Konva;
@@ -235,7 +343,7 @@ test.describe('mobile editor', () => {
     await page.getByRole('button', { name: 'Done editing text', exact: true }).tap();
     await expect(inline).toHaveCount(0);
     await page.setViewportSize({ width: 393, height: 852 });
-    await selectionBar(page).getByRole('button', { name: 'Edit', exact: true }).tap();
+    await selectionBar(page).getByRole('button', { name: 'Style', exact: true }).tap();
     const content = page.getByRole('textbox', { name: 'Text content', exact: true });
     await expect(content).toHaveValue('Edited on the canvas');
     await content.tap();
@@ -251,7 +359,7 @@ test.describe('mobile editor', () => {
     await expect(content).toHaveValue('Edited in properties café');
     await page.getByRole('button', { name: 'Close Text', exact: true }).tap();
     await page.setViewportSize({ width: 393, height: 852 });
-    await selectionBar(page).getByRole('button', { name: 'Edit', exact: true }).tap();
+    await selectionBar(page).getByRole('button', { name: 'Style', exact: true }).tap();
     await expect(content).toHaveValue('Edited in properties café');
   });
 
@@ -276,7 +384,8 @@ test.describe('mobile editor', () => {
     await expect.poll(frame).not.toBeNull();
     const original = (await frame())!;
     await page.touchscreen.tap(original.x, original.y);
-    await selectionBar(page).getByRole('button', { name: 'Edit', exact: true }).tap();
+    await selectionBar(page).getByRole('button', { name: 'Style', exact: true }).tap();
+    await page.getByRole('tab', { name: 'Layout', exact: true }).tap();
     const x = page.getByRole('spinbutton', { name: 'X position', exact: true });
     // Moving beyond one slide width keeps the layer's document owner on slide 1.
     // Set up that position through the inspector, without changing slide ownership.
@@ -314,7 +423,9 @@ test.describe('mobile editor', () => {
     await page.getByRole('button', { name: 'Done editing text', exact: true }).tap();
     await page.setViewportSize({ width: 393, height: 852 });
     await expect.poll(() => page.getByTestId('canvas-scroll').evaluate((el) => el.scrollLeft)).toBeCloseTo(start.scroll, 0);
-    await selectionBar(page).getByRole('button', { name: 'Edit', exact: true }).tap();
+    await selectionBar(page).getByRole('button', { name: 'Style', exact: true }).tap();
+    // The inspector reopens on the tab it was left on.
+    await page.getByRole('tab', { name: 'Text', exact: true }).tap();
     await expect(page.getByRole('textbox', { name: 'Text content', exact: true })).toHaveValue('Edited on slide two');
     await page.getByRole('button', { name: 'Close Text', exact: true }).tap();
 
@@ -741,10 +852,17 @@ test.describe('mobile editor', () => {
       await expect(projectSheet.getByRole('button', { name: 'Restore backup', exact: true })).toBeVisible();
       await page.getByLabel('Project name', { exact: true }).fill('Beach trip');
       await expect(page.getByRole('button', { name: 'Project settings: Beach trip', exact: true })).toBeVisible();
+      // Slide sizes stay folded away until asked for.
+      const square = projectSheet.getByRole('radio', { name: /^IG Square/ });
+      await expect(square).toHaveCount(0);
+      const size = projectSheet.getByRole('button', { name: /^Slide size/ });
+      await size.tap();
+      await square.tap();
+      await expect(size).toContainText('1080 × 1080');
     });
 
-    await test.step('Back to projects lists the renamed project', async () => {
-      await page.getByRole('button', { name: 'Back to projects', exact: true }).tap();
+    await test.step('The top bar leads back to the renamed project', async () => {
+      await page.getByRole('button', { name: 'Projects', exact: true }).tap();
       await expect(page.getByRole('heading', { name: 'Recent projects' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Open Beach trip', exact: true })).toBeVisible();
     });
@@ -821,11 +939,112 @@ test.describe('mobile editor', () => {
       await expect(preview).toHaveCount(0);
     });
 
-    await test.step('The back button closes the preview', async () => {
-      const preview = await openPreview();
+    await test.step('Escape and the back button return to Export', async () => {
+      const previewButton = page.getByRole('dialog', { name: 'Export', exact: true }).getByRole('button', { name: 'Preview on phone', exact: true });
+      await expect(previewButton).toBeFocused();
+      await previewButton.tap();
+      const preview = page.getByRole('dialog', { name: 'Phone preview', exact: true });
       await preview.getByRole('button', { name: 'Close preview', exact: true }).tap();
       await expect(preview).toHaveCount(0);
+      await expect(previewButton).toBeFocused();
     });
+  });
+
+  test('an empty first slide offers Add photos and Choose a grid without blocking the canvas', async ({ page }) => {
+    await createCarousel(page);
+    const quick = page.getByRole('group', { name: 'Start this slide' });
+    await quick.getByRole('button', { name: 'Choose a grid' }).tap();
+    await expect(sheetRegion(page, 'Grids')).toBeVisible();
+    await expect(quick).toHaveCount(0);
+    await dockTab(page, 'Grids').tap();
+    await quick.getByRole('button', { name: 'Add photos' }).tap();
+    await expect(sheetRegion(page, 'Photos')).toBeVisible();
+    await dockTab(page, 'Photos').tap();
+    await expect(quick).toBeVisible();
+    // Only the buttons catch touches; the rest of the slide still belongs to the canvas.
+    const underneath = await quick.evaluate((group) => {
+      const box = group.querySelector('button')!.getBoundingClientRect();
+      return !!document.elementFromPoint(box.left + box.width / 2, box.top - 40)?.closest('.konvajs-content');
+    });
+    expect(underneath).toBe(true);
+    await addRectangle(page);
+    await expect(quick).toHaveCount(0);
+  });
+
+  test('More stays open for repeated stacking and alignment', async ({ page }) => {
+    await createCarousel(page);
+    await addRectangle(page);
+    for (let i = 0; i < 3; i++) await selectionBar(page).getByRole('button', { name: 'Duplicate', exact: true }).tap();
+    await selectionBar(page).getByRole('button', { name: 'More actions' }).tap();
+    const menu = page.getByRole('menu', { name: 'More actions' });
+    const rank = () => page.evaluate(async () => {
+      const [docs, sessions] = ['/src/editor/documentStore.ts', '/src/editor/sessionStore.ts'];
+      const { doc } = (await import(docs)).useDocumentStore.getState();
+      const session = (await import(sessions)).useEditorSession.getState();
+      const id = session.selectedLayerIds[0];
+      return { index: doc.slides[doc.slideOrder[0]].layerOrder.indexOf(id), x: doc.layers[id].x };
+    });
+    await expect(menu.getByRole('menuitem', { name: 'Bring to front' })).toBeDisabled();
+    await menu.getByRole('menuitem', { name: 'Backward', exact: true }).tap();
+    await menu.getByRole('menuitem', { name: 'Backward', exact: true }).tap();
+    expect((await rank()).index).toBe(1);
+    await menu.getByRole('menuitem', { name: 'Align left' }).tap();
+    expect((await rank()).x).toBe(0);
+    await expect(menu).toBeVisible();
+    await page.touchscreen.tap(20, 140);
+    await expect(menu).toHaveCount(0);
+  });
+
+  test('replacing a filled slide with a grid can be undone until the next edit', async ({ page }) => {
+    await createCarousel(page);
+    await addRectangle(page);
+    await selectionBar(page).getByRole('button', { name: 'Done' }).tap();
+    await dockTab(page, 'Grids').tap();
+    const grids = sheetRegion(page, 'Grids');
+    const pick = grids.getByTitle('Apply “2 × 2” grid', { exact: true });
+    const toast = page.getByRole('status').filter({ hasText: '“2 × 2” replaced 1 layer.' });
+    await pick.tap();
+    await expect(pick).toHaveAttribute('aria-current', 'true');
+    await toast.getByRole('button', { name: 'Undo' }).tap();
+    await expect(toast).toHaveCount(0);
+    await expect(pick).not.toHaveAttribute('aria-current', 'true');
+    await pick.tap();
+    await expect(toast).toBeVisible();
+    await grids.getByRole('button', { name: /Edit this slide’s spacing/ }).tap();
+    const gap = sheetRegion(page, 'Slide design').getByRole('slider', { name: 'Gap' });
+    await gap.press('ArrowRight');
+    await expect(toast).toHaveCount(0);
+  });
+
+  test('a phone on its side moves the slides into a column beside a taller canvas', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await createCarousel(page);
+    for (let i = 0; i < 6; i++) await addSlideButton(page).tap();
+    const strip = page.locator('.mobile-strip');
+    const boxes = async () => ({ strip: (await strip.boundingBox())!, canvas: (await page.getByTestId('canvas-scroll').boundingBox())! });
+    const { strip: column, canvas } = await boxes();
+    expect(column.x).toBeGreaterThanOrEqual(canvas.x + canvas.width);
+    expect(canvas.height).toBeGreaterThan(320);
+    const active = page.getByRole('button', { name: 'Slide 7, selected. Tap for slide actions', exact: true });
+    await expect(active).toBeInViewport({ ratio: 1 });
+    await active.tap();
+    const menu = page.getByRole('menu', { name: 'Slide actions' });
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    const menuBox = (await menu.boundingBox())!;
+    expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(column.x);
+    await menu.getByRole('menuitem', { name: 'Slide design' }).tap();
+    await expect(sheetRegion(page, 'Slide design')).toBeVisible();
+    await expect(strip).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Expand Slide design' })).toBeHidden();
+  });
+
+  test('a full sheet leaves room for the canvas and its handles', async ({ page }) => {
+    await createCarousel(page);
+    await addRectangle(page);
+    await selectionBar(page).getByRole('button', { name: 'Edit', exact: true }).tap();
+    await page.getByRole('button', { name: 'Expand Shape', exact: true }).tap();
+    await expect(sheetRegion(page, 'Shape')).toHaveAttribute('data-detent', 'full');
+    await expect.poll(async () => Math.round((await page.getByTestId('canvas-scroll').boundingBox())!.height)).toBeGreaterThanOrEqual(160);
   });
 
   test('the phone preview opens straight into immersive view in landscape and restores feed in portrait', async ({ page }) => {

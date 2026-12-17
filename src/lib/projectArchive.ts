@@ -2,7 +2,7 @@ import { BlobReader, BlobWriter, TextReader, TextWriter, ZipReader, ZipWriter } 
 import type { AssetMeta, ProjectDocumentV2 } from '@/types';
 import { assetRepository } from '@/assets/indexeddb/IndexedDbAssetRepository';
 import { id } from './nano';
-import { writeProject } from '@/storage/database';
+import { readSavedProject, writeProject, type StoredProjectSummary } from '@/storage/database';
 import { validateProject } from './validateProject';
 
 interface ArchivedAsset {
@@ -13,19 +13,37 @@ interface ArchivedAsset {
 }
 interface Manifest { kind: 'open-scrl-project'; version: 1; document: ProjectDocumentV2; assets: ArchivedAsset[] }
 const MAX_BYTES = 1024 * 1024 * 1024;
+const MAX_ASSETS = 1000;
+const MAX_ENTRIES = 4000;
+const MAX_MANIFEST_BYTES = 8 * 1024 * 1024;
 export async function checksum(blob: Blob) {
   const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
   return [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, '0')).join('');
 }
+export async function backupProject(project: StoredProjectSummary): Promise<void> {
+  const doc = await readSavedProject(project.id);
+  const blob = await createProjectArchive(doc);
+  const { downloadBlob } = await import('@/export/ExportController');
+  downloadBlob(blob, `${doc.name.replace(/[^a-z0-9-_]+/gi, '_') || 'post'}.openscrl`);
+}
+
 export async function createProjectArchive(doc: ProjectDocumentV2): Promise<Blob> {
   validateProject(doc);
   const snapshot = structuredClone(doc);
   const metadata = await assetRepository.listMetadata(doc.id);
+  if (metadata.length > MAX_ASSETS) throw new Error(`Project backups support up to ${MAX_ASSETS} media files.`);
   const referenced = new Set(Object.values(doc.layers).flatMap((layer) => layer.kind === 'image' && layer.assetId ? [layer.assetId] : []));
   for (const slide of Object.values(doc.slides)) if (slide.background.kind === 'image' && slide.background.assetId) referenced.add(slide.background.assetId);
   for (const assetId of referenced) if (!metadata.some((meta) => meta.id === assetId)) throw new Error('A used photo is missing. Restore it before making a backup.');
   const writer = new ZipWriter(new BlobWriter('application/zip'), { useWebWorkers: false });
   const assets: ArchivedAsset[] = [];
+  let totalBytes = 0;
+  let entryCount = 1; // Reserve 1 entry for project.json.
+  const account = (bytes: number) => {
+    entryCount += 1;
+    totalBytes += bytes;
+    if (entryCount > MAX_ENTRIES || totalBytes > MAX_BYTES) throw new Error('Project backups must be smaller than 1 GB.');
+  };
   try {
     for (const [i, meta] of metadata.entries()) {
       const preview = await assetRepository.readOriginal(meta.id);
@@ -33,13 +51,25 @@ export async function createProjectArchive(doc: ProjectDocumentV2): Promise<Blob
       const thumb = await assetRepository.readThumbnail(meta.id);
       if (!preview || !source || !thumb) throw new Error(`“${meta.sourceName || meta.name}” is missing from storage. The backup was not created.`);
       const record: ArchivedAsset = { id: meta.id, name: meta.name, mime: meta.mime, width: meta.width, height: meta.height, mediaKind: meta.mediaKind, duration: meta.duration, preview: `media/${i}/preview`, thumbnail: `media/${i}/thumbnail`, sourceMime: meta.sourceMime, sourceName: meta.sourceName, checksum: await checksum(source), previewChecksum: await checksum(preview) };
+      account(preview.size);
       await writer.add(record.preview, new BlobReader(preview), { level: 0 });
+      account(thumb.size);
       await writer.add(record.thumbnail, new BlobReader(thumb), { level: 0 });
-      if (meta.sourceKey) { record.source = `media/${i}/original`; await writer.add(record.source, new BlobReader(source), { level: 0 }); }
+      if (meta.sourceKey) {
+        account(source.size);
+        record.source = `media/${i}/original`;
+        await writer.add(record.source, new BlobReader(source), { level: 0 });
+      }
       assets.push(record);
     }
-    await writer.add('project.json', new TextReader(JSON.stringify({ kind: 'open-scrl-project', version: 1, document: snapshot, assets } satisfies Manifest)));
-    return await writer.close();
+    const manifestJson = JSON.stringify({ kind: 'open-scrl-project', version: 1, document: snapshot, assets } satisfies Manifest);
+    const manifestBytes = new TextEncoder().encode(manifestJson).byteLength;
+    if (manifestBytes > MAX_MANIFEST_BYTES) throw new Error('The project data is too large to back up.');
+    if (totalBytes + manifestBytes > MAX_BYTES) throw new Error('Project backups must be smaller than 1 GB.');
+    await writer.add('project.json', new TextReader(manifestJson));
+    const blob = await writer.close();
+    if (blob.size > MAX_BYTES) throw new Error('Project backups must be smaller than 1 GB.');
+    return blob;
   } catch (error) { await writer.close().catch(() => undefined); throw error; }
 }
 export async function restoreProjectArchive(archive: Blob): Promise<ProjectDocumentV2> {
@@ -50,11 +80,11 @@ export async function restoreProjectArchive(archive: Blob): Promise<ProjectDocum
   try {
     const entries = await reader.getEntries();
     const byName = new Map(entries.map((entry) => [entry.filename, entry]));
-    if (entries.length > 4000 || byName.size !== entries.length || entries.reduce((total, entry) => total + entry.uncompressedSize, 0) > MAX_BYTES) throw new Error('The project archive is too large or contains duplicate entries.');
+    if (entries.length > MAX_ENTRIES || byName.size !== entries.length || entries.reduce((total, entry) => total + entry.uncompressedSize, 0) > MAX_BYTES) throw new Error('The project archive is too large or contains duplicate entries.');
     const header = byName.get('project.json');
-    if (!header || header.directory || header.uncompressedSize > 8 * 1024 * 1024) throw new Error('This is not an Open-SCRL project backup.');
+    if (!header || header.directory || header.uncompressedSize > MAX_MANIFEST_BYTES) throw new Error('This is not an Open-SCRL project backup.');
     const manifest = JSON.parse(await header.getData!(new TextWriter())) as Manifest;
-    if (manifest.kind !== 'open-scrl-project' || manifest.version !== 1 || !Array.isArray(manifest.assets) || manifest.assets.length > 1000) throw new Error('This backup version is not supported.');
+    if (manifest.kind !== 'open-scrl-project' || manifest.version !== 1 || !Array.isArray(manifest.assets) || manifest.assets.length > MAX_ASSETS) throw new Error('This backup version is not supported.');
     validateProject(manifest.document);
     const ids = new Set<string>();
     const read = async (name: string, mime: string) => {

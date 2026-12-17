@@ -80,7 +80,12 @@ const focusSlideAt = (index: number) => {
   const id = order[Math.max(0, Math.min(order.length - 1, index))];
   if (id) session().focusSlide(id);
 };
-const zoomTo = (zoom: number) => session().setZoom(zoom);
+const zoomTo = (zoom: number) => useEditorView.getState().setUserZoom(zoom);
+const filledFrame = () => {
+  const layers = selectedLayers();
+  const frame = layers[0];
+  return layers.length === 1 && frame.kind === 'image' && frame.assetId ? frame : null;
+};
 
 export function nudgeSelected(dx: number, dy: number) {
   const ids = selectedLayers().filter((l) => !l.locked).map((l) => l.id);
@@ -128,6 +133,10 @@ export function buildActions(): Action[] {
     { id: 'redo', label: 'Redo', group: 'Edit', keys: [{ key: 'z', mod: true, shift: true, global: true }, { key: 'y', mod: true, global: true }], enabled: () => doc().future.length > 0, run: () => doc().redo() },
     { id: 'select-all', label: 'Select all layers', group: 'Edit', keys: [{ key: 'a', mod: true, shift: false }], keywords: 'everything', run: () => doc().selectAllLayers() },
     { id: 'duplicate-layer', label: 'Duplicate', group: 'Edit', keys: [{ key: 'd', mod: true }], keywords: 'copy layer', enabled: hasLayer, run: () => { doc().duplicateLayers(selection()); } },
+    { id: 'clear-photo', label: 'Clear photo', group: 'Edit', enabled: () => !!filledFrame(), run: () => {
+      const frame = filledFrame();
+      if (frame) doc().assignPhoto(frame.id, null);
+    } },
     { id: 'delete-layer', label: 'Delete', group: 'Edit', keys: [{ key: 'Delete' }, { key: 'Backspace' }], keywords: 'remove layer', enabled: hasLayer, run: () => doc().deleteLayers(selection()) },
     { id: 'toggle-lock', label: 'Lock / unlock', group: 'Edit', keywords: 'layer', enabled: hasLayer, run: () => toggleAll('locked') },
     { id: 'toggle-visible', label: 'Show / hide', group: 'Edit', keywords: 'layer', enabled: hasLayer, run: () => toggleAll('visible') },
@@ -167,7 +176,8 @@ export function buildActions(): Action[] {
     { id: 'wide-mode', label: 'Wide view', group: 'View', keys: [{ key: 'w', shift: false }], keywords: 'strip panorama whole carousel overview seamless', run: () => useEditorView.getState().setWideMode(!useEditorView.getState().wideMode) },
     { id: 'zoom-in', label: 'Zoom in', group: 'View', keys: [{ key: '=' }, { key: '+' }], run: () => zoomTo(session().zoom * 1.25) },
     { id: 'zoom-out', label: 'Zoom out', group: 'View', keys: [{ key: '-' }], run: () => zoomTo(session().zoom / 1.25) },
-    { id: 'zoom-fit', label: 'Zoom to fit', group: 'View', keys: [{ code: 'Digit1', shift: true }], run: () => zoomTo(session().fitZoom) },
+    { id: 'zoom-fit', label: 'Zoom to fit', group: 'View', keys: [{ code: 'Digit1', shift: true }], run: () => useEditorView.getState().resetToFit() },
+    { id: 'zoom-wide', label: 'Fit entire carousel', group: 'View', run: () => useEditorView.getState().setWideMode(true) },
     { id: 'zoom-100', label: 'Zoom to 100%', group: 'View', keys: [{ code: 'Digit0', shift: true }], run: () => zoomTo(1) },
     { id: 'toggle-panel', label: 'Show / hide side panel', group: 'View', keys: [{ key: '\\', mod: true }], run: () => session().setLeftPanelOpen(!session().leftPanelOpen) },
 

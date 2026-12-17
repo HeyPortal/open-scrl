@@ -10,6 +10,9 @@ interface SessionState {
   selectedLayerId: string | null;
   selectedLayerIds: string[];
   slideFocusRequest: number;
+  textEditRequest: { layerId: string; projectId: string } | null;
+  requestTextEdit: (layerId: string, projectId: string) => void;
+  clearTextEditRequest: () => void;
   zoom: number;
   /** Zoom that fits one slide in the canvas viewport; published by the canvas. */
   fitZoom: number;
@@ -18,7 +21,7 @@ interface SessionState {
   leftPanelOpen: boolean;
   saveStatus: SaveStatus;
   overlay: Overlay;
-  /** Incremented to ask the media panel to open its file picker. */
+  /** Pending picker requests are consumed together when the media panel mounts. */
   importRequest: number;
   /** Photo-grid gap and outer margin move together. UI-only; not saved in the project. */
   gridLinked: boolean;
@@ -53,6 +56,11 @@ export const useEditorSession = create<SessionState>((set) => ({
   selectedLayerId: null,
   selectedLayerIds: [],
   slideFocusRequest: 0,
+  textEditRequest: null,
+  requestTextEdit: (layerId, projectId) => set((state) => ({
+    textEditRequest: state.selectedLayerId === layerId && state.selectedLayerIds.length === 1 ? { layerId, projectId } : null,
+  })),
+  clearTextEditRequest: () => set({ textEditRequest: null }),
   zoom: 0.5,
   fitZoom: 0.5,
   scroll: { left: 0, top: 0 },
@@ -64,20 +72,21 @@ export const useEditorSession = create<SessionState>((set) => ({
   gridLinked: false,
   mediaSort: 'none',
   mediaShapes: [],
-  selectSlide: (selectedSlideId) => set({ selectedSlideId, selectedLayerId: null, selectedLayerIds: [] }),
+  selectSlide: (selectedSlideId) => set({ selectedSlideId, textEditRequest: null, selectedLayerId: null, selectedLayerIds: [] }),
   focusSlide: (selectedSlideId) => set((state) => ({
     selectedSlideId,
     selectedLayerId: null,
     selectedLayerIds: [],
+    textEditRequest: null,
     slideFocusRequest: state.slideFocusRequest + 1,
   })),
-  selectLayer: (selectedLayerId) => set({ selectedLayerId, selectedLayerIds: selectedLayerId === null ? [] : [selectedLayerId] }),
+  selectLayer: (selectedLayerId) => set({ selectedLayerId, textEditRequest: null, selectedLayerIds: selectedLayerId === null ? [] : [selectedLayerId] }),
   selectLayers: (ids, primaryId) => {
     const selectedLayerIds = [...new Set(ids)];
     const selectedLayerId = primaryId === null ? null : primaryId !== undefined && selectedLayerIds.includes(primaryId) ? primaryId : ids.at(-1) ?? null;
-    set({ selectedLayerIds, selectedLayerId });
+    set({ selectedLayerIds, selectedLayerId, textEditRequest: null });
   },
-  resetSelection: (selectedSlideId = '') => set({ selectedSlideId, selectedLayerId: null, selectedLayerIds: [] }),
+  resetSelection: (selectedSlideId = '') => set({ selectedSlideId, importRequest: 0, textEditRequest: null, selectedLayerId: null, selectedLayerIds: [] }),
   setZoom: (zoom) => set({ zoom: clampZoom(zoom) }),
   setFitZoom: (fitZoom) => set({ fitZoom: clampZoom(fitZoom) }),
   setScroll: (scroll) => set({ scroll }),

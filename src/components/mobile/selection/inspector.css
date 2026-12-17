@@ -27,9 +27,47 @@
 .mobile-inspector section > .space-y-2\.5 > :not([hidden]) ~ :not([hidden]) {
   margin-top: 14px;
 }
-/* Header row of the layer, selection or slide (icon, name, quick actions). */
-.mobile-inspector > div > div:first-child {
-  padding: 12px 16px;
+/* Category tabs, pinned under the sheet title while the controls scroll. */
+.mobile-inspector-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  gap: 2px;
+  padding: 0 12px 6px;
+  border-bottom: 1px solid rgb(var(--c-line) / var(--c-line-alpha));
+  background: rgb(var(--c-bg-panel));
+}
+.mobile-inspector-tabs button {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 44px;
+  border-radius: var(--radius-control);
+  color: rgb(var(--c-ink-dim));
+  font-size: 14px;
+  font-weight: 500;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.mobile-inspector-tabs button:active {
+  background: rgb(var(--c-bg-hover) / .6);
+}
+.mobile-inspector-tabs button[aria-selected='true'] {
+  background: rgb(var(--c-accent-soft) / var(--c-accent-soft-alpha));
+  color: rgb(var(--c-accent));
+}
+.mobile-inspector-tabs button:focus-visible {
+  outline-offset: -2px;
+}
+/* Layer name with lock and hide. */
+.mobile-inspector .insp-touch-header {
+  padding: 12px 10px 0 16px;
+}
+.mobile-inspector .insp-group-link {
+  margin: 4px 0 -8px -8px;
+}
+/* Header row of a selection of several layers (icon, count, lock and hide). */
+.mobile-inspector [role='tabpanel'] > div > div:first-child:not(.insp-touch-header) {
+  padding: 12px 10px 12px 16px;
   gap: 10px;
 }
 .mobile-inspector .section-title {

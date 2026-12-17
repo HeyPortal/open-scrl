@@ -75,4 +75,27 @@ describe('portable projects and original preservation', () => {
     await reader.close();
     await expect(restoreProjectArchive(await writer.close())).rejects.toThrow('integrity check');
   });
+
+  it('enforces the 1,000-asset restore limit during backup creation', async () => {
+    const doc = presetDocument(format);
+    const spy = vi.spyOn(assetRepository, 'listMetadata').mockResolvedValue(
+      Array.from({ length: 1001 }, (_, i) => ({
+        id: `asset-${i}`,
+        name: `photo-${i}.jpg`,
+        mime: 'image/jpeg',
+        width: 100,
+        height: 100,
+        size: 10,
+        hash: `hash-${i}`,
+        blobKey: `blob-${i}`,
+        thumbnailKey: `thumb-${i}`,
+        createdAt: 0,
+      })),
+    );
+    try {
+      await expect(createProjectArchive(doc)).rejects.toThrow('1000');
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

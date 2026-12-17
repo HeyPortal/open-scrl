@@ -17,7 +17,7 @@ export interface Toast {
 
 interface ToastState {
   toasts: Toast[];
-  addToast: (message: string, kind?: ToastKind, action?: ToastAction) => void;
+  addToast: (message: string, kind?: ToastKind, action?: ToastAction) => string;
   removeToast: (toastId: string) => void;
 }
 
@@ -31,6 +31,7 @@ export const useToasts = create<ToastState>((set) => ({
     window.setTimeout(() => {
       useToasts.getState().removeToast(toast.id);
     }, action ? 8000 : 3200);
+    return toast.id;
   },
 
   removeToast: (toastId) => {

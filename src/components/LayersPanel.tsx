@@ -16,6 +16,8 @@ import {
   Eye,
   EyeOff,
   GripVertical,
+  MoreHorizontal,
+  PencilLine,
   Group as GroupIcon,
   Image as ImageIcon,
   Layers,
@@ -34,7 +36,7 @@ import { useEditorSession } from '@/editor/sessionStore';
 import { isMac } from '@/app/actions';
 import type { Layer } from '@/types';
 import { EmptyState } from './ui';
-import { useContextMenu } from './Menu';
+import { useContextMenu, type MenuEntry } from './Menu';
 import { layerMenu } from '@/app/menus';
 import { useAssets } from '@/store/assets';
 
@@ -74,8 +76,8 @@ type PanelLayout = 'sidebar' | 'sheet';
 
 /** Desktop row buttons stay 24 px; the pseudo-element widens the hit area to 28 px by the full 32 px row. */
 const DESKTOP_SIZE = '!h-6 !w-6 relative after:absolute after:-inset-x-0.5 after:-inset-y-1';
-/** Sheet row buttons draw at 40 px and hit at 44 px, so five actions still leave the name room. */
-const SHEET_SIZE = '!h-10 !w-10 relative after:absolute after:-inset-0.5';
+/** Sheet rows keep two 44 px buttons, visibility and More, so the name gets the rest of the row. */
+const SHEET_SIZE = '!h-11 !w-11';
 
 function RowShell({ id, selected, partly, depth, onClick, onContextMenu, children, label, layout }: {
   id: string;
@@ -91,22 +93,21 @@ function RowShell({ id, selected, partly, depth, onClick, onContextMenu, childre
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
   const style = { transform: CSS.Transform.toString(transform), transition, zIndex: isDragging ? 10 : undefined };
   const sheet = layout === 'sheet';
-  // Touch has no hover, so the selected row keeps its actions in view.
-  const hoverOnly = sheet ? (selected ? 'flex' : 'hidden') : 'hidden group-hover:flex group-focus-within:flex';
+  const hoverOnly = 'hidden group-hover:flex group-focus-within:flex';
   const handle = (
     <button
       {...attributes}
       {...listeners}
-      className={`flex shrink-0 cursor-grab touch-none items-center justify-center text-ink-faint hover:text-ink active:cursor-grabbing ${sheet ? 'h-11 w-7' : 'h-8 w-5'}`}
+      className={`flex shrink-0 cursor-grab touch-none items-center justify-center text-ink-faint hover:text-ink active:cursor-grabbing ${sheet ? 'h-11 w-11' : 'h-8 w-5'}`}
       aria-label={`Reorder ${label}`}
     >
-      <GripVertical size={sheet ? 16 : 13} />
+      <GripVertical size={sheet ? 18 : 13} />
     </button>
   );
   return (
     <div ref={setNodeRef} style={style} className={sheet ? 'px-2' : 'px-1.5'}>
       <div
-        className={`layer-row group relative flex items-center gap-1.5 pl-0.5 pr-0.5 transition-colors ${sheet ? 'min-h-[52px] rounded-xl text-[14px]' : 'h-8 rounded-md text-xs'} ${
+        className={`layer-row group relative flex items-center pl-0.5 pr-0.5 transition-colors ${sheet ? 'min-h-[52px] gap-1 rounded-xl text-[14px]' : 'h-8 gap-1.5 rounded-md text-xs'} ${
           selected ? 'bg-accent-soft' : partly ? 'bg-accent/[0.07] hover:bg-bg-hover' : 'hover:bg-bg-hover'
         } ${isDragging ? 'bg-bg-overlay shadow-lift' : ''}`}
         style={{ paddingLeft: depth ? 14 : undefined }}
@@ -122,27 +123,50 @@ function RowShell({ id, selected, partly, depth, onClick, onContextMenu, childre
   );
 }
 
-function ToggleButtons({ locked, visible, hoverOnly, onLock, onVisible, layout }: { locked: boolean; visible: boolean; hoverOnly: string; onLock: () => void; onVisible: () => void; layout: PanelLayout }) {
-  const sheet = layout === 'sheet';
-  const size = sheet ? SHEET_SIZE : DESKTOP_SIZE;
-  const icon = sheet ? 18 : 13;
+function ToggleButtons({ locked, visible, hoverOnly, onLock, onVisible }: { locked: boolean; visible: boolean; hoverOnly: string; onLock: () => void; onVisible: () => void }) {
   return (
     <>
       <button
-        className={`icon-btn ${size} ${locked ? '!text-ink' : `${sheet ? '' : hoverOnly} text-ink-faint`}`}
+        className={`icon-btn ${DESKTOP_SIZE} ${locked ? '!text-ink' : `${hoverOnly} text-ink-faint`}`}
         title={locked ? 'Unlock' : 'Lock'}
         aria-label={locked ? 'Unlock' : 'Lock'}
         onClick={(e) => { e.stopPropagation(); onLock(); }}
       >
-        {locked ? <Lock size={icon} /> : <LockOpen size={icon} />}
+        {locked ? <Lock size={13} /> : <LockOpen size={13} />}
       </button>
       <button
-        className={`icon-btn ${size} ${visible ? '' : '!text-ink'}`}
+        className={`icon-btn ${DESKTOP_SIZE} ${visible ? '' : '!text-ink'}`}
         title={visible ? 'Hide' : 'Show'}
         aria-label={visible ? 'Hide' : 'Show'}
         onClick={(e) => { e.stopPropagation(); onVisible(); }}
       >
-        {visible ? <Eye size={icon} /> : <EyeOff size={icon} />}
+        {visible ? <Eye size={13} /> : <EyeOff size={13} />}
+      </button>
+    </>
+  );
+}
+
+/** The end of a phone row: a lock badge only when it matters, visibility, and everything else behind More. */
+function SheetRowActions({ name, locked, visible, onVisible, items }: { name: string; locked: boolean; visible: boolean; onVisible: () => void; items: MenuEntry[] }) {
+  const openMenu = useContextMenu((s) => s.open);
+  return (
+    <>
+      {locked && <span className="flex shrink-0 text-ink-dim" role="img" aria-label="Locked"><Lock size={14} aria-hidden /></span>}
+      <button type="button" className={`icon-btn ${SHEET_SIZE} ${visible ? '' : '!text-ink'}`} aria-label={visible ? 'Hide' : 'Show'} onClick={(e) => { e.stopPropagation(); onVisible(); }}>
+        {visible ? <Eye size={18} aria-hidden /> : <EyeOff size={18} aria-hidden />}
+      </button>
+      <button
+        type="button"
+        className={`icon-btn ${SHEET_SIZE}`}
+        aria-label={`Actions for ${name}`}
+        aria-haspopup="menu"
+        onClick={(e) => {
+          e.stopPropagation();
+          const rect = e.currentTarget.getBoundingClientRect();
+          openMenu(rect.right - 220, rect.bottom + 4, items, `Actions for ${name}`, e.currentTarget);
+        }}
+      >
+        <MoreHorizontal size={20} aria-hidden />
       </button>
     </>
   );
@@ -157,8 +181,6 @@ function LayerRow({ row, selected, partly, onSelect, onEdit, layout }: {
   layout: PanelLayout;
 }) {
   const sheet = layout === 'sheet';
-  const size = sheet ? SHEET_SIZE : DESKTOP_SIZE;
-  const icon = sheet ? 18 : 13;
   const layer = row.layer;
   const toggleVisible = useEditor((s) => s.toggleVisible);
   const toggleLocked = useEditor((s) => s.toggleLocked);
@@ -221,20 +243,39 @@ function LayerRow({ row, selected, partly, onSelect, onEdit, layout }: {
             </button>
           )}
 
-          <div className={`shrink-0 items-center ${hoverOnly}`}>
-            <button className={`icon-btn ${size}`} title="Duplicate" aria-label="Duplicate" onClick={(e) => { e.stopPropagation(); duplicateLayers([layer.id]); }}>
-              <Copy size={icon} />
-            </button>
-            <button className={`icon-btn ${size} danger-hover`} title="Delete" aria-label="Delete" onClick={(e) => { e.stopPropagation(); deleteLayers([layer.id]); }}>
-              <Trash2 size={icon} />
-            </button>
-            {selected && (
-              <button className={`icon-btn ${size}`} title="Edit properties" aria-label="Edit properties" onClick={(e) => { e.stopPropagation(); onEdit(); }}>
-                <SlidersHorizontal size={icon} />
-              </button>
-            )}
-          </div>
-          <ToggleButtons layout={layout} locked={layer.locked} visible={layer.visible} hoverOnly={hoverOnly} onLock={() => toggleLocked(layer.id)} onVisible={() => toggleVisible(layer.id)} />
+          {sheet ? (
+            <SheetRowActions
+              name={layer.name}
+              locked={layer.locked}
+              visible={layer.visible}
+              onVisible={() => toggleVisible(layer.id)}
+              items={[
+                { label: 'Edit properties', icon: <SlidersHorizontal size={17} aria-hidden />, onSelect: () => { useEditorSession.getState().selectLayers([layer.id], layer.id); onEdit(); } },
+                { label: 'Rename', icon: <PencilLine size={17} aria-hidden />, onSelect: () => setEditing(true) },
+                { label: 'Duplicate', icon: <Copy size={17} aria-hidden />, onSelect: () => { duplicateLayers([layer.id]); } },
+                { label: layer.locked ? 'Unlock' : 'Lock', icon: layer.locked ? <LockOpen size={17} aria-hidden /> : <Lock size={17} aria-hidden />, onSelect: () => toggleLocked(layer.id) },
+                { separator: true },
+                { label: 'Delete', icon: <Trash2 size={17} aria-hidden />, danger: true, onSelect: () => deleteLayers([layer.id]) },
+              ]}
+            />
+          ) : (
+            <>
+              <div className={`shrink-0 items-center ${hoverOnly}`}>
+                <button className={`icon-btn ${DESKTOP_SIZE}`} title="Duplicate" aria-label="Duplicate" onClick={(e) => { e.stopPropagation(); duplicateLayers([layer.id]); }}>
+                  <Copy size={13} />
+                </button>
+                <button className={`icon-btn ${DESKTOP_SIZE} danger-hover`} title="Delete" aria-label="Delete" onClick={(e) => { e.stopPropagation(); deleteLayers([layer.id]); }}>
+                  <Trash2 size={13} />
+                </button>
+                {selected && (
+                  <button className={`icon-btn ${DESKTOP_SIZE}`} title="Edit properties" aria-label="Edit properties" onClick={(e) => { e.stopPropagation(); onEdit(); }}>
+                    <SlidersHorizontal size={13} />
+                  </button>
+                )}
+              </div>
+              <ToggleButtons locked={layer.locked} visible={layer.visible} hoverOnly={hoverOnly} onLock={() => toggleLocked(layer.id)} onVisible={() => toggleVisible(layer.id)} />
+            </>
+          )}
         </>
       )}
     </RowShell>
@@ -251,8 +292,6 @@ function GroupRow({ row, selected, partly, collapsed, onToggleCollapsed, onSelec
   layout: PanelLayout;
 }) {
   const sheet = layout === 'sheet';
-  const size = sheet ? SHEET_SIZE : DESKTOP_SIZE;
-  const icon = sheet ? 18 : 13;
   const updateLayers = useEditor((s) => s.updateLayers);
   const ungroupLayers = useEditor((s) => s.ungroupLayers);
   const deleteLayers = useEditor((s) => s.deleteLayers);
@@ -281,7 +320,7 @@ function GroupRow({ row, selected, partly, collapsed, onToggleCollapsed, onSelec
         <>
           {handle}
           <button
-            className={`flex shrink-0 items-center justify-center text-ink-faint hover:text-ink ${sheet ? '-ml-2 h-10 w-7' : '-ml-1 h-8 w-4 relative after:absolute after:-inset-x-1'}`}
+            className={`flex shrink-0 items-center justify-center text-ink-faint hover:text-ink ${sheet ? '-ml-2 h-11 w-9' : '-ml-1 h-8 w-4 relative after:absolute after:-inset-x-1'}`}
             aria-label={collapsed ? 'Expand group' : 'Collapse group'}
             aria-expanded={!collapsed}
             onClick={(e) => { e.stopPropagation(); onToggleCollapsed(); }}
@@ -294,15 +333,32 @@ function GroupRow({ row, selected, partly, collapsed, onToggleCollapsed, onSelec
           <span className={`min-w-0 flex-1 truncate pl-1 ${visible ? 'text-ink' : 'text-ink-faint line-through'} ${selected ? 'font-medium' : ''}`}>
             Group <span className="tabular-nums text-ink-faint">· {row.members.length}</span>
           </span>
-          <div className={`shrink-0 items-center ${hoverOnly}`}>
-            <button className={`icon-btn ${size}`} title="Ungroup" aria-label="Ungroup" onClick={(e) => { e.stopPropagation(); ungroupLayers(ids); }}>
-              <Ungroup size={icon} />
-            </button>
-            <button className={`icon-btn ${size} danger-hover`} title="Delete group" aria-label="Delete group" onClick={(e) => { e.stopPropagation(); deleteLayers(ids); }}>
-              <Trash2 size={icon} />
-            </button>
-          </div>
-          <ToggleButtons layout={layout} locked={locked} visible={visible} hoverOnly={hoverOnly} onLock={() => setAll({ locked: !locked })} onVisible={() => setAll({ visible: !visible })} />
+          {sheet ? (
+            <SheetRowActions
+              name="group"
+              locked={locked}
+              visible={visible}
+              onVisible={() => setAll({ visible: !visible })}
+              items={[
+                { label: 'Ungroup', icon: <Ungroup size={17} aria-hidden />, onSelect: () => ungroupLayers(ids) },
+                { label: locked ? 'Unlock' : 'Lock', icon: locked ? <LockOpen size={17} aria-hidden /> : <Lock size={17} aria-hidden />, onSelect: () => setAll({ locked: !locked }) },
+                { separator: true },
+                { label: 'Delete group', icon: <Trash2 size={17} aria-hidden />, danger: true, onSelect: () => deleteLayers(ids) },
+              ]}
+            />
+          ) : (
+            <>
+              <div className={`shrink-0 items-center ${hoverOnly}`}>
+                <button className={`icon-btn ${DESKTOP_SIZE}`} title="Ungroup" aria-label="Ungroup" onClick={(e) => { e.stopPropagation(); ungroupLayers(ids); }}>
+                  <Ungroup size={13} />
+                </button>
+                <button className={`icon-btn ${DESKTOP_SIZE} danger-hover`} title="Delete group" aria-label="Delete group" onClick={(e) => { e.stopPropagation(); deleteLayers(ids); }}>
+                  <Trash2 size={13} />
+                </button>
+              </div>
+              <ToggleButtons locked={locked} visible={visible} hoverOnly={hoverOnly} onLock={() => setAll({ locked: !locked })} onVisible={() => setAll({ visible: !visible })} />
+            </>
+          )}
         </>
       )}
     </RowShell>

@@ -16,7 +16,94 @@
   box-shadow: var(--shadow-panel);
   backdrop-filter: blur(20px) saturate(140%);
 }
-.studio-mobile-shell .mobile-topbar { margin-top: 8px; padding-right: 4px; }
+/* No drop shadow: it fell on the canvas and tinted the top of white slides grey. The hairline border is enough. */
+.studio-mobile-shell .mobile-topbar { margin-top: 8px; padding-right: 4px; box-shadow: none; }
+
+/* Title: the project name with the save state in words under it. */
+.mobile-title { display: flex; align-items: flex-start; min-width: 0; }
+.mobile-title-name {
+  display: block; width: 100%; padding-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: 'Instrument Serif', ui-serif, Georgia, 'Times New Roman', serif;
+  font-size: 20px; font-weight: 400; font-synthesis: none; line-height: 23px; word-spacing: .04em;
+  color: rgb(var(--c-ink));
+}
+.mobile-title-status {
+  position: absolute; left: 7px; bottom: 4px; pointer-events: none;
+  font-size: 11px; font-weight: 500; line-height: 13px; white-space: nowrap;
+}
+/* Export is an icon in an accent circle until the phone is wide enough for its label beside a readable title. */
+.mobile-export-button {
+  display: flex; align-items: center; justify-content: center; gap: 6px; width: 36px; height: 36px; border-radius: 999px;
+  background: rgb(var(--c-accent)); color: rgb(var(--c-accent-ink)); font-size: 15px; font-weight: 600;
+  transition: background-color 150ms;
+}
+button:active > .mobile-export-button { background: rgb(var(--c-accent-hover)); }
+.mobile-export-label { display: none; }
+@media (min-width: 430px) {
+  .mobile-export-button { width: auto; padding: 0 14px 0 12px; }
+  .mobile-export-label { display: inline; }
+}
+
+/* Fit / Wide: only while the canvas is zoomed or in Wide view. */
+.mobile-view-pill {
+  position: absolute; top: 6px; right: 8px; z-index: 5; display: flex; padding: 0 3px; border-radius: 999px;
+  background: rgb(var(--c-bg-panel) / .94); border: 1px solid rgb(var(--c-line-strong) / var(--c-line-strong-alpha));
+  box-shadow: var(--shadow-soft); color: rgb(var(--c-ink)); font-size: 13px; font-weight: 600;
+}
+.mobile-view-pill button { display: flex; align-items: center; gap: 6px; min-width: 44px; height: 42px; padding: 0 11px; border-radius: 999px; }
+.mobile-view-pill button + button { border-left: 1px solid rgb(var(--c-line) / var(--c-line-alpha)); border-radius: 0 999px 999px 0; }
+.mobile-view-pill button[aria-pressed='true'] { color: rgb(var(--c-accent)); }
+.mobile-view-pill button:active { background: rgb(var(--c-bg-hover)); }
+
+/* First steps over a blank project. The layer itself ignores touches. */
+.mobile-quickstart {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  pointer-events: none; transition: opacity 120ms;
+}
+.mobile-quickstart button {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 176px; height: 48px; border-radius: 999px; pointer-events: auto;
+  background: rgb(var(--c-bg-panel)); color: rgb(var(--c-ink)); font-size: 15px; font-weight: 600;
+  box-shadow: inset 0 0 0 1px rgb(var(--c-line-strong) / var(--c-line-strong-alpha)), 0 6px 18px -8px rgb(var(--c-bg) / .55);
+  transition: background-color 150ms;
+}
+.mobile-quickstart button:active { background: rgb(var(--c-bg-hover)); }
+.mobile-quickstart .mobile-quickstart-primary { background: rgb(var(--c-accent)); color: rgb(var(--c-accent-ink)); box-shadow: 0 6px 18px -8px rgb(var(--c-bg) / .55); }
+.mobile-quickstart .mobile-quickstart-primary:active { background: rgb(var(--c-accent-hover)); }
+/* Pulling the first slide left to append one moves the page out from under the buttons. */
+.mobile-stage:has(.mobile-slide-append-preview) > .mobile-quickstart { opacity: 0; }
+
+/* Selection bar: kind chip, five fixed actions, Done. Columns are equal while every label fits, and a long label
+   borrows room from short ones on the narrowest phones instead of clipping. */
+.mobile-selbar-chip { width: 52px; }
+.mobile-selbar-actions { display: grid; flex: 1 1 0; min-width: 0; grid-template-columns: repeat(5, minmax(max-content, 1fr)); align-items: center; padding: 0 3px; }
+.mobile-selbar-done { width: 52px; }
+@media (max-width: 379px) {
+  .mobile-selbar-chip { width: 38px; }
+  .mobile-selbar-kind { display: none; }
+  .mobile-selbar-done { width: 46px; }
+}
+
+/* More actions: repeatable stack and align rows above one-shot commands. */
+.mobile-more {
+  position: absolute; left: -1px; right: -1px; bottom: calc(100% + 8px); padding: 6px; outline: none;
+  max-height: calc(100dvh - var(--mobile-topbar-h) - var(--mobile-dock-h) - 48px); overflow-y: auto; overscroll-behavior: contain;
+  background: rgb(var(--c-bg-panel) / .98); border: 1px solid rgb(var(--c-line) / .12); border-radius: var(--radius-panel); box-shadow: var(--shadow-lift);
+  animation: studio-pop 120ms cubic-bezier(.2, .8, .2, 1);
+}
+.mobile-more-row { display: grid; gap: 2px; padding: 2px; border-radius: var(--radius-control); background: rgb(var(--c-bg-inset) / .7); }
+.mobile-more-row + .mobile-more-row { margin-top: 6px; }
+.mobile-more-stack { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.mobile-more-align { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.mobile-more-row button {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; min-height: 44px; border-radius: 7px;
+  color: rgb(var(--c-ink)); font-size: 11px; font-weight: 500; line-height: 1; transition: background-color 120ms;
+}
+.mobile-more-stack button { min-height: 52px; }
+.mobile-more-row button:active { background: rgb(var(--c-bg-hover)); }
+.mobile-more-row button:disabled { opacity: .35; }
+.mobile-more-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 6px; margin-top: 6px; }
+.mobile-more-items .menu-item:active { background: rgb(var(--c-bg-hover)); }
+.mobile-more :focus-visible { outline-offset: -2px; }
 .studio-mobile-shell .mobile-dock { margin-bottom: 8px; border-radius: 20px; }
 .studio-mobile-shell .mobile-dock [role='tab'] { min-height: 44px; }
 /* The active tool sits on a soft lilac pill behind its icon instead of a bar on the island edge. Icon and label are lifted above the pill. */
@@ -49,6 +136,17 @@
   background: rgb(var(--c-bg-panel)); color: rgb(var(--c-ink)); font-size: 13px; line-height: 1.4;
   box-shadow: var(--shadow-soft);
 }
+/* Slide thumbnails: number on every tile, a play mark on moving ones and dots on the selected one, which opens a menu. */
+.mobile-slide-number, .mobile-slide-mark {
+  position: absolute; display: flex; align-items: center; justify-content: center; height: 16px; min-width: 16px; padding: 0 4px; border-radius: 999px;
+  background: rgb(0 0 0 / .62); color: #fff; font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; pointer-events: none;
+}
+.mobile-slide-number { left: 3px; bottom: 3px; }
+.mobile-slide-mark { right: 3px; padding: 0 3px; }
+.mobile-slide-play { top: 3px; }
+.mobile-slide-more { bottom: 3px; }
+[aria-current='true'] > .mobile-slide-number { background: rgb(var(--c-accent)); color: rgb(var(--c-accent-ink)); font-weight: 700; }
+.mobile-strip-scroller { height: var(--mobile-strip-h); }
 /* Thumbnails fade out under the island edges when the strip scrolls. */
 .studio-mobile-shell .mobile-strip > .no-scrollbar {
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 10px), transparent);
@@ -77,7 +175,7 @@
   .studio-mobile-shell .mobile-root {
     --mobile-topbar-h: calc(44px + env(safe-area-inset-top));
     --mobile-dock-h: calc(52px + env(safe-area-inset-bottom));
-    --mobile-strip-h: 56px;
+    --mobile-strip-w: 76px;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
@@ -96,15 +194,26 @@
   .studio-mobile-shell .mobile-dock [role='tab'] { flex: 1 1 0; }
   .studio-mobile-shell .mobile-dock [role='tab'] > span[aria-hidden] { width: 48px; }
   .studio-mobile-shell .mobile-selbar-row { flex-direction: column; height: 100%; }
-  .studio-mobile-shell .mobile-selbar-chip { width: auto; flex: 0 0 auto; padding: 8px 0 6px; border-right: 0; border-bottom: 1px solid rgb(var(--c-line) / var(--c-line-alpha)); }
-  .studio-mobile-shell .mobile-selbar-actions { flex-direction: column; flex: 1 1 0; gap: 2px; padding: 4px; }
-  .studio-mobile-shell .mobile-selbar-btn { height: auto; width: 100%; flex: 1 1 0; }
-  .studio-mobile-shell .mobile-selbar-done { border-left: 0; border-top: 1px solid rgb(var(--c-line) / var(--c-line-alpha)); padding: 6px; }
-  .studio-mobile-shell .mobile-selbar-done button { width: 100%; padding-left: 0; padding-right: 0; }
-  .studio-mobile-shell .mobile-strip { margin-top: 4px; }
+  .studio-mobile-shell .mobile-selbar-chip { width: auto; flex: 0 0 auto; padding: 4px 0; border-right: 0; border-bottom: 1px solid rgb(var(--c-line) / var(--c-line-alpha)); }
+  .studio-mobile-shell .mobile-selbar-kind { display: none; }
+  .studio-mobile-shell .mobile-selbar-actions { grid-template: repeat(5, minmax(0, 1fr)) / minmax(0, 1fr); align-items: stretch; min-height: 0; padding: 2px 3px; }
+  .studio-mobile-shell .mobile-selbar-btn { height: auto; width: 100%; gap: 3px; }
+  .studio-mobile-shell .mobile-selbar-btn svg { width: 20px; height: 20px; }
+  .studio-mobile-shell .mobile-selbar-done { width: auto; border-left: 0; border-top: 1px solid rgb(var(--c-line) / var(--c-line-alpha)); }
+  /* More opens beside the rail, over the canvas. */
+  .mobile-more { left: calc(100% + 8px); right: auto; top: 0; bottom: auto; width: 320px; max-height: 100%; }
+  /* Slides become a column at the right edge, which gives the canvas back the strip's height. */
+  .studio-mobile-shell .mobile-canvas-col { flex-direction: row; }
+  .studio-mobile-shell .mobile-strip { width: var(--mobile-strip-w); min-height: 0; margin: 0 8px 0 4px; }
+  .studio-mobile-shell .mobile-strip > .no-scrollbar {
+    flex-direction: column; width: 100%; height: 100%; padding: 10px 0; overflow: hidden auto;
+    -webkit-mask-image: linear-gradient(180deg, transparent, #000 10px, #000 calc(100% - 10px), transparent);
+    mask-image: linear-gradient(180deg, transparent, #000 10px, #000 calc(100% - 10px), transparent);
+  }
   .studio-mobile-shell .mobile-sheet { margin-top: 0; margin-left: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .studio-mobile-shell :is(.mobile-dock [role='tab'], .mobile-dock [role='tab'] > span[aria-hidden], [aria-label='Selection actions'] button, .mobile-sheet-handle) { transition-duration: 0ms; }
   .studio-mobile-shell .mobile-sheet-slot > .mobile-sheet { animation: none; }
+  .mobile-more { animation: none; }
 }

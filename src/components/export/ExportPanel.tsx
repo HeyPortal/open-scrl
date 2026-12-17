@@ -12,7 +12,7 @@ export function ExportPanel({ onDone }: { onDone: () => void }) {
   const {
     doc, state, settings, scope, setScope, toggle, selectAll, clearChosen,
     fileName, setFileName, animatedCount, checking, inspectionError, retryInspection,
-    capabilities, indexes, included, error, canShare, share, submit,
+    capabilities, indexes, included, error, busyElsewhere, canShare, share, submit,
     isHdr, hdrUnavailable, single, stillCount, videoCount, width, height, safe,
     downloadName, action, imagesLocked, kind, hdrSummary, hdrNote,
   } = useExportPlan();
@@ -75,7 +75,7 @@ export function ExportPanel({ onDone }: { onDone: () => void }) {
         <div className="export-progress"><span role="status">{state.progress}</span><div role="progressbar" aria-label="Export progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={state.fraction === null ? undefined : Math.round(state.fraction * 100)}><span style={state.fraction === null ? undefined : { width: `${Math.max(2, state.fraction * 100)}%` }} data-indeterminate={state.fraction === null} /></div></div>
         <button className="export-cancel" type="button" disabled={state.cancelling} onClick={state.cancel}>{state.cancelling ? 'Cancelling…' : 'Cancel export'}</button>
       </> : <div className="export-buttons">
-        <button className="export-submit" type="submit" disabled={checking || indexes.length === 0 || Boolean(inspectionError) || hdrUnavailable}>{checking ? <Loader2 size={17} className="animate-spin" aria-hidden /> : single ? <Download size={17} aria-hidden /> : <Package size={17} aria-hidden />}{action}</button>
+        <button className="export-submit" type="submit" disabled={busyElsewhere || checking || indexes.length === 0 || Boolean(inspectionError) || hdrUnavailable}>{checking ? <Loader2 size={17} className="animate-spin" aria-hidden /> : single ? <Download size={17} aria-hidden /> : <Package size={17} aria-hidden />}{busyElsewhere ? 'Another project is exporting…' : action}</button>
         <button className="export-preview" type="button" aria-label="Preview on phone" title="Preview on phone" onClick={() => { useEditorView.getState().setPreviewOpen(true); onDone(); }}><Smartphone size={18} aria-hidden /></button>
       </div>}
     </div>

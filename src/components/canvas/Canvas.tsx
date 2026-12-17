@@ -125,8 +125,9 @@ export function Canvas({ width, height, variant = 'desktop' }: { width: number; 
   const raf = useRef<number | null>(null);
   const pendingFocusDraw = useRef<{ x: number; y: number } | null>(null);
   const touch = useRef<{ x:number; y:number; distance:number; zoom:number; left:number; top:number } | null>(null);
-  // Mobile: the zoom the user pinched to (null = following the fit zoom), a scroll to apply once that zoom has rendered, and the last slide focus handled.
-  const userZoom = useRef<number | null>(null);
+  // Pinch and wheel gestures supply their own anchor. Explicit commands recenter the view.
+  const zoomRequest = useEditorView((s) => s.zoomRequest);
+  const lastZoomRequest = useRef(zoomRequest);
   const pendingScroll = useRef<{ left: number; top: number } | null>(null);
   const wheelZoom = useRef<number | null>(null);
   const focusKey = useRef('');
@@ -167,7 +168,14 @@ export function Canvas({ width, height, variant = 'desktop' }: { width: number; 
   // Most moves have no equal gap; skip the render when it stays empty.
   const showGaps = useCallback((next: GapMarker[]) => setGaps((prev) => prev.length || next.length ? next : prev), []);
   const [guideOffsetX, setGuideOffsetX] = useState(0);
-  const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const edit = useEditorSession((s) => s.textEditRequest);
+  const clearTextEdit = useEditorSession((s) => s.clearTextEditRequest);
+  const editingTextId = edit && edit.projectId === doc.id && activeProjectId === doc.id
+    && active?.kind === 'text' && active.id === edit.layerId && selectedIds.length === 1 ? active.id : null;
+  useLayoutEffect(() => {
+    if (edit && !editingTextId && useEditorSession.getState().textEditRequest === edit) clearTextEdit();
+  }, [edit, editingTextId, clearTextEdit]);
+  useLayoutEffect(() => () => clearTextEdit(), [clearTextEdit]);
   const [resizeSeams, setResizeSeams] = useState<{ x: number; y: number; height: number }[]>([]);
   const [marquee, setMarquee] = useState<Bounds | null>(null);
   // What a media drag would land on right now; hovering never changes the selection.
@@ -247,11 +255,14 @@ export function Canvas({ width, height, variant = 'desktop' }: { width: number; 
   const targetZoom = wideMode ? wideZoom : fitZoom;
   // Mobile: a zoom the user pinched to survives re-fits (the sheet opening or closing resizes the stage).
   const zoomRange = useMemo(() => mobile ? zoomLimits(fitZoom, wideZoom, MIN_ZOOM, MAX_ZOOM) : DESKTOP_ZOOM_RANGE, [mobile, fitZoom, wideZoom]);
-  const isCustomZoom = useCallback(() => mobile && userZoom.current !== null && Math.abs(userZoom.current - useEditorSession.getState().zoom) < 1e-4, [mobile]);
+  const isCustomZoom = useCallback(() => mobile && useEditorView.getState().isUserZoomed, [mobile]);
   useLayoutEffect(() => {
-    setFitZoom(targetZoom);
-    if (isCustomZoom()) { const kept = Math.max(zoomRange.min, Math.min(zoomRange.max, useEditorSession.getState().zoom)); userZoom.current = kept; setZoom(kept); } else setZoom(targetZoom);
-  }, [isCustomZoom, setFitZoom, setZoom, targetZoom, zoomRange]);
+    setFitZoom(fitZoom);
+    if (useEditorView.getState().isUserZoomed) {
+      setZoom(Math.max(zoomRange.min, Math.min(zoomRange.max, useEditorSession.getState().zoom)));
+    } else setZoom(targetZoom);
+  }, [fitZoom, setFitZoom, setZoom, targetZoom, zoomRange, zoomRequest]);
+  useLayoutEffect(() => () => useEditorView.getState().resetToFit(), [doc.id]);
   // Scroll for a new zoom or appended slide lands once the scroller has resized.
   useLayoutEffect(() => {
     const el = scrollRef.current; const pending = pendingScroll.current; if (!el || !pending) return;
@@ -282,15 +293,17 @@ export function Canvas({ width, height, variant = 'desktop' }: { width: number; 
     const key = `${selectedSlideId}:${slideFocusRequest}:${index}`;
     const geometryKey = `${originX}:${fmt.width}:${zoom}:${width}`;
     if (wheelZoom.current === zoom) { wheelZoom.current = null; focusKey.current = key; focusGeometryKey.current = geometryKey; return; }
+    const requested = lastZoomRequest.current !== zoomRequest;
+    lastZoomRequest.current = zoomRequest;
     const quiet = focusKey.current === key;
-    if (mobile && quiet && isCustomZoom()) { focusGeometryKey.current = geometryKey; return; }
-    if (mobile && quiet && focusGeometryKey.current === geometryKey) return;
+    if (mobile && !requested && quiet && isCustomZoom()) { focusGeometryKey.current = geometryKey; return; }
+    if (mobile && !requested && quiet && focusGeometryKey.current === geometryKey) return;
     if (!quiet) mobileViewSlide.current = selectedSlideId;
     focusKey.current = key;
     focusGeometryKey.current = geometryKey;
     const viewIndex = mobile ? doc.slideOrder.indexOf(mobileViewSlide.current) : index;
     const center = originX + ((viewIndex < 0 ? index : viewIndex) + .5) * fmt.width * zoom;
-    el.scrollTo({ left: Math.max(0, center - el.clientWidth / 2), behavior: 'auto' });
+    el.scrollTo({ left: Math.max(0, center - el.clientWidth / 2), ...(requested ? { top: Math.max(0, (el.scrollHeight - el.clientHeight) / 2) } : {}), behavior: 'auto' });
     if (raf.current !== null) { cancelAnimationFrame(raf.current); raf.current = null; }
     const position = { left: el.scrollLeft, top: el.scrollTop };
     scrollPosition.current = position;
@@ -298,7 +311,7 @@ export function Canvas({ width, height, variant = 'desktop' }: { width: number; 
     pendingFocusDraw.current = nextOffset;
     setViewportOffset(nextOffset);
     updateVisible();
-  }, [centeredY, doc.slideOrder, fmt.width, isCustomZoom, mobile, originX, selectedSlideId, slideFocusRequest, updateVisible, width, zoom]);
+  }, [centeredY, doc.slideOrder, fmt.width, isCustomZoom, mobile, originX, selectedSlideId, slideFocusRequest, updateVisible, width, zoom, zoomRequest]);
 
   useLayoutEffect(() => {
     const pending = pendingFocusDraw.current;
@@ -312,25 +325,21 @@ export function Canvas({ width, height, variant = 'desktop' }: { width: number; 
   // Mobile touch gestures live in useTouchGestures; this is the part of the canvas they drive.
   useLayoutEffect(() => {
     const geometry = { width, height, deckWidth, centreWidth, slideHeight: fmt.height, padding: PADDING };
-    const rememberViewSlide = (z: number, left: number) => {
-      mobileViewSlide.current = doc.slideOrder[slideIndexAtCentre(geometry, z, left, fmt.width, doc.slideOrder.length)];
+    const rememberViewSlide = (z: number, left: number, view = geometry) => {
+      mobileViewSlide.current = doc.slideOrder[slideIndexAtCentre(view, z, left, fmt.width, doc.slideOrder.length)];
     };
     gestureHost.current = !mobile ? null : {
       view: () => ({ zoom: useEditorSession.getState().zoom, offset: viewRef.current.offset, geometry, fitZoom: targetZoom, limits: zoomRange, slideWidth: fmt.width, slideOrder: doc.slideOrder, canAppendSlide: !wideMode && !useEditor.getState().readOnlyError && !useEditor.getState().transaction }),
       applyView: (next, scroll) => {
         const el = scrollRef.current; if (!el) return;
-        rememberViewSlide(next, scroll.left);
-        userZoom.current = next;
-        if (Math.abs(next - useEditorSession.getState().zoom) < 1e-9) { el.scrollLeft = scroll.left; el.scrollTop = scroll.top; scheduleScrollSync(); }
-        else { pendingScroll.current = scroll; setZoom(next); }
+        rememberViewSlide(next, scroll.left, { ...geometry, centreWidth: fmt.width });
+        const sameZoom = Math.abs(next - useEditorSession.getState().zoom) < 1e-9;
+        if (sameZoom) { el.scrollLeft = scroll.left; el.scrollTop = scroll.top; scheduleScrollSync(); }
+        else pendingScroll.current = scroll;
+        useEditorView.getState().setUserZoom(next, true);
       },
       scrollTo: (left, top) => { const el = scrollRef.current; if (!el) return; el.scrollLeft = left; el.scrollTop = top; rememberViewSlide(zoom, el.scrollLeft); scheduleScrollSync(); },
-      resetZoom: () => {
-        userZoom.current = null;
-        const session = useEditorSession.getState(); const el = scrollRef.current; const index = doc.slideOrder.indexOf(mobileViewSlide.current || session.selectedSlideId);
-        if (Math.abs(session.zoom - targetZoom) > 1e-9) setZoom(targetZoom);
-        else if (el && index >= 0) el.scrollTo({ left: Math.max(0, originX + (index + .5) * fmt.width * zoom - el.clientWidth / 2) });
-      },
+      resetZoom: useEditorView.getState().resetToFit,
       isCustomZoom,
       selectSlideQuiet: (slideId) => { mobileViewSlide.current = slideId; focusKey.current = `${slideId}:${slideFocusRequest}:${doc.slideOrder.indexOf(slideId)}`; selectSlide(slideId); },
       layerNode: (id) => layerNodes.current.get(id),
@@ -399,12 +408,11 @@ export function Canvas({ width, height, variant = 'desktop' }: { width: number; 
     const rect = el.getBoundingClientRect(); const pointer = { x: event.evt.clientX - rect.left, y: event.evt.clientY - rect.top };
     const geometry = { width, height, deckWidth, centreWidth, slideHeight: fmt.height, padding: PADDING };
     const content = contentPointAt(geometry, zoom, { left: el.scrollLeft, top: el.scrollTop }, pointer);
-    const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom * Math.exp(-event.evt.deltaY * .00115)));
+    const next = Math.max(zoomRange.min, Math.min(zoomRange.max, zoom * Math.exp(-event.evt.deltaY * .00115)));
     if (next === zoom) return;
-    if (mobile) userZoom.current = next;
     wheelZoom.current = next;
-    pendingScroll.current = scrollForAnchor(geometry, next, content, pointer);
-    setZoom(next);
+    pendingScroll.current = scrollForAnchor(mobile ? { ...geometry, centreWidth: fmt.width } : geometry, next, content, pointer);
+    useEditorView.getState().setUserZoom(next, true);
   };
 
   const slideIndexAt = (stageX: number) => Math.max(0, Math.min(doc.slideOrder.length - 1, Math.floor(((stageX - viewportOffset.x) / zoom) / fmt.width)));
@@ -620,7 +628,12 @@ export function Canvas({ width, height, variant = 'desktop' }: { width: number; 
     // A click (no drag) on a layer inside a larger selection narrows the selection to it.
     const onClick = () => { if (pendingNarrow.current === layer.id) narrowTo(layer.id); pendingNarrow.current = null; };
     const onDblClick = () => {
-      if (layer.kind === 'text') { enterGroup(layer.id); if (mobile) flushSync(() => setEditingTextId(layer.id)); else setEditingTextId(layer.id); }
+      if (layer.kind === 'text') {
+        enterGroup(layer.id);
+        const start = () => useEditorSession.getState().requestTextEdit(layer.id, doc.id);
+        if (mobile) flushSync(start);
+        else start();
+      }
       else if (layer.groupId) enterGroup(layer.id);
     };
     const onDragStart = (e: Konva.KonvaEventObject<DragEvent>) => {
@@ -736,7 +749,7 @@ export function Canvas({ width, height, variant = 'desktop' }: { width: number; 
         <KLayer><Group x={canvasOffset.x} y={canvasOffset.y} scaleX={zoom} scaleY={zoom}>
           {visibleItems.map((item)=>renderNode(item.slideId,item.layer))}
           {selectionBox&&<Rect ref={proxyRef} x={pageX(selectionBox.slideId)+selectionBox.bounds.x} y={selectionBox.bounds.y} width={selectionBox.bounds.width} height={selectionBox.bounds.height} listening={false}/>}
-          <Transformer ref={transformerRef} rotateEnabled anchorSize={mobile?18:10} anchorCornerRadius={mobile?9:3} anchorStroke={canvasTheme.selection} anchorFill={canvasTheme.transformerAnchorFill} borderStroke={canvasTheme.selection} borderStrokeWidth={mobile?2.5:1.5} borderDash={multi?[4,3]:undefined} {...(mobile?{visible:!editingTextId,anchorStrokeWidth:2,rotateAnchorOffset:32,anchorStyleFunc:touchAnchor}:{})} keepRatio={multi||active?.kind==='image'} flipEnabled={!multi&&active?.kind!=='text'} ignoreStroke
+          <Transformer ref={transformerRef} rotateEnabled anchorSize={mobile?18:10} anchorCornerRadius={mobile?9:3} anchorStroke={canvasTheme.selection} anchorFill={canvasTheme.transformerAnchorFill} borderStroke={canvasTheme.selection} borderStrokeWidth={mobile?2.5:1.5} borderDash={multi?[4,3]:undefined} {...(mobile?{visible:!editingTextId,anchorStrokeWidth:2,rotateAnchorOffset:height<240&&!multi&&(active?.kind==='image'||(active?.kind==='text'&&!active.autoFit))?20:32,anchorStyleFunc:touchAnchor}:{})} keepRatio={multi||active?.kind==='image'} flipEnabled={!multi&&active?.kind!=='text'} ignoreStroke
             enabledAnchors={!multi&&active?.kind==='text'&&!active.autoFit?['middle-left','middle-right']:mobile&&!multi&&active?.kind==='image'?MOBILE_ANCHORS:undefined}
             boundBoxFunc={(oldBox,newBox)=>multi&&(Math.abs(newBox.width)<MIN_LAYER_SIZE*zoom||Math.abs(newBox.height)<MIN_LAYER_SIZE*zoom)?oldBox:newBox}
             onTransformStart={()=>{beginActivity('transform');onGroupTransformStart();onTextTransformStart();}} onTransform={()=>applyGroupTransform(false)} onTransformEnd={onGroupTransformEnd}/>
@@ -763,8 +776,8 @@ export function Canvas({ width, height, variant = 'desktop' }: { width: number; 
     {!mobile&&<SlideHeaders containerRef={workspaceRef} slides={visibleSlides} count={doc.slideOrder.length} selectedSlideId={selectedSlideId} offset={viewportOffset} slideWidth={fmt.width*zoom} slideHeight={fmt.height*zoom} numbersOnly={wideMode}/>}
     {editingTextId&&active?.kind==='text'&&stageRef.current&&(
       mobile
-        ?<MobileTextEditor key={`${activeProjectId}:${active.id}`} layer={active} stage={stageRef.current} offsetX={pageX(doc.slideOrder.find((sid)=>doc.slides[sid].layerOrder.includes(active.id))??selectedSlideId)} scale={zoom} viewportOffset={{x:originX-scrollPosition.current.left,y:centeredY-scrollPosition.current.top}} onClose={()=>setEditingTextId(null)}/>
-        :<TextEditor key={`${activeProjectId}:${active.id}`} layer={active} stage={stageRef.current} offsetX={pageX(doc.slideOrder.find((sid)=>doc.slides[sid].layerOrder.includes(active.id))??selectedSlideId)} scale={zoom} viewportOffset={{x:originX-scrollPosition.current.left,y:centeredY-scrollPosition.current.top}} onClose={()=>setEditingTextId(null)}/>
+        ?<MobileTextEditor key={`${activeProjectId}:${active.id}`} layer={active} stage={stageRef.current} offsetX={pageX(doc.slideOrder.find((sid)=>doc.slides[sid].layerOrder.includes(active.id))??selectedSlideId)} scale={zoom} viewportOffset={{x:originX-scrollPosition.current.left,y:centeredY-scrollPosition.current.top}} onClose={clearTextEdit}/>
+        :<TextEditor key={`${activeProjectId}:${active.id}`} layer={active} stage={stageRef.current} offsetX={pageX(doc.slideOrder.find((sid)=>doc.slides[sid].layerOrder.includes(active.id))??selectedSlideId)} scale={zoom} viewportOffset={{x:originX-scrollPosition.current.left,y:centeredY-scrollPosition.current.top}} onClose={clearTextEdit}/>
     )}
   </div>;
 }

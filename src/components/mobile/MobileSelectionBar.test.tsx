@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { act } from 'react';
 import { newDocument, useDocumentStore } from '@/editor/documentStore';
 import { useEditorSession } from '@/editor/sessionStore';
 import type { ImageLayer, Layer, ShapeLayer, TextLayer } from '@/types';
-import { ContextMenuHost, useContextMenu } from '@/components/Menu';
 import { MobileSelectionBar } from './MobileSelectionBar';
 import { mobileHaptic } from '@/lib/mobileHaptics';
 
@@ -27,12 +26,7 @@ function seed(layers: Layer[], selected: string[]) {
 }
 
 const bar = (props: Partial<Parameters<typeof MobileSelectionBar>[0]> = {}) =>
-  render(
-    <>
-      <MobileSelectionBar onEdit={props.onEdit ?? vi.fn()} onReplacePhoto={props.onReplacePhoto ?? vi.fn()} />
-      <ContextMenuHost />
-    </>,
-  );
+  render(<MobileSelectionBar onLayers={props.onLayers ?? vi.fn()} onEdit={props.onEdit ?? vi.fn()} onReplacePhoto={props.onReplacePhoto ?? vi.fn()} />);
 const button = (name: RegExp | string) => screen.getByRole('button', { name });
 const more = () => button('More actions');
 /** Opens the More menu and returns the item, for actions that sit behind it. */
@@ -43,10 +37,11 @@ const moreItem = (name: string) => {
 const chooseMore = (name: string) => fireEvent.click(moreItem(name));
 
 beforeEach(() => seed([photo('a'), text('b'), shape('c')], ['a']));
-afterEach(() => {
-  cleanup();
-  useContextMenu.getState().close();
-});
+/** Names of the bar's own buttons, in order; More's sheet uses menu items. */
+const barNames = () => screen.getAllByRole('button').map((item) => item.getAttribute('aria-label') ?? item.textContent);
+const order = () => useDocumentStore.getState().doc.slides[useDocumentStore.getState().doc.slideOrder[0]].layerOrder;
+
+afterEach(cleanup);
 
 describe('MobileSelectionBar', () => {
   it('names a single layer by kind and offers Edit and Replace for a photo', () => {
@@ -87,11 +82,71 @@ describe('MobileSelectionBar', () => {
     expect(moreItem('Backward')).toBeDisabled();
   });
 
-  it('moves layers through the stack', () => {
-    seed([photo('a'), text('b'), shape('c')], ['a']);
+  it('clears the frame, retains selection for Layers and moves to both stack edges', () => {
+    const onLayers = vi.fn();
+    bar({ onLayers });
+    chooseMore('Layers');
+    expect(onLayers).toHaveBeenCalledOnce();
+    expect(useEditorSession.getState().selectedLayerId).toBe('a');
+    chooseMore('Clear photo');
+    expect(useDocumentStore.getState().doc.layers.a).toMatchObject({ assetId: null, width: 100 });
+    expect(moreItem('Send to back')).toBeDisabled();
+    chooseMore('Bring to front');
+    expect(moreItem('Bring to front')).toBeDisabled();
+    chooseMore('Send to back');
+    chooseMore('Hide');
+    expect(useDocumentStore.getState().doc.layers.a.visible).toBe(false);
+    chooseMore('Show');
+    chooseMore('Select all');
+    expect(useEditorSession.getState().selectedLayerIds).toEqual(['a', 'b', 'c']);
+  });
+
+  it('requests inline editing only for the selected text in this project', () => {
+    seed([text('a'), text('b')], ['a']);
+    bar();
+    fireEvent.click(button('Edit text'));
+    expect(useEditorSession.getState().textEditRequest).toEqual({ layerId: 'a', projectId: useDocumentStore.getState().doc.id });
+    act(() => useEditorSession.getState().selectLayer('b'));
+    expect(useEditorSession.getState().textEditRequest).toBeNull();
+  });
+
+  it('stays open while stacking step by step, and keeps focus inside at the edge', () => {
     bar();
     chooseMore('Forward');
-    expect(useDocumentStore.getState().doc.slides[useDocumentStore.getState().doc.slideOrder[0]].layerOrder).toEqual(['b', 'a', 'c']);
+    expect(order()).toEqual(['b', 'a', 'c']);
+    const forward = screen.getByRole('menuitem', { name: 'Forward' });
+    forward.focus();
+    fireEvent.click(forward);
+    expect(order()).toEqual(['b', 'c', 'a']);
+    expect(forward).toBeDisabled();
+    expect(screen.getByRole('menu', { name: 'More actions' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Send to back' }));
+    expect(order()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('stays open while aligning, and disables alignment for a locked layer', () => {
+    bar();
+    chooseMore('Align right');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Align bottom' }));
+    expect(useDocumentStore.getState().doc.layers.a).toMatchObject({ x: 900, y: 900 });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Align center' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Align middle' }));
+    expect(useDocumentStore.getState().doc.layers.a).toMatchObject({ x: 450, y: 450 });
+    chooseMore('Lock');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(moreItem('Align left')).toBeDisabled();
+  });
+
+  it('moves between its commands with the arrow keys', () => {
+    bar();
+    fireEvent.click(more());
+    const menu = screen.getByRole('menu', { name: 'More actions' });
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(screen.getByRole('menuitem', { name: 'Bring to front' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    expect(screen.getByRole('menuitem', { name: 'Select all' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(screen.getByRole('menuitem', { name: 'Bring to front' })).toHaveFocus();
   });
 
   it('toggles the lock and flips its label', () => {
@@ -122,12 +177,14 @@ describe('MobileSelectionBar', () => {
     act(() => useEditorSession.getState().selectLayers(['a', 'b']));
     bar();
     expect(screen.getByRole('status', { name: 'Selected: 2 layers' })).toBeInTheDocument();
+    expect(moreItem('Group')).toBeEnabled();
     expect(screen.queryByRole('menuitem', { name: 'Ungroup' })).toBeNull();
-    chooseMore('Group');
+    fireEvent.click(button('Group'));
     const { layers } = useDocumentStore.getState().doc;
     expect(layers.a.groupId).toBeTruthy();
     expect(layers.a.groupId).toBe(layers.b.groupId);
     expect(screen.getByRole('status', { name: 'Selected: Group' })).toBeInTheDocument();
+    expect(button('Ungroup')).toBeEnabled();
     expect(moreItem('Ungroup')).toBeEnabled();
     expect(screen.queryByRole('menuitem', { name: 'Group' })).toBeNull();
   });
@@ -151,25 +208,40 @@ describe('MobileSelectionBar', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('keeps the common actions in the bar and the rest behind More', () => {
-    const view = bar();
-    // A photo swaps rather than duplicates: Edit, Replace and Delete stay, Duplicate moves under More.
-    for (const name of ['Edit', 'Replace', 'Delete', 'More actions']) expect(button(name)).toBeEnabled();
-    for (const name of ['Duplicate', 'Forward', 'Backward', 'Lock']) expect(screen.queryByRole('button', { name })).toBeNull();
+  it('gives every kind five fixed slots, with Delete fourth and More fifth', () => {
+    const slots = (layers: Layer[], selected: string[]) => {
+      seed(layers, selected);
+      const view = bar();
+      const names = barNames();
+      view.unmount();
+      return names;
+    };
+    const all = [photo('a'), text('b'), shape('c')];
+    expect(slots(all, ['a'])).toEqual(['Edit', 'Replace', 'Duplicate', 'Delete', 'More actions', 'Done']);
+    expect(slots([photo('a', null)], ['a'])).toEqual(['Add photo', 'Edit', 'Duplicate', 'Delete', 'More actions', 'Done']);
+    expect(slots(all, ['b'])).toEqual(['Edit text', 'Style', 'Duplicate', 'Delete', 'More actions', 'Done']);
+    expect(slots(all, ['c'])).toEqual(['Edit', 'Duplicate', 'Lock', 'Delete', 'More actions', 'Done']);
+    expect(slots(all, ['a', 'b'])).toEqual(['Group', 'Edit', 'Duplicate', 'Delete', 'More actions', 'Done']);
+  });
+
+  it('opens the inspector from Style for text', () => {
+    seed([text('a')], ['a']);
+    const onEdit = vi.fn();
+    bar({ onEdit });
+    fireEvent.click(button('Style'));
+    expect(onEdit).toHaveBeenCalledOnce();
+  });
+
+  it('lists stacking, alignment, then one-shot commands under More', () => {
+    bar();
     expect(more()).toHaveAttribute('aria-haspopup', 'menu');
     expect(more()).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(more());
     expect(more()).toHaveAttribute('aria-expanded', 'true');
-    const items = screen.getAllByRole('menuitem').map((item) => item.textContent);
-    expect(items).toEqual(['Duplicate', 'Forward', 'Backward', 'Lock']);
-    view.unmount();
-    cleanup();
-
-    seed([photo('a'), text('b'), shape('c')], ['b']);
-    bar();
-    for (const name of ['Edit', 'Duplicate', 'Delete', 'More actions']) expect(button(name)).toBeEnabled();
-    fireEvent.click(more());
-    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Forward', 'Backward', 'Lock']);
+    const names = (group: HTMLElement) => within(group).getAllByRole('menuitem').map((item) => item.textContent || item.getAttribute('aria-label'));
+    expect(names(screen.getByRole('group', { name: 'Stack' }))).toEqual(['Front', 'Forward', 'Backward', 'Back']);
+    expect(names(screen.getByRole('group', { name: 'Align' }))).toEqual(['Align left', 'Align center', 'Align right', 'Align top', 'Align middle', 'Align bottom']);
+    expect(names(screen.getByRole('menu')).slice(10)).toEqual(['Clear photo', 'Lock', 'Hide', 'Layers', 'Select all']);
   });
 
   it('closes More with Escape and returns focus to its button', () => {
@@ -208,7 +280,38 @@ describe('MobileSelectionBar', () => {
     fireEvent.click(more());
     expect(mobileHaptic).toHaveBeenCalledExactlyOnceWith('selection');
     vi.mocked(mobileHaptic).mockClear();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Forward' }));
     expect(mobileHaptic).not.toHaveBeenCalled();
+  });
+
+  it('matches store stack edges for non-contiguous selections and grouped layers', () => {
+    // Bottom and top layers selected in [a, b, c]: Forward/Backward cannot step, but Front/Back can gather them.
+    seed([photo('a'), text('b'), shape('c')], ['a', 'c']);
+    const view = bar();
+    fireEvent.click(more());
+    expect(screen.getByRole('menuitem', { name: 'Bring to front' })).toBeEnabled();
+    expect(screen.getByRole('menuitem', { name: 'Forward' })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: 'Backward' })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: 'Send to back' })).toBeEnabled();
+    view.unmount();
+
+    // Selecting one member of a group expands to the whole group for stack boundary checks.
+    const groupedA = { ...photo('a'), groupId: 'g1' };
+    const groupedB = { ...text('b'), groupId: 'g1' };
+    seed([groupedA, groupedB, shape('c')], ['b']);
+    bar();
+    fireEvent.click(more());
+    expect(screen.getByRole('menuitem', { name: 'Backward' })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: 'Send to back' })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: 'Forward' })).toBeEnabled();
+  });
+
+  it('disables alignment when an unlocked layer belongs to a group with a locked sibling', () => {
+    const unlocked = { ...photo('a'), groupId: 'g1', locked: false };
+    const lockedSibling = { ...text('b'), groupId: 'g1', locked: true };
+    seed([unlocked, lockedSibling], ['a']);
+    bar();
+    fireEvent.click(more());
+    expect(screen.getByRole('menuitem', { name: 'Align left' })).toBeDisabled();
   });
 });

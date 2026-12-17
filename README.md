@@ -58,7 +58,7 @@ Create a carousel or pick up a saved project from the [home screen](docs/images/
   HDR JPEG photos. It runs in the browser, including on GitHub Pages; nothing is
   uploaded. Slides without HDR photos save as standard JPEGs and animations as MP4.
 - **Project backups.** **Backup project** saves an editable `.openscrl` file with
-  your original photos; **Restore backup** on the home screen opens it as a new project.
+  your original photos; **Restore backup** on the home screen (in its ⋯ menu on a phone) opens it as a new project.
 - **Fonts.** Import your own font files or download Google Fonts.
 - **Faster MP4 export**, equal-spacing snapping, media sorting and filters, and
   haptics and swipe-to-add slides on phones.

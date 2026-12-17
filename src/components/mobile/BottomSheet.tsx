@@ -5,6 +5,7 @@ export type SheetDetent = 'half' | 'full';
 
 /** Drag distance (px) past which releasing the handle changes detent or closes. */
 const SNAP_DISTANCE = 56;
+const fixedHeight = () => window.matchMedia?.('(orientation: landscape) and (max-height: 500px)').matches;
 
 interface BottomSheetProps {
   title: string;
@@ -27,6 +28,7 @@ export function BottomSheet({ title, detent, onDetentChange, onClose, headerActi
   const [dragHeight, setDragHeight] = useState<number | null>(null);
 
   const onPointerDown = (event: React.PointerEvent) => {
+    if (fixedHeight()) return;
     const height = sheetRef.current?.getBoundingClientRect().height ?? 0;
     drag.current = { id: event.pointerId, y: event.clientY, height };
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -42,7 +44,7 @@ export function BottomSheet({ title, detent, onDetentChange, onClose, headerActi
     drag.current = null;
     setDragHeight(null);
     const delta = event.clientY - start.y;
-    if (event.type === 'pointercancel') return;
+    if (event.type === 'pointercancel' || fixedHeight()) return;
     if (Math.abs(delta) < 6) {
       onDetentChange(detent === 'half' ? 'full' : 'half');
     } else if (delta < -SNAP_DISTANCE) {
@@ -76,7 +78,7 @@ export function BottomSheet({ title, detent, onDetentChange, onClose, headerActi
           aria-label={detent === 'half' ? `Expand ${title}` : `Collapse ${title}`}
           onClick={(event) => {
             // Pointer handlers already toggle on tap; keep keyboard activation working.
-            if (event.detail === 0) onDetentChange(detent === 'half' ? 'full' : 'half');
+            if (event.detail === 0 && !fixedHeight()) onDetentChange(detent === 'half' ? 'full' : 'half');
           }}
         />
         <div className="flex h-11 w-full items-center gap-2 px-4">

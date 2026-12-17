@@ -102,3 +102,15 @@ it('stores lastHDRReport from mixed carousel exports and clears it on settings c
   useExport.getState().setSettings({ format: 'jpeg' });
   expect(useExport.getState().lastHDRReport).toBeNull();
 });
+
+it('retains the exporting project ID through completion after switching documents', async () => {
+  const { doc } = useDocumentStore.getState();
+  const work = deferred();
+  mocks.exportCarousel.mockReturnValueOnce(work.promise);
+  const exporting = useExport.getState().exportCarousel();
+  expect(useExport.getState()).toMatchObject({ projectId: doc.id, exporting: true });
+  useDocumentStore.setState({ doc: { ...doc, id: 'next' }, activeProjectId: 'next' });
+  work.resolve([new File(['original'], 'original.png')]);
+  await exporting;
+  expect(useExport.getState()).toMatchObject({ projectId: doc.id, exporting: false, outcome: 'complete' });
+});

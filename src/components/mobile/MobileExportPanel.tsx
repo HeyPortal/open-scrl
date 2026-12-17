@@ -8,6 +8,8 @@ import './export/mobileExport.css';
 /** Full-screen, touch-first phone Export page. */
 export function MobileExportPanel({ onDone }: { onDone: () => void }) {
   const id = useId();
+  const previewOpen = useEditorView((s) => s.previewOpen);
+  const previewButton = useRef<HTMLButtonElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
@@ -15,7 +17,7 @@ export function MobileExportPanel({ onDone }: { onDone: () => void }) {
   const {
     doc, state, settings, scope, setScope, toggle, selectAll, clearChosen,
     fileName, setFileName, animatedCount, checking, inspectionError, retryInspection,
-    capabilities, indexes, included, error, shareFiles, canShare, share, submit, resetOutcome,
+    capabilities, indexes, included, error, shareFiles, busyElsewhere, canShare, share, submit, resetOutcome,
     isHdr, hdrUnavailable, single, stillCount, safe, downloadName, action, imagesLocked,
     hdrSummary, mobileHdrNote, compactSummary,
   } = useExportPlan();
@@ -25,6 +27,18 @@ export function MobileExportPanel({ onDone }: { onDone: () => void }) {
     // Move focus into the modal page so screen readers and keyboards start inside it.
     pageRef.current?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
+      if (useEditorView.getState().previewOpen) return;
+      const page = pageRef.current;
+      if (event.key === 'Tab' && page) {
+        const controls = [...page.querySelectorAll<HTMLElement>('button, input, select, summary, [tabindex]')]
+          .filter((el) => el.tabIndex >= 0 && !el.matches(':disabled, [hidden], input[type=hidden], input[type=radio]:not(:checked)')
+            && (el.tagName === 'SUMMARY' || !el.closest('details:not([open])')));
+        const edge = event.shiftKey ? controls[0] : controls.at(-1);
+        if (!page.contains(document.activeElement) || document.activeElement === page || document.activeElement === edge) {
+          event.preventDefault();
+          (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
+        }
+      }
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -38,6 +52,12 @@ export function MobileExportPanel({ onDone }: { onDone: () => void }) {
     };
   }, []);
 
+  const wasPreviewOpen = useRef(false);
+  useEffect(() => {
+    if (wasPreviewOpen.current && !previewOpen) previewButton.current?.focus({ preventScroll: true });
+    wasPreviewOpen.current = previewOpen;
+  }, [previewOpen]);
+
   const slideCountLabel = indexes.length === doc.slideOrder.length
     ? `${doc.slideOrder.length} ${doc.slideOrder.length === 1 ? 'slide' : 'slides'}`
     : `${indexes.length} of ${doc.slideOrder.length} slides`;
@@ -47,7 +67,7 @@ export function MobileExportPanel({ onDone }: { onDone: () => void }) {
   const isDone = !state.exporting && state.outcome === 'complete' && !error;
 
   return (
-    <div ref={pageRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Export" className="mexp-page">
+    <div inert={previewOpen} aria-hidden={previewOpen || undefined} ref={pageRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Export" className="mexp-page">
       <form className="mexp-form" onSubmit={(event) => void submit(event)}>
         <header className="mexp-header">
           <button type="button" className="mexp-close" aria-label="Close Export" onClick={onDone}>
@@ -67,7 +87,8 @@ export function MobileExportPanel({ onDone }: { onDone: () => void }) {
             type="button"
             className="mexp-preview-btn"
             aria-label="Preview on phone"
-            onClick={() => { useEditorView.getState().setPreviewOpen(true); onDone(); }}
+            ref={previewButton}
+            onClick={() => useEditorView.getState().setPreviewOpen(true)}
           >
             <span className="mexp-preview-pill">
               <Smartphone size={14} aria-hidden />
@@ -301,10 +322,10 @@ export function MobileExportPanel({ onDone }: { onDone: () => void }) {
               <button
                 className="mexp-submit"
                 type="submit"
-                disabled={checking || indexes.length === 0 || Boolean(inspectionError) || hdrUnavailable}
+                disabled={busyElsewhere || checking || indexes.length === 0 || Boolean(inspectionError) || hdrUnavailable}
               >
                 {checking ? <Loader2 size={17} className="animate-spin" aria-hidden /> : single ? <Download size={17} aria-hidden /> : <Package size={17} aria-hidden />}
-                {action}
+                {busyElsewhere ? 'Another project is exporting…' : action}
               </button>
             </>
           )}

@@ -53,7 +53,7 @@ export function useEditorShellEvents() {
       const files = Array.from(e.dataTransfer.files).filter(isLikelyMediaFile);
       if (!files.length) return;
       e.preventDefault();
-      await importFiles(files);
+      if (!useEditorSession.getState().overlay && !useEditorView.getState().previewOpen) await importFiles(files);
     },
   };
 }

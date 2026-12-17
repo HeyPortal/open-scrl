@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { newDocument, useDocumentStore } from '@/editor/documentStore';
+import { useEditorView } from '@/editor/viewStore';
 import { useEditorSession } from '@/editor/sessionStore';
 import { buildActions, handleEditorKey, matchesBinding } from './actions';
 
@@ -30,6 +31,26 @@ beforeEach(() => {
   const doc = newDocument();
   useDocumentStore.setState({ doc, past: [], future: [], transaction: null, selectedSlideId: doc.slideOrder[0] });
   useEditorSession.setState({ selectedSlideId: doc.slideOrder[0], selectedLayerId: null, overlay: null });
+});
+
+it('coordinates explicit zoom, Wide and Fit with gesture zoom state', () => {
+  const view = useEditorView.getState;
+  const session = useEditorSession.getState;
+  const run = (id: string) => buildActions().find((item) => item.id === id)!.run();
+  session().setFitZoom(.3);
+  view().setUserZoom(.7, true);
+  run('zoom-wide');
+  expect(view()).toMatchObject({ wideMode: true, isUserZoomed: false });
+  run('zoom-100');
+  expect(view()).toMatchObject({ wideMode: false, isUserZoomed: true });
+  expect(session().zoom).toBe(1);
+  run('zoom-in');
+  expect(session().zoom).toBe(1.25);
+  run('zoom-out');
+  expect(session().zoom).toBe(1);
+  run('zoom-fit');
+  expect(session().zoom).toBe(.3);
+  expect(view()).toMatchObject({ wideMode: false, isUserZoomed: false });
 });
 
 describe('key bindings', () => {

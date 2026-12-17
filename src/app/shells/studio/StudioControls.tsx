@@ -49,8 +49,9 @@ export function StudioCommands() {
 export function StudioPublish() {
   const status = useEditorSession((s) => s.saveStatus);
   const saveError = useEditor((s) => s.saveError);
-  const exporting = useExport((s) => s.exporting);
-  const progress = useExport((s) => s.progress);
+  const projectId = useEditor((s) => s.doc.id);
+  const exporting = useExport((s) => s.exporting && s.projectId === projectId);
+  const progress = useExport((s) => s.projectId === projectId ? s.progress : '');
   return <div className="studio-publish-island studio-glass" aria-label="Save and export">
     <span className={`studio-save ${saveError ? 'text-danger' : 'text-ink-dim'}`} role="status" title={progress ?? 'Changes autosave in this browser'} aria-live="polite">
       {saveError ? <CloudOff size={14} aria-hidden /> : status !== 'saved' || progress ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Check size={14} className="text-success" aria-hidden />}
@@ -69,7 +70,7 @@ export function StudioViewControls() {
   return <div className="studio-view-controls">
     <div className="studio-zoom">
       <button className="icon-btn" aria-label="Zoom out" title="Zoom out" onClick={() => runStudioAction('zoom-out')}><Minus size={14} aria-hidden /></button>
-      <DropdownMenu label="Zoom options" title="Zoom options" className="studio-zoom-value" align="end" items={() => [...studioActionItems(['zoom-fit', 'zoom-100']), { separator: true }, ...[0.5, 1, 2].map((value) => ({ label: `${value * 100}%`, onSelect: () => useEditorSession.getState().setZoom(value) }))]}>{Math.round(zoom * 100)}%<ChevronDown size={11} aria-hidden /></DropdownMenu>
+      <DropdownMenu label="Zoom options" title="Zoom options" className="studio-zoom-value" align="end" items={() => [...studioActionItems(['zoom-fit', 'zoom-100']), { separator: true }, ...[0.5, 1, 2].map((value) => ({ label: `${value * 100}%`, onSelect: () => useEditorView.getState().setUserZoom(value) }))]}>{Math.round(zoom * 100)}%<ChevronDown size={11} aria-hidden /></DropdownMenu>
       <button className="icon-btn" aria-label="Zoom in" title="Zoom in" onClick={() => runStudioAction('zoom-in')}><Plus size={14} aria-hidden /></button>
       <button className="icon-btn studio-fit" aria-label="Zoom to fit" title="Zoom to fit" onClick={() => runStudioAction('zoom-fit')}>Fit</button>
       <button className={`icon-btn ${wide ? 'icon-btn-active' : ''}`} aria-label="Wide view" title="Wide view" aria-pressed={wide} onClick={() => runStudioAction('wide-mode')}><GalleryHorizontal size={17} aria-hidden /></button>
