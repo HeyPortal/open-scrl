@@ -24,13 +24,23 @@ export function createMobileHitTest(stage: Konva.Stage, readLayer: (id: string) 
     if (!point || point.x < 0 || point.y < 0 || point.x > stage.width() || point.y > stage.height()) return null;
 
     // Handles are above every document layer. Hidden and disabled handles must not catch taps.
+    // When two handles' expanded touch pads overlap, pick the handle whose center is closest to the tap.
+    let bestAnchor: Konva.Rect | null = null;
+    let bestDistSq = Infinity;
     for (const transformer of [...stage.find<Konva.Transformer>('Transformer')].reverse()) {
       if (!transformer.isVisible() || !transformer.isListening() || !transformer.nodes().length) continue;
       for (const anchor of [...transformer.find<Konva.Rect>('._anchor')].reverse()) {
         if (!anchor.isVisible() || !anchor.isListening()) continue;
         const stroke = anchor.hitStrokeWidth();
-        if (contains(anchor, point, (stroke === 'auto' ? anchor.strokeWidth() : stroke) / 2)) return anchor;
+        if (!contains(anchor, point, (stroke === 'auto' ? anchor.strokeWidth() : stroke) / 2)) continue;
+        const center = anchor.getAbsoluteTransform().point({ x: anchor.width() / 2, y: anchor.height() / 2 });
+        const distSq = (center.x - point.x) ** 2 + (center.y - point.y) ** 2;
+        if (distSq < bestDistSq) {
+          bestDistSq = distSq;
+          bestAnchor = anchor;
+        }
       }
+      if (bestAnchor) return bestAnchor;
     }
 
     // Konva's traversal preserves draw order; the last visible layer wins an overlap.

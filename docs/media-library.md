@@ -2,6 +2,7 @@
 
 Use the Media panel on desktop, or the Photos sheet on a phone, to organize the
 current project's library. The native Mac Media sidebar offers the same choices.
+On a phone, tap **Sort and filter** in the sheet header to show the controls.
 
 **Sort media** offers:
 

@@ -31,7 +31,7 @@ export function useMobileHaptics() {
       }
       const entry = next.past.at(-1);
       if (!entry || entry === previous.past.at(-1)) return;
-      const cue = commandFeedback[entry.label];
+      const cue = commandFeedback[entry.label] ?? (entry.label.startsWith('Add ') ? 'confirm' : undefined);
       if (cue) mobileHaptic(cue);
       else if (entry.label === 'Edit layers' && entry.patches.some((patch) => {
         if (patch.path[0] !== 'layers') return false;
@@ -46,6 +46,7 @@ export function useMobileHaptics() {
       if ((layersChanged && next.selectedLayerIds.length > 0) || (slideChanged && !next.selectedLayerIds.length)) mobileHaptic('selection');
     });
     const exporting = useExport.subscribe((next, previous) => {
+      if (next.projectId && next.projectId !== useDocumentStore.getState().doc.id) return;
       if (next.exporting && !previous.exporting) mobileHaptic('confirm');
       if (previous.exporting && !next.exporting) {
         if (next.error) mobileHaptic('error');

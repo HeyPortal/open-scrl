@@ -13,7 +13,7 @@ import { measureTextHeight } from '@/render/paint/text';
 import { ensureLayerFonts } from '@/render/fonts/families';
 import { useToasts } from '@/store/toasts';
 import { canSwapPhotoFrames, filledPhotoFrames, setFramePhoto, shuffledPhotoIds } from '@/core/document/photos';
-import { listProjectSummaries, preserveLegacyBackup, readProject, writeProject, type StoredProjectSummary } from '@/storage/database';
+import { deleteProjectRecord, readSavedProject, listProjectSummaries, preserveLegacyBackup, readProject, writeProject, type StoredProjectSummary } from '@/storage/database';
 import { assetRepository } from '@/assets/indexeddb/IndexedDbAssetRepository';
 import { useEditorSession } from './sessionStore';
 
@@ -82,6 +82,9 @@ export interface EditorState {
   selectAllLayers(): void;
   loadFromDisk(): Promise<void>;
   saveToDisk(): Promise<void>;
+  renameProjectById(id: string, name: string): Promise<void>;
+  duplicateProjectById(id: string): Promise<ProjectSummary>;
+  deleteProjectById(id: string): Promise<void>;
   openProject(id: string): Promise<void>;
   closeProject(): Promise<void>;
   newProject(format?: Format, name?: string): Promise<void>;
@@ -96,7 +99,7 @@ export interface EditorState {
   assignPhotos(targetLayerId: string, assetIds: string[]): number;
   shufflePhotos(slideId?: string): boolean;
   swapPhotos(sourceId: string, targetId: string): boolean;
-  addTextLayer(text?: string): void;
+  addTextLayer(text?: string): string;
   addShapeLayer(shape: 'rect' | 'ellipse'): void;
   applyGrid(template: GridTemplate, gap: number, margin?: number): void;
   setSlideGrid(slideId: string, patch: { gap?: number; margin?: number }): void;
@@ -181,6 +184,13 @@ function findLayerSlide(doc: ProjectDocumentV2, layerId: string) {
   return doc.slideOrder.find((sid) => doc.slides[sid]?.layerOrder.includes(layerId));
 }
 
+function projectAssetIds(doc: ProjectDocumentV2) {
+  const ids = new Set<string>();
+  for (const layer of Object.values(doc.layers)) if (layer.kind === 'image' && layer.assetId) ids.add(layer.assetId);
+  for (const { background } of Object.values(doc.slides)) if (background.kind === 'image' && background.assetId) ids.add(background.assetId);
+  return ids;
+}
+
 export async function collectProjectAssetScopes(
   projects: StoredProjectSummary[],
   loadProject: typeof readProject = readProject,
@@ -192,13 +202,7 @@ export async function collectProjectAssetScopes(
       const stored = await loadProject(project.id);
       if (!stored) throw new Error('The saved project record is missing.');
       const doc = migrateDocument(stored);
-      const assetIds = Object.values(doc.layers)
-        .filter((layer): layer is ImageLayer => layer.kind === 'image' && Boolean(layer.assetId))
-        .map((layer) => layer.assetId as string);
-      for (const slide of Object.values(doc.slides)) {
-        if (slide.background.kind === 'image' && slide.background.assetId) assetIds.push(slide.background.assetId);
-      }
-      scopes.push({ projectId: project.id, assetIds: [...new Set(assetIds)] });
+      scopes.push({ projectId: project.id, assetIds: [...projectAssetIds(doc)] });
     } catch (error) {
       failures.push({ projectId: project.id, error });
     }
@@ -301,6 +305,62 @@ export const useDocumentStore = create<EditorState>((set, get) => ({
     });
     saveTail = work.catch(() => undefined);
     await work;
+  },
+  renameProjectById: async (projectId, value) => {
+    const name = value.trim();
+    if (!name) throw new Error('Enter a project name.');
+    if (get().activeProjectId === projectId) {
+      get().setDocName(name);
+      return get().saveToDisk();
+    }
+    await saveTail;
+    const source = await readSavedProject(projectId);
+    const doc = applyCommand(source, command('Rename project', (draft) => { draft.name = name; })).next;
+    await writeProject(doc, summary(doc));
+    set({ projects: await listProjectSummaries() });
+  },
+  duplicateProjectById: async (projectId) => {
+    const source = get().activeProjectId === projectId ? get().doc : await readSavedProject(projectId);
+    const now = Date.now();
+    const copy = { ...structuredClone(source), id: id(), name: `${source.name.trim() || 'Untitled'} copy`, revision: 0, createdAt: now, updatedAt: now };
+    const library = new Set((await assetRepository.listMetadata(projectId)).map((asset) => asset.id));
+    // Repair legacy references before sharing them so a rollback cannot remove the source's only copy.
+    for (const assetId of projectAssetIds(source)) {
+      if (library.has(assetId)) continue;
+      if (!await assetRepository.readMetadata(assetId)) throw new Error('A photo used by this project is missing.');
+      await assetRepository.linkToProject(projectId, assetId);
+      library.add(assetId);
+    }
+    const linked: string[] = [];
+    try {
+      for (const assetId of library) {
+        await assetRepository.linkToProject(copy.id, assetId);
+        linked.push(assetId);
+      }
+      await writeProject(copy, summary(copy));
+    } catch (error) {
+      await Promise.allSettled(linked.map((assetId) => assetRepository.remove(assetId, copy.id)));
+      throw error;
+    }
+    set({ projects: await listProjectSummaries() });
+    return summary(copy);
+  },
+  deleteProjectById: async (projectId) => {
+    if (get().activeProjectId === projectId) {
+      const tx = get().transaction;
+      if (tx) get().cancelTransaction(tx.id);
+      await get().closeProject();
+      useEditorSession.getState().setOverlay(null);
+    }
+    await saveTail;
+    const assets = await assetRepository.listMetadata(projectId);
+    // Delete the document first. An aborted transaction must leave its originals intact.
+    await deleteProjectRecord(projectId);
+    set((state) => ({ projects: state.projects.filter((project) => project.id !== projectId) }));
+    const results = await Promise.allSettled(assets.map((asset) => assetRepository.remove(asset.id, projectId)));
+    if (results.some((result) => result.status === 'rejected')) {
+      throw new Error('Project deleted, but some media could not be removed from device storage.');
+    }
   },
   openProject: async (projectId) => {
     if (get().activeProjectId) await get().saveToDisk();
@@ -479,6 +539,7 @@ export const useDocumentStore = create<EditorState>((set, get) => ({
     const s = get(); const f = s.doc.format; const sid = useEditorSession.getState().selectedSlideId || s.doc.slideOrder[0];
     const layer: TextLayer = fitTextBox({ id: id(), kind:'text', name:'Text', x:f.width*.1, y:f.height*.4, width:f.width*.8, height:200, rotation:0, opacity:1, visible:true, locked:false, text, fontFamily:'Inter', fontSize:96, fontWeight:700, italic:false, fill:'#111111', align:'center', letterSpacing:0, lineHeight:1.15 } as TextLayer, ['text']);
     get().execute(command('Add text', (d) => { d.layers[layer.id]=layer; d.slides[sid].layerOrder.push(layer.id); })); get().selectLayer(layer.id);
+    return layer.id;
   },
   addShapeLayer: (shape) => {
     const s=get(); const f=s.doc.format; const sid=useEditorSession.getState().selectedSlideId||s.doc.slideOrder[0]; const width=f.width*.4; const height=f.height*.3;

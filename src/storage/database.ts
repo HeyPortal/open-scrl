@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { migrateDocument } from '@/core/document/migrations';
 import { completeTransaction } from './transaction';
 import type { PersistedDocument, ProjectDocumentV2 } from '@/types';
 
@@ -53,6 +54,28 @@ export async function listProjectSummaries(): Promise<StoredProjectSummary[]> {
 export async function readProject(id: string): Promise<PersistedDocument | undefined> {
   const db = await getDatabase();
   return (await db.get('projects', id)) ?? (await db.get('documents', `project:${id}`)) as PersistedDocument | undefined;
+}
+
+export async function readSavedProject(id: string): Promise<ProjectDocumentV2> {
+  const stored = await readProject(id);
+  if (!stored || stored.id !== id) throw new Error('The saved project record is missing or invalid.');
+  const doc = migrateDocument(stored);
+  if (!('schemaVersion' in stored)) await preserveLegacyBackup(id, stored);
+  return doc;
+}
+
+export async function deleteProjectRecord(id: string): Promise<void> {
+  const db = await getDatabase();
+  const tx = db.transaction(['projects', 'projectIndex', 'legacyBackups', 'documents'], 'readwrite');
+  await completeTransaction(tx, async () => {
+    const documents = tx.objectStore('documents');
+    await tx.objectStore('projects').delete(id);
+    await tx.objectStore('projectIndex').delete(id);
+    await tx.objectStore('legacyBackups').delete(id);
+    await documents.delete(`project:${id}`);
+    const legacy = await documents.get('projectIndex');
+    if (Array.isArray(legacy)) await documents.put(legacy.filter((item) => item.id !== id), 'projectIndex');
+  });
 }
 
 export async function preserveLegacyBackup(id: string, doc: PersistedDocument): Promise<void> {

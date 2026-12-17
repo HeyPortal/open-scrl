@@ -21,6 +21,15 @@ afterEach(cleanup);
 const cues = () => vi.mocked(mobileHaptic).mock.calls.map(([kind]) => kind);
 
 describe('mobile editor feedback routing', () => {
+  it.each(['circle', 'rounded', 'divider', 'banner'])('confirms the %s preset once', (preset) => {
+    renderHook(useMobileHaptics);
+    const store = useDocumentStore.getState();
+    const tx = store.beginTransaction(`Add ${preset}`);
+    store.addShapeLayer('rect');
+    store.commitTransaction(tx);
+    expect(cues().filter((cue) => cue === 'confirm')).toHaveLength(1);
+  });
+
   it('starts quietly and detaches all observers on unmount', () => {
     const { unmount } = renderHook(useMobileHaptics);
     expect(startMobileHaptics).toHaveBeenCalledTimes(1);

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { Check, Film, GalleryHorizontal, GalleryHorizontalEnd, Loader2, MoreHorizontal, Trash2, Upload, X } from 'lucide-react';
+import { Check, Film, GalleryHorizontal, GalleryHorizontalEnd, ImagePlus, Loader2, MoreHorizontal, Trash2, Upload, X } from 'lucide-react';
 import type { AssetMeta } from '@/types';
 import { useAssets } from '@/store/assets';
 import { useEditor } from '@/store/editor';
@@ -156,7 +156,11 @@ function MediaDropZone({ sheet, compact, dragging, busy, onBrowse, onBrowseSlide
   );
 }
 
-export function PhotosPanel({ layout = 'sidebar' }: { layout?: 'sidebar' | 'sheet' }) {
+/** How long a plain "Imported 3 media files." stays. Messages about skipped or failed files wait to be dismissed. */
+const IMPORT_MESSAGE_MS = 3000;
+
+/** `showFilters` is for the phone sheet, whose header button keeps sort and shape filters out of the way of the photos. */
+export function PhotosPanel({ layout = 'sidebar', showFilters = true }: { layout?: 'sidebar' | 'sheet'; showFilters?: boolean }) {
   const sheet = layout === 'sheet';
   const activeProjectId = useEditor((s) => s.activeProjectId);
   const assetProjectId = useAssets((s) => s.projectId);
@@ -173,6 +177,12 @@ export function PhotosPanel({ layout = 'sidebar' }: { layout?: 'sidebar' | 'shee
   const remove = useAssets((s) => s.remove);
   const importMessage = useAssets((s) => s.importMessage);
   const clearImportMessage = useAssets((s) => s.clearImportMessage);
+
+  useEffect(() => {
+    if (!sheet || !importMessage || !/^Imported \d+ media files?\.$/.test(importMessage)) return;
+    const timer = window.setTimeout(clearImportMessage, IMPORT_MESSAGE_MS);
+    return () => window.clearTimeout(timer);
+  }, [sheet, importMessage, clearImportMessage]);
 
   const [busy, setBusy] = useState(false);
   // A file drag over anywhere on the panel lights up the import zone; the depth counter ignores child enter/leave pairs.
@@ -191,11 +201,10 @@ export function PhotosPanel({ layout = 'sidebar' }: { layout?: 'sidebar' | 'shee
   /** Slides a photo needs to keep its proportions; 1 for anything that isn't a panorama. */
   const spanOf = (asset: AssetMeta) => (getMediaKind(asset) === 'image' ? slideSpanFor(asset, format) : 1);
   const importRequest = useEditorSession((s) => s.importRequest);
-  const handledRequest = useRef(importRequest);
   useEffect(() => {
     // Opens the file picker for "Import media" from the toolbar, palette, or menus.
-    if (importRequest === handledRequest.current) return;
-    handledRequest.current = importRequest;
+    if (!importRequest || useEditorSession.getState().importRequest !== importRequest) return;
+    useEditorSession.setState({ importRequest: 0 });
     importAsSlides.current = false;
     inputRef.current?.click();
   }, [importRequest]);
@@ -278,6 +287,20 @@ export function PhotosPanel({ layout = 'sidebar' }: { layout?: 'sidebar' | 'shee
   };
 
   const targetSlot = findSelectedImageLayer();
+  const slideId = useEditorSession((s) => s.selectedSlideId);
+  const emptyFrames = sheet ? slides[slideId]?.layerOrder.filter((id) => {
+    const layer = layers[id];
+    return layer?.kind === 'image' && layer.visible && layer.assetId === null;
+  }) ?? [] : [];
+  const fillEmpty = () => {
+    const editor = useEditor.getState();
+    if (!activeProjectId || editor.activeProjectId !== activeProjectId || useAssets.getState().projectId !== activeProjectId
+      || useEditorSession.getState().selectedSlideId !== slideId) return;
+    const first = editor.doc.layers[emptyFrames[0]];
+    if (first?.kind === 'image' && first.visible && first.assetId === null) {
+      editor.assignPhotos(first.id, visibleAssets.map((asset) => asset.id));
+    }
+  };
 
   return (
     <div
@@ -328,6 +351,11 @@ export function PhotosPanel({ layout = 'sidebar' }: { layout?: 'sidebar' | 'shee
             </button>
           </div>
         )}
+        {emptyFrames.length > 0 && visibleAssets.length > 0 && (
+          <button type="button" className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent-soft px-3 text-[14px] font-semibold text-accent ring-1 ring-inset ring-accent/40 transition-colors active:bg-accent/25 disabled:opacity-40" disabled={busy} onClick={fillEmpty}>
+            <ImagePlus size={17} className="shrink-0" aria-hidden /> Fill empty frames with first {Math.min(emptyFrames.length, visibleAssets.length)} shown
+          </button>
+        )}
         {assets.length > 0 && (sheet ? (
           <p className={`flex min-h-9 items-center gap-2 rounded-lg text-[12px] leading-snug ${targetSlot ? 'bg-accent-soft px-3 py-1.5 text-accent' : 'px-0.5 text-ink-dim'}`}>
             <span className="min-w-0 flex-1">
@@ -348,7 +376,7 @@ export function PhotosPanel({ layout = 'sidebar' }: { layout?: 'sidebar' | 'shee
               : 'Click a photo to add it, or drag it onto a frame. Originals are kept for HDR export and project backups.'}
           </p>
         ))}
-        {assets.length > 0 && (
+        {assets.length > 0 && showFilters && (
           <MediaViewControls
             sheet={sheet}
             sort={mediaSort}

@@ -26,12 +26,25 @@ export function TextPanel({ layout = 'sidebar' }: { layout?: 'sidebar' | 'sheet'
     if (sel) {
       updateLayer(sel.id, { text: preset.text, fontSize: preset.size, fontWeight: preset.weight });
     } else {
-      addText(preset.text);
-      setTimeout(() => {
-        const id = useEditorSession.getState().selectedLayerId;
-        if (id) updateLayer(id, { fontSize: preset.size, fontWeight: preset.weight });
-      }, 0);
+      const editor = useEditor.getState();
+      if (editor.transaction || editor.readOnlyError) return;
+      const tx = editor.beginTransaction('Add text');
+      try {
+        const id = addText(preset.text);
+        updateLayer(id, { fontSize: preset.size, fontWeight: preset.weight });
+        editor.commitTransaction(tx);
+      } catch (error) {
+        editor.cancelTransaction(tx);
+        throw error;
+      }
     }
+  };
+
+  const insert = () => {
+    const editor = useEditor.getState();
+    if (editor.readOnlyError) return;
+    const id = addText(sheet ? 'Double-tap to edit' : undefined);
+    if (sheet) useEditorSession.getState().requestTextEdit(id, editor.doc.id);
   };
 
   const editing = selectedLayerId && selectedLayer?.kind === 'text';
@@ -40,7 +53,7 @@ export function TextPanel({ layout = 'sidebar' }: { layout?: 'sidebar' | 'sheet'
     <div className={sheet ? 'lib-panel flex flex-col' : 'lib-panel flex h-full flex-col'}>
       {!sheet && <PanelHeader title="Text" />}
       <div className={sheet ? 'px-4 pb-4 pt-1' : 'px-3 pb-3'}>
-        <button className={sheet ? 'flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent text-[15px] font-semibold text-accent-ink transition-colors active:bg-accent-hover' : 'btn btn-primary w-full'} onClick={() => addText(sheet ? 'Double-tap to edit' : undefined)}>
+        <button className={sheet ? 'flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent text-[15px] font-semibold text-accent-ink transition-colors active:bg-accent-hover' : 'btn btn-primary w-full'} onClick={insert}>
           <Plus size={sheet ? 18 : 16} aria-hidden /> Add text box
         </button>
       </div>

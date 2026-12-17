@@ -106,7 +106,13 @@ export function deriveExportPlan(input: {
 export function useExportPlan() {
   const doc = useEditor((s) => s.doc);
   const current = useEditorSession((s) => s.selectedSlideId);
-  const state = useExport();
+  const job = useExport();
+  const ownJob = job.projectId === doc.id;
+  const busyElsewhere = job.exporting && !ownJob;
+  const state = ownJob ? job : {
+    ...job, exporting: false, cancelling: false, progress: '', fraction: null,
+    error: null, outcome: 'idle' as const, lastFiles: [], lastHDRReport: null,
+  };
   const toast = useToasts((s) => s.addToast);
   const [scope, setScope] = useState<ExportScope>('all');
   const [chosen, setChosen] = useState(() => new Set(doc.slideOrder));
@@ -124,7 +130,10 @@ export function useExportPlan() {
   const included = useMemo(() => new Set(indexes), [indexes]);
 
   useEffect(() => {
-    if (!useExport.getState().exporting) useExport.setState({ error: null, outcome: 'idle', lastFiles: [] });
+    const current = useExport.getState();
+    if (!current.exporting && current.projectId === doc.id) {
+      useExport.setState({ error: null, outcome: 'idle', lastFiles: [], lastHDRReport: null });
+    }
   }, [doc.id]);
   useEffect(() => {
     let active = true;
@@ -162,7 +171,7 @@ export function useExportPlan() {
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
-    if (state.exporting || checking || indexes.length === 0 || inspectionError || derived.hdrUnavailable) return;
+    if (job.exporting || checking || indexes.length === 0 || inspectionError || derived.hdrUnavailable) return;
     setLocalError(null);
     const options = { ...settings, fileName, slideIndexes: indexes };
     try {
@@ -185,12 +194,13 @@ export function useExportPlan() {
   const retryInspection = () => setAttempt((value) => value + 1);
   const resetOutcome = () => {
     setLocalError(null);
-    if (!useExport.getState().exporting && useExport.getState().outcome !== 'idle') {
+    if (ownJob && !useExport.getState().exporting && useExport.getState().outcome !== 'idle') {
       useExport.setState({ error: null, outcome: 'idle', lastFiles: [], lastHDRReport: null });
     }
   };
 
   const share = async () => {
+    if (!canShare || useEditor.getState().doc.id !== doc.id || useExport.getState().lastFiles !== shareFiles) return;
     try { await navigator.share({ files: shareFiles }); }
     catch (err) { if (!(err instanceof DOMException && err.name === 'AbortError')) toast('Sharing failed. Use Download instead.', 'error'); }
   };
@@ -216,6 +226,7 @@ export function useExportPlan() {
     indexes,
     included,
     error,
+    busyElsewhere,
     shareFiles,
     canShare,
     share,

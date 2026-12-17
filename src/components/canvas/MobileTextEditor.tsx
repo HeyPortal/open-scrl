@@ -62,7 +62,7 @@ export function MobileTextEditor({ layer, stage, offsetX = 0, scale: scaleProp, 
   const closed = useRef(false);
   /** What the field holds once it has been typed in; null while it is untouched. */
   const draft = useRef<string | null>(null);
-  const projectId = useEditor((s) => s.activeProjectId);
+  const [projectId] = useState(() => useEditor.getState().doc.id);
   const closeActivity = () => { closed.current = true; releaseActivity.current?.(); releaseActivity.current = null; };
   const viewport = useVisibleViewport();
   const [contentHeight, setContentHeight] = useState(0);
@@ -102,7 +102,7 @@ export function MobileTextEditor({ layer, stage, offsetX = 0, scale: scaleProp, 
       const text = draft.current;
       const store = useEditor.getState();
       const current = store.doc.layers[layer.id];
-      if (!closed.current && text !== null && store.activeProjectId === projectId && current?.kind === 'text' && current.text !== text) store.updateLayer(layer.id, { text });
+      if (!closed.current && text !== null && store.activeProjectId === projectId && store.doc.id === projectId && current?.kind === 'text' && current.text !== text) store.updateLayer(layer.id, { text });
       closed.current = true; releaseActivity.current?.(); releaseActivity.current = null;
     };
   }, [projectId, layer.id]);
@@ -134,7 +134,11 @@ export function MobileTextEditor({ layer, stage, offsetX = 0, scale: scaleProp, 
         onBlur={(e) => {
           if (closed.current) return;
           try {
-            if (useEditor.getState().activeProjectId === projectId) updateLayer(layer.id, { text: e.target.value });
+            const store = useEditor.getState();
+            const current = store.doc.layers[layer.id];
+            if (store.activeProjectId === projectId && store.doc.id === projectId && current?.kind === 'text' && current.text !== e.target.value) {
+              updateLayer(layer.id, { text: e.target.value });
+            }
             onClose();
           } finally { closeActivity(); }
         }}

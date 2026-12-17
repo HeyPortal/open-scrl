@@ -1,7 +1,7 @@
 import { EditorShellServices } from '@/app/shells/shared/EditorShellServices';
 import { useEditorShellEvents, useStageMeasurement } from '@/app/shells/shared/useEditorShell';
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
-import { ListChecks } from 'lucide-react';
+import { ImagePlus, LayoutGrid, ListChecks, Maximize, SlidersHorizontal, UnfoldHorizontal } from 'lucide-react';
 import { Canvas } from '@/components/canvas/Canvas';
 import { TemplatesPanel } from '@/components/panels/TemplatesPanel';
 import { PhotosPanel } from '@/components/panels/PhotosPanel';
@@ -9,7 +9,9 @@ import { TextPanel } from '@/components/panels/TextPanel';
 import { ShapesPanel } from '@/components/panels/ShapesPanel';
 import { BackgroundPanel } from '@/components/panels/BackgroundPanel';
 import { LayersPanel } from '@/components/LayersPanel';
+import { useAssets } from '@/store/assets';
 import { useEditor } from '@/store/editor';
+import { useEditorView } from '@/editor/viewStore';
 import { useEditorSession } from '@/editor/sessionStore';
 import { BottomSheet, type SheetDetent } from './BottomSheet';
 import { MobileDock, isDockTab } from './MobileDock';
@@ -23,7 +25,7 @@ import './mobile.css';
 import { mobileHaptic } from '@/lib/mobileHaptics';
 import { useMobileHaptics } from './useMobileHaptics';
 
-type Sheet = null | 'photos' | 'grids' | 'text' | 'shapes' | 'canvas' | 'layers' | 'inspect' | 'export' | 'project';
+type Sheet = null | 'photos' | 'grids' | 'text' | 'shapes' | 'canvas' | 'layers' | 'inspect' | 'slide' | 'project';
 
 const SHEET_TITLES: Record<Exclude<Sheet, null | 'inspect'>, string> = {
   photos: 'Photos',
@@ -32,7 +34,7 @@ const SHEET_TITLES: Record<Exclude<Sheet, null | 'inspect'>, string> = {
   shapes: 'Shapes',
   canvas: 'Canvas',
   layers: 'Layers',
-  export: 'Export',
+  slide: 'Slide design',
   project: 'Project',
 };
 
@@ -62,11 +64,52 @@ function SlideCounter() {
   );
 }
 
+/** Shown whenever the canvas isn't at its normal fit, so there is always a one-tap way back. */
+function ViewPill({ wide, showWide }: { wide: boolean; showWide: boolean }) {
+  const { resetToFit, setWideMode } = useEditorView.getState();
+  return (
+    <div className="mobile-view-pill" role="group" aria-label="Canvas view">
+      <button type="button" aria-label="Zoom to fit" onClick={() => { mobileHaptic('selection'); resetToFit(); }}>
+        <Maximize size={15} aria-hidden /> Fit
+      </button>
+      {showWide && (
+        <button type="button" aria-label="Wide view" aria-pressed={wide} onClick={() => { mobileHaptic('selection'); setWideMode(!wide); }}>
+          <UnfoldHorizontal size={15} aria-hidden /> Wide
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** First steps over a brand-new blank slide. Only the buttons take touches, so the canvas still pans and pulls. */
+function QuickStart({ onPhotos, onGrids }: { onPhotos: () => void; onGrids: () => void }) {
+  return (
+    <div className="mobile-quickstart" role="group" aria-label="Start this slide">
+      <button type="button" className="mobile-quickstart-primary" onClick={onPhotos}>
+        <ImagePlus size={19} aria-hidden /> Add photos
+      </button>
+      <button type="button" onClick={onGrids}>
+        <LayoutGrid size={19} aria-hidden /> Choose a grid
+      </button>
+    </div>
+  );
+}
+
 /** Mobile editor: top bar, canvas, slide strip, tool dock and bottom sheets. */
 export default function MobileEditorShell() {
   useMobileHaptics();
   const dragHandlers = useEditorShellEvents();
   const docId = useEditor((s) => s.doc.id);
+  const exportOpen = useEditorSession((s) => s.overlay === 'export');
+  const importRequest = useEditorSession((s) => s.importRequest);
+  const wide = useEditorView((s) => s.wideMode);
+  const zoomed = useEditorView((s) => s.isUserZoomed);
+  const previewOpen = useEditorView((s) => s.previewOpen);
+  const blankProject = useEditor((s) => {
+    if (s.doc.slideOrder.length !== 1) return false;
+    const first = s.doc.slides[s.doc.slideOrder[0]];
+    return first.layerOrder.length === 0 && first.background.kind === 'solid' && first.background.color.toLowerCase() === '#ffffff';
+  });
   const selectedIds = useEditorSession((s) => s.selectedLayerIds);
   const hasSelection = selectedIds.length > 0;
   const inspectTitle = useInspectTitle(selectedIds);
@@ -74,14 +117,28 @@ export default function MobileEditorShell() {
   const [openSheet, setOpenSheet] = useState<Sheet>(null);
   const [detent, setDetent] = useState<SheetDetent>('half');
   const [multiSelect, setMultiSelect] = useState(false);
-  // The inspector has nothing to show once the selection is gone.
-  const sheet: Sheet = openSheet === 'inspect' && !hasSelection ? null : openSheet;
+  const [photoFilters, setPhotoFilters] = useState(false);
+  const hasPhotos = useAssets((s) => s.assets.length > 0);
+  const filtering = useEditorSession((s) => s.mediaShapes.length > 0);
+  // Slide design can temporarily inspect a picked layer. Standalone layer inspection ends on deselection.
+  const sheet: Sheet = openSheet === 'inspect' && !hasSelection ? null
+    : openSheet === 'slide' && hasSelection ? 'inspect' : openSheet;
+
+  useLayoutEffect(() => {
+    if (importRequest) { setOpenSheet('photos'); setMultiSelect(false); }
+  }, [importRequest]);
+
+  // Opening Photos with a filter on shows the controls, so missing photos are explained. After that it's up to the button.
+  useLayoutEffect(() => {
+    if (sheet === 'photos') setPhotoFilters(useEditorSession.getState().mediaShapes.length > 0);
+  }, [sheet]);
 
   useEffect(() => {
     if (openSheet === 'inspect' && !hasSelection) setOpenSheet(null);
   }, [openSheet, hasSelection]);
 
   const open = (next: Exclude<Sheet, null>) => {
+    if (next === 'slide') useEditorSession.getState().selectLayer(null);
     if (next !== sheet) mobileHaptic('selection');
     if (next !== sheet) setDetent('half');
     if (next !== 'layers') setMultiSelect(false);
@@ -93,26 +150,38 @@ export default function MobileEditorShell() {
     setOpenSheet(null);
   };
 
-  const bottomSheet = sheet && sheet !== 'export' ? sheet : null;
+  const bottomSheet = sheet;
   const { stageRef, size, measure } = useStageMeasurement();
-  // Sheets and the selection bar change the canvas height. Measure before paint
-  // so the first tap after closing a sheet uses the visible layer positions.
-  useLayoutEffect(measure, [measure, bottomSheet, hasSelection]);
+  // Sheets, detents, and the selection bar change the canvas height. Measure before paint
+  // so the first tap after closing or resizing a sheet uses the visible layer positions.
+  useLayoutEffect(measure, [measure, bottomSheet, detent, hasSelection, multiSelect]);
 
   const toolSheet = isDockTab(bottomSheet);
+  const showSelection = hasSelection && (!toolSheet || (sheet === 'layers' && multiSelect));
   const title = bottomSheet === 'inspect' ? inspectTitle : bottomSheet ? SHEET_TITLES[bottomSheet] : '';
 
   let body: ReactNode = null;
-  if (bottomSheet === 'photos') body = <PhotosPanel layout="sheet" />;
-  else if (bottomSheet === 'grids') body = <TemplatesPanel layout="sheet" />;
+  if (bottomSheet === 'photos') body = <PhotosPanel layout="sheet" showFilters={photoFilters} />;
+  else if (bottomSheet === 'grids') body = <TemplatesPanel layout="sheet" onEditSpacing={() => open('slide')} />;
   else if (bottomSheet === 'text') body = <TextPanel layout="sheet" />;
   else if (bottomSheet === 'shapes') body = <ShapesPanel layout="sheet" />;
   else if (bottomSheet === 'canvas') body = <BackgroundPanel layout="sheet" />;
   else if (bottomSheet === 'layers') body = <LayersPanel layout="sheet" additive={multiSelect} onEditLayer={() => open('inspect')} />;
-  else if (bottomSheet === 'inspect') body = <MobileInspector onReplacePhoto={() => open('photos')} />;
+  else if (bottomSheet === 'inspect' || bottomSheet === 'slide') body = <MobileInspector onReplacePhoto={() => open('photos')} onChooseGrid={() => open('grids')} />;
   else if (bottomSheet === 'project') body = <MobileProjectPanel onRestored={close} />;
 
-  const layersAction = sheet === 'layers' ? (
+  const headerAction = sheet === 'photos' && hasPhotos ? (
+    <button
+      type="button"
+      aria-expanded={photoFilters}
+      aria-label={filtering ? 'Sort and filter, filter on' : 'Sort and filter'}
+      onClick={() => { mobileHaptic('selection'); setPhotoFilters((on) => !on); }}
+      className={`sheet-action relative flex h-9 w-9 items-center justify-center rounded-full transition-colors ${photoFilters ? 'bg-accent-soft text-accent' : 'bg-bg-inset text-ink-dim active:bg-bg-hover'}`}
+    >
+      <SlidersHorizontal size={17} aria-hidden />
+      {filtering && <span aria-hidden className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-bg-panel" />}
+    </button>
+  ) : sheet === 'layers' ? (
     <button
       type="button"
       aria-pressed={multiSelect}
@@ -131,36 +200,37 @@ export default function MobileEditorShell() {
       className="mobile-root"
       {...dragHandlers}
     >
-      <MobileTopBar onOpenProject={() => open('project')} onOpenExport={() => open('export')} />
+      <div className="contents" inert={exportOpen || previewOpen}>
+        <MobileTopBar onOpenProject={() => open('project')} onOpenExport={() => { mobileHaptic('selection'); useEditorSession.getState().setOverlay('export'); }} />
 
-      <div className="mobile-main">
-        <div className="mobile-canvas-col">
-          <div ref={stageRef} className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-            <Canvas width={size.width} height={size.height} variant="mobile" />
-            {/* Short stages (landscape) have no room below the slide for the counter. */}
-            {bottomSheet === null && size.height >= 480 && <SlideCounter />}
+        <div className="mobile-main">
+          <div className="mobile-canvas-col">
+            <div ref={stageRef} className="mobile-stage relative min-h-0 min-w-0 flex-1 overflow-hidden">
+              <Canvas width={size.width} height={size.height} variant="mobile" />
+              {blankProject && bottomSheet === null && !wide && !zoomed && <QuickStart onPhotos={() => open('photos')} onGrids={() => open('grids')} />}
+              {(wide || zoomed) && <ViewPill wide={wide} showWide={bottomSheet === null} />}
+              {/* Short stages (landscape) have no room below the slide for the counter. */}
+              {bottomSheet === null && size.height >= 480 && <SlideCounter />}
+            </div>
+            <MobileSlideStrip onDesign={() => open('slide')} visible={bottomSheet === null} />
           </div>
-          <MobileSlideStrip visible={bottomSheet === null} />
+
+          {bottomSheet && (
+            <div className="mobile-sheet-slot">
+              <BottomSheet title={title} detent={detent} onDetentChange={(next) => { if (next !== detent) mobileHaptic('selection'); setDetent(next); }} onClose={close} headerAction={headerAction}>
+                {body}
+              </BottomSheet>
+            </div>
+          )}
         </div>
 
-        {bottomSheet && (
-          <div className="mobile-sheet-slot">
-            <BottomSheet title={title} detent={detent} onDetentChange={(next) => { if (next !== detent) mobileHaptic('selection'); setDetent(next); }} onClose={close} headerAction={layersAction}>
-              {body}
-            </BottomSheet>
-          </div>
+        {showSelection ? (
+          <MobileSelectionBar onLayers={() => { open('layers'); setMultiSelect(true); }} onEdit={() => open('inspect')} onReplacePhoto={() => open('photos')} />
+        ) : (
+          <MobileDock active={toolSheet ? bottomSheet : null} onSelect={(tab) => (tab === bottomSheet ? close() : open(tab))} />
         )}
       </div>
-
-      {!toolSheet && hasSelection ? (
-        <MobileSelectionBar onEdit={() => open('inspect')} onReplacePhoto={() => open('photos')} />
-      ) : (
-        <MobileDock active={toolSheet ? bottomSheet : null} onSelect={(tab) => (tab === bottomSheet ? close() : open(tab))} />
-      )}
-
-      {sheet === 'export' && <MobileExportPanel key={docId} onDone={close} />}
-
-      <EditorShellServices />
+      <EditorShellServices mobileExport={<MobileExportPanel key={docId} onDone={() => useEditorSession.getState().setOverlay(null)} />} />
     </div>
   );
 }

@@ -207,7 +207,8 @@ test.describe('swipe to append in landscape', () => {
       expect(added.doc.slideOrder).toHaveLength(count);
       expect(added.doc.slideOrder[0]).toBe(first);
       expect(added.selected).toBe(added.doc.slideOrder.at(-1));
-      expect(added.left).toBeCloseTo((count - 1) * added.slidePixels, 0);
+      // The browser snaps scroll positions to whole pixels, and slides here are a fractional width.
+      expect(Math.abs(added.left - (count - 1) * added.slidePixels)).toBeLessThan(1);
     }
     await cdp.detach();
   });

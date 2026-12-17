@@ -97,6 +97,10 @@ div.menu > .menu-separator { margin: 5px 6px; background: rgb(var(--c-line) / va
 button.menu-item.menu-item-danger,
 button.menu-item.menu-item-danger .menu-item-icon { color: rgb(var(--c-danger)); }
 button.menu-item.menu-item-danger[data-active='true'] { background: rgb(var(--c-danger-icon) / .16); }
+/* Phones: the same surface, hover and separators at touch size, in the editor and on Home (menus render in a portal). */
+body:has(:is(.mobile-root, .home-phone)) .menu { min-width: 220px; padding: 6px; border-radius: var(--radius-panel); }
+body:has(:is(.mobile-root, .home-phone)) .menu-item { height: 44px; padding: 0 10px; font-size: 14px; border-radius: var(--radius-control); }
+body:has(:is(.mobile-root, .home-phone)) .menu-item:active { background: rgb(var(--c-bg-hover)); }
 
 /* Toasts ----------------------------------------------------------------- */
 .studio-toast {
@@ -156,13 +160,15 @@ button.menu-item.menu-item-danger[data-active='true'] { background: rgb(var(--c-
 .studio-notices-mobile .studio-banner { padding: 8px 8px 8px 14px; font-size: 14px; border-radius: var(--radius-panel); }
 .studio-notices-mobile .studio-banner-action { height: 44px; padding: 0 14px; font-size: 13px; }
 
-/* A phone on its side: clear of the left tool rail and the shorter top bar. */
+/* A phone on its side: clear of the left tool rail, the slide column and the shorter top bar. */
 @media (orientation: landscape) and (max-height: 500px) {
   body:has(.mobile-root) .studio-notices-mobile {
     top: calc(env(safe-area-inset-top) + 56px);
-    left: calc(env(safe-area-inset-left) + 88px); right: calc(env(safe-area-inset-right) + 12px);
-    max-width: 40rem;
+    left: calc(env(safe-area-inset-left) + 88px); right: calc(env(safe-area-inset-right) + 96px);
+    max-width: 26rem; margin: 0;
   }
+  /* An open sheet takes the column's place and up to 380px; stay over the canvas beside it. */
+  body:has(.mobile-root .mobile-sheet) .studio-notices-mobile { right: calc(env(safe-area-inset-right) + min(46vw, 380px) + 16px); }
 }
 
 /* Update prompt ---------------------------------------------------------- */
@@ -191,14 +197,18 @@ button.menu-item.menu-item-danger[data-active='true'] { background: rgb(var(--c-
 .studio-update-mobile .studio-update-icon { display: none; }
 /* Above the editor's strip (76px) and dock (64px) plus their 8px gaps. */
 body:has(.mobile-root) .studio-update-mobile { bottom: calc(env(safe-area-inset-bottom) + 164px); }
-/* A phone on its side: the dock is a 68px rail on the left and the 56px strip sits at the bottom. */
+/* A phone on its side: the dock is a 68px rail on the left and the slides are a 76px column on the right. */
 @media (orientation: landscape) and (max-height: 500px) {
   .studio-update-mobile { flex-direction: row; align-items: center; gap: 14px; padding: 8px 8px 8px 14px; max-width: 34rem; }
   .studio-update-mobile .studio-update-actions > button { flex: 0 0 auto; }
   body:has(.mobile-root) .studio-update-mobile {
-    left: calc(env(safe-area-inset-left) + 88px); right: calc(env(safe-area-inset-right) + 12px);
-    bottom: calc(env(safe-area-inset-bottom) + 72px);
+    left: calc(env(safe-area-inset-left) + 88px); right: calc(env(safe-area-inset-right) + 96px);
+    bottom: calc(env(safe-area-inset-bottom) + 12px);
     margin: 0;
+  }
+  body:has(.mobile-root .mobile-sheet) .studio-update-mobile {
+    right: calc(env(safe-area-inset-right) + min(46vw, 380px) + 16px);
+    flex-direction: column; align-items: stretch; gap: 10px; padding: 12px;
   }
 }
 

@@ -4,6 +4,7 @@ import type { Gradient, ImageLayer, Layer, Shadow, TextHighlight, TextLayer } fr
 import { maskUsesCornerRadius } from '@/render/paint/masks';
 import { ColorField, NumberField, Section, Slider } from '../ui';
 import { EffectSection, GradientEditor, MaskPicker, Segmented, contrastingColor, joinAlpha, splitAlpha } from './controls';
+import { useTouchSections } from './touch';
 import { useLayerGesture } from './useLayerGesture';
 
 const SHADOW_PRESETS: { label: string; shadow: Shadow }[] = [
@@ -107,6 +108,7 @@ export function TextHighlightSection({ layer }: { layer: TextLayer }) {
 /** Photo shape, corner radius and border. */
 export function ImageFrameSection({ layer }: { layer: ImageLayer }) {
   const updateLayer = useEditor((s) => s.updateLayer);
+  const show = useTouchSections();
   const radiusGesture = useLayerGesture(layer.id, 'Change corner radius');
   const borderGesture = useLayerGesture(layer.id, 'Change border');
   const mask = layer.mask ?? 'rect';
@@ -114,7 +116,7 @@ export function ImageFrameSection({ layer }: { layer: ImageLayer }) {
   const radiusMax = Math.max(1, Math.min(layer.width, layer.height) / (mask === 'rect' ? 2 : 4));
   return (
     <>
-      <Section title="Shape" action={
+      {show('shape') && <Section title="Shape" action={
         <button type="button" className="insp-link inline-flex items-center gap-1 text-xs font-medium text-ink-dim hover:text-ink" title="Reset crop, shape and corners"
           onClick={() => updateLayer(layer.id, { mask: 'rect', cornerRadius: 0, cropOffsetX: 0, cropOffsetY: 0, cropScale: 1 })}>
           <RotateCcw size={12} aria-hidden /> Reset photo
@@ -124,13 +126,13 @@ export function ImageFrameSection({ layer }: { layer: ImageLayer }) {
         {maskUsesCornerRadius(mask) && (
           <Slider label="Corner radius" display={`${Math.round(layer.cornerRadius)} px`} min={0} max={radiusMax} value={Math.min(layer.cornerRadius, radiusMax)} onChange={(cornerRadius) => updateLayer(layer.id, { cornerRadius })} gesture={radiusGesture} valueText={`${Math.round(layer.cornerRadius)} pixels`} />
         )}
-      </Section>
-      <EffectSection title="Border" enabled={border > 0}
+      </Section>}
+      {show('effects') && <EffectSection title="Border" enabled={border > 0}
         onToggle={(on) => updateLayer(layer.id, on ? { strokeWidth: Math.max(4, Math.round(Math.min(layer.width, layer.height) * 0.02)), stroke: layer.stroke ?? '#ffffff' } : { strokeWidth: 0 })}
         hint="A frame inside the photo’s outline.">
         <ColorField value={layer.stroke ?? '#ffffff'} onChange={(stroke) => updateLayer(layer.id, { stroke })} label="Border color" />
         <Slider label="Width" display={`${Math.round(border)} px`} min={1} max={Math.max(40, Math.round(Math.min(layer.width, layer.height) * 0.1))} value={border} onChange={(strokeWidth) => updateLayer(layer.id, { strokeWidth })} gesture={borderGesture} valueText={`${Math.round(border)} pixels`} />
-      </EffectSection>
+      </EffectSection>}
     </>
   );
 }

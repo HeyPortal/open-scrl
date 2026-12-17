@@ -1,17 +1,29 @@
-import { Check, ChevronLeft } from 'lucide-react';
+import { useId, useState } from 'react';
+import { Check, ChevronDown } from 'lucide-react';
 import { useEditor } from '@/store/editor';
 import { FORMATS } from '@/lib/format';
-import { goToProjects } from './editorActions';
 import { mobileHaptic, useHapticPreference } from '@/lib/mobileHaptics';
 import { ProjectTransfer } from '../ProjectTransfer';
 
-/** Rename the project, pick its canvas format, back up or restore, or head back to the project list. */
+/** A format's proportions, drawn inside a fixed 28px box. */
+function FormatGlyph({ width, height, active }: { width: number; height: number; active: boolean }) {
+  const ratio = width / height;
+  return (
+    <span className="flex h-8 w-8 shrink-0 items-center justify-center" aria-hidden>
+      <span className={`block rounded-[3px] ${active ? 'bg-accent' : 'bg-ink-faint/70'}`} style={{ width: ratio >= 1 ? 28 : Math.round(28 * ratio), height: ratio >= 1 ? Math.round(28 / ratio) : 28 }} />
+    </span>
+  );
+}
+
+/** Rename the project, change its slide size, and back up or restore. */
 export function MobileProjectPanel({ onRestored }: { onRestored?: () => void } = {}) {
   const docName = useEditor((s) => s.doc.name);
   const setDocName = useEditor((s) => s.setDocName);
   const format = useEditor((s) => s.doc.format);
   const setFormat = useEditor((s) => s.setFormat);
   const haptics = useHapticPreference((s) => s.enabled);
+  const [sizesOpen, setSizesOpen] = useState(false);
+  const sizesId = useId();
   const setHaptics = useHapticPreference((s) => s.setEnabled);
 
   return (
@@ -30,15 +42,24 @@ export function MobileProjectPanel({ onRestored }: { onRestored?: () => void } =
         />
       </label>
 
-      <div role="radiogroup" aria-label="Canvas format">
-        <span className="mb-1.5 block text-[12px] font-medium text-ink-dim">Canvas format</span>
-        <div className="grid grid-cols-2 gap-2">
+      <div>
+        <button
+          type="button"
+          aria-expanded={sizesOpen}
+          aria-controls={sizesId}
+          onClick={() => setSizesOpen((open) => !open)}
+          className="flex min-h-14 w-full items-center gap-3 rounded-xl bg-bg-inset px-3.5 py-2 text-left transition-colors active:bg-bg-hover"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block text-[14px] font-medium text-ink">Slide size</span>
+            <span className="block truncate text-[12px] tabular-nums text-ink-dim">{format.name} · {format.width} × {format.height}</span>
+          </span>
+          <FormatGlyph width={format.width} height={format.height} active />
+          <ChevronDown size={16} className={`shrink-0 text-ink-dim transition-transform duration-150 ${sizesOpen ? 'rotate-180' : ''}`} aria-hidden />
+        </button>
+        <div id={sizesId} role="radiogroup" aria-label="Canvas format" hidden={!sizesOpen} className={sizesOpen ? 'mt-2 grid grid-cols-2 gap-2' : undefined}>
           {FORMATS.map((f) => {
             const selected = f.name === format.name;
-            const ratio = f.width / f.height;
-            // Draw each format's proportions inside a fixed 28px box.
-            const w = ratio >= 1 ? 28 : Math.round(28 * ratio);
-            const h = ratio >= 1 ? Math.round(28 / ratio) : 28;
             return (
               <button
                 key={f.name}
@@ -46,18 +67,16 @@ export function MobileProjectPanel({ onRestored }: { onRestored?: () => void } =
                 role="radio"
                 aria-checked={selected}
                 onClick={() => setFormat(f)}
-                className={`relative flex min-h-[60px] items-center gap-3 rounded-xl px-3 py-2 text-left ring-1 ring-inset transition-colors duration-150 ${
+                className={`relative flex min-h-[52px] items-center gap-2 rounded-xl px-2.5 py-2 text-left ring-1 ring-inset transition-colors duration-150 ${
                   selected ? 'bg-accent-soft ring-accent' : 'bg-bg-inset ring-line-strong active:bg-bg-hover'
                 }`}
               >
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center">
-                  <span className={`block rounded-[3px] ${selected ? 'bg-accent' : 'bg-ink-faint/70'}`} style={{ width: w, height: h }} aria-hidden />
-                </span>
+                <FormatGlyph width={f.width} height={f.height} active={selected} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] font-medium text-ink">{f.name}</span>
-                  <span className="block text-[11px] tabular-nums text-ink-faint">{f.width} × {f.height}</span>
+                  <span className="block whitespace-nowrap text-[11px] tabular-nums text-ink-faint">{f.width} × {f.height}</span>
                 </span>
-                {selected && <Check size={16} className="shrink-0 text-accent" aria-hidden />}
+                {selected && <Check size={14} className="absolute bottom-2.5 right-2 text-accent" aria-hidden />}
               </button>
             );
           })}
@@ -89,14 +108,6 @@ export function MobileProjectPanel({ onRestored }: { onRestored?: () => void } =
         </div>
         <ProjectTransfer backup onRestored={onRestored} />
       </section>
-
-      <button
-        type="button"
-        onClick={goToProjects}
-        className="flex h-12 w-full items-center justify-center gap-1.5 rounded-xl bg-bg-inset text-[14px] font-medium text-ink ring-1 ring-inset ring-line-strong transition-colors active:bg-bg-hover"
-      >
-        <ChevronLeft size={18} aria-hidden /> Back to projects
-      </button>
     </div>
   );
 }

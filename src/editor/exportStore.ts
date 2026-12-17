@@ -10,6 +10,7 @@ export type ExportSettings = Pick<ExportOptions, 'format' | 'quality' | 'pixelRa
 export const DEFAULT_EXPORT_SETTINGS: ExportSettings = { format: 'png', quality: .92, pixelRatio: 1, animation: 'auto' };
 
 interface ExportState {
+  projectId: string | null;
   exporting: boolean;
   cancelling: boolean;
   progress: string;
@@ -35,7 +36,7 @@ export const useExport = create<ExportState>((set, get) => {
     const job = new AbortController();
     controller = job;
     const releaseActivity = editorActivity.begin();
-    set({ exporting: true, cancelling: false, progress: 'Preparing…', fraction: null, error: null, outcome: 'idle', lastFiles: [], lastHDRReport: null });
+    set({ projectId: doc.id, exporting: true, cancelling: false, progress: 'Preparing…', fraction: null, error: null, outcome: 'idle', lastFiles: [], lastHDRReport: null });
     const report = (progress: string, fraction?: number) => {
       if (!job.signal.aborted) set({ progress, fraction: fraction ?? null });
     };
@@ -53,13 +54,13 @@ export const useExport = create<ExportState>((set, get) => {
       }
       if (job.signal.aborted) throw new DOMException('Export cancelled.', 'AbortError');
       set({ outcome: 'complete', lastFiles: files, lastHDRReport });
-      useToasts.getState().addToast('Your download is ready.', 'success');
+      if (useDocumentStore.getState().doc.id === doc.id) useToasts.getState().addToast('Your download is ready.', 'success');
     } catch (error) {
       if (job.signal.aborted || (error instanceof Error && error.name === 'AbortError')) set({ outcome: 'cancelled' });
       else {
         const message = error instanceof Error ? error.message : 'Export failed. Please try again.';
         set({ error: message });
-        useToasts.getState().addToast(message, 'error');
+        if (useDocumentStore.getState().doc.id === doc.id) useToasts.getState().addToast(message, 'error');
       }
     } finally {
       controller = null;
@@ -68,7 +69,7 @@ export const useExport = create<ExportState>((set, get) => {
     }
   };
   return {
-    exporting: false, cancelling: false, progress: '', fraction: null, error: null, outcome: 'idle', lastFiles: [], lastHDRReport: null,
+    projectId: null, exporting: false, cancelling: false, progress: '', fraction: null, error: null, outcome: 'idle', lastFiles: [], lastHDRReport: null,
     settings: DEFAULT_EXPORT_SETTINGS,
     setSettings: (settings) => set({ settings: { ...get().settings, ...settings }, lastFiles: [], lastHDRReport: null }),
     cancel: () => {

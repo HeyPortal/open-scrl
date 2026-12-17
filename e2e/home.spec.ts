@@ -233,7 +233,7 @@ test.describe('phone home', () => {
 
   test('the floating New carousel pill appears after scrolling and returns to the create card', async ({ page }) => {
     await page.goto('/');
-    await seedProjects(page, names(['A', 'B', 'C', 'D', 'E', 'F']));
+    await seedProjects(page, names(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']));
     const scroller = page.locator('[data-home-scroll]');
     const createButton = page.getByRole('button', { name: 'Create carousel', exact: true });
 
@@ -257,7 +257,7 @@ test.describe('phone home', () => {
 
   test('the pill hides while a text field is focused (keyboard up)', async ({ page }) => {
     await page.goto('/');
-    await seedProjects(page, names(['A', 'B', 'C', 'D', 'E', 'F']));
+    await seedProjects(page, names(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']));
     const scroller = page.locator('[data-home-scroll]');
     await scroller.evaluate((el) => el.scrollTo(0, el.scrollHeight));
     await expect(pill(page)).toBeVisible();

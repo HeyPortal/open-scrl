@@ -34,7 +34,7 @@ describe('project fonts', () => {
   });
   it('keeps a missing font recoverable and offers a font-library action', async () => {
     const doc = await savedProject();
-    const toast = vi.spyOn(useToasts.getState(), 'addToast').mockImplementation(() => undefined);
+    const toast = vi.spyOn(useToasts.getState(), 'addToast').mockReturnValue('toast');
     vi.mocked(ensureLayerFonts).mockRejectedValue(new Error('Original font is missing'));
     await useDocumentStore.getState().openProject(doc.id);
     expect(useDocumentStore.getState().activeProjectId).toBe(doc.id);

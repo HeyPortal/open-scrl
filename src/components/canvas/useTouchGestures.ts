@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, type MutableRefObject, type RefObject } from '
 import Konva from 'konva';
 import { useEditor } from '@/store/editor';
 import { useEditorSession } from '@/editor/sessionStore';
+import { useEditorView } from '@/editor/viewStore';
 import { editorActivity } from '@/editor/activity';
 import { createSnapFeedback, mobileHaptic } from '@/lib/mobileHaptics';
 import { findLayerSlideId } from '@/core/document/selectors';
@@ -295,7 +296,7 @@ export function useTouchGestures(
       const double = !!lastTap && now - lastTap.t < DOUBLE_TAP_MS && Math.hypot(x - lastTap.x, y - lastTap.y) < DOUBLE_TAP_DISTANCE;
       lastTap = double ? null : { t: now, x, y };
       const h = host();
-      if (double && h.isCustomZoom()) { mobileHaptic('confirm'); h.resetZoom(); return; }
+      if (double && (h.isCustomZoom() || useEditorView.getState().wideMode)) { mobileHaptic('confirm'); h.resetZoom(); return; }
       const v = h.view();
       const index = clamp(Math.floor((x - v.offset.x) / v.zoom / v.slideWidth), 0, v.slideOrder.length - 1);
       const slideId = v.slideOrder[index];
@@ -322,7 +323,8 @@ export function useTouchGestures(
       const pa = local(a);
       const pb = local(b);
       const v = host().view();
-      const next = pinchView(v.geometry, pinch, midpoint(pa, pb), distance(pa, pb), v.limits);
+      // Pinch leaves Wide mode. Compute the target scroll in the single-slide geometry.
+      const next = pinchView({ ...v.geometry, centreWidth: v.slideWidth }, pinch, midpoint(pa, pb), distance(pa, pb), v.limits);
       host().applyView(next.zoom, next.scroll);
     };
 

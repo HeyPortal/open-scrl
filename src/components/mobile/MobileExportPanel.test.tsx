@@ -6,6 +6,8 @@ import { useEditorView } from '@/editor/viewStore';
 import { DEFAULT_EXPORT_SETTINGS, useExport } from '@/editor/exportStore';
 import { hdrCapabilities } from '@/export/hdr';
 import { inspectSlideVideo } from '@/export/video';
+import { useEditorShellEvents } from '@/app/shells/shared/useEditorShell';
+import { buildActions } from '@/app/actions';
 import { MobileExportPanel } from './MobileExportPanel';
 
 vi.mock('@/lib/export', () => ({ exportInstagramCarousel: vi.fn(), exportSlide: vi.fn() }));
@@ -28,13 +30,14 @@ beforeEach(() => {
   inspect.mockResolvedValue({ animated: false, duration: 3 });
   mockHdr.mockResolvedValue({ hdr: true });
   useExport.setState({
-    exporting: false, cancelling: false, progress: '', fraction: null, error: null,
+    projectId: doc.id, exporting: false, cancelling: false, progress: '', fraction: null, error: null,
     outcome: 'idle', lastFiles: [], lastHDRReport: null, settings: DEFAULT_EXPORT_SETTINGS,
     exportCarousel, exportCurrentSlide, cancel,
   });
 });
 afterEach(() => {
   cleanup();
+  useEditorSession.getState().setOverlay(null);
   vi.restoreAllMocks();
 });
 const ready = async () => { await waitFor(() => expect(screen.getByRole('button', { name: 'Export carousel' })).toBeEnabled()); };
@@ -119,12 +122,54 @@ describe('full-screen mobile export page', () => {
     expect(screen.getByRole('radio', { name: 'HDR' })).toBeDisabled();
   });
 
-  it('opens the phone preview and closes the export page', () => {
+  it('wraps keyboard focus and blocks editor commands behind the Export overlay', async () => {
+    function Shell() {
+      useEditorShellEvents();
+      const overlay = useEditorSession((s) => s.overlay);
+      return overlay === 'export' ? <MobileExportPanel onDone={() => useEditorSession.getState().setOverlay(null)} /> : null;
+    }
+    render(<Shell />);
+    act(() => buildActions().find((a) => a.id === 'export-carousel')!.run());
+    await ready();
+    const first = screen.getByRole('button', { name: 'Close Export' });
+    const last = screen.getByRole('button', { name: 'Export carousel' });
+    first.focus();
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(last).toHaveFocus();
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(window, { key: 'r' });
+    expect(useDocumentStore.getState().doc.layers).toEqual({});
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(window, { key: 'r' });
+    expect(Object.keys(useDocumentStore.getState().doc.layers)).toHaveLength(1);
+  });
+
+  it('isolates progress, HDR results and Share after switching projects mid-export', async () => {
+    useExport.setState({ exporting: true, progress: 'Trip progress' });
+    render(<MobileExportPanel onDone={vi.fn()} />);
+    expect(screen.getByText('Trip progress')).toBeInTheDocument();
+    act(() => useDocumentStore.setState({ doc: newDocument() }));
+    expect(screen.queryByText('Trip progress')).toBeNull();
+    expect(screen.queryByText('Cancel export')).toBeNull();
+    act(() => useExport.setState({ exporting: false, outcome: 'complete', lastFiles: [new File(['trip'], 'trip.png')],
+      lastHDRReport: { hdrSlides: [0], sdrSlides: [], videoSlides: [] } }));
+    await ready();
+    expect(screen.queryByText(/download is ready|Share image|HDR: slide/)).toBeNull();
+  });
+
+  it('returns from preview with the same scope and restores focus', async () => {
     const onDone = vi.fn();
     render(<MobileExportPanel onDone={onDone} />);
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: 'This slide' }));
     fireEvent.click(screen.getByRole('button', { name: 'Preview on phone' }));
     expect(useEditorView.getState().previewOpen).toBe(true);
-    expect(onDone).toHaveBeenCalledOnce();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onDone).not.toHaveBeenCalled();
+    act(() => useEditorView.getState().setPreviewOpen(false));
+    expect(screen.getByRole('button', { name: 'Preview on phone' })).toHaveFocus();
+    expect(screen.getByRole('radio', { name: 'This slide' })).toBeChecked();
   });
 
   it('keeps cancellation available while export settings are locked', () => {

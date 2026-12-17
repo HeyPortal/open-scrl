@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { runProjectOperation, useProjectOperation } from './projectOperation';
 import type { Format } from '@/types';
 import type { GridTemplate } from '@/lib/grids';
 import { useEditor } from '@/store/editor';
@@ -19,40 +20,38 @@ export function useHomeActions() {
   const newProject = useEditor((s) => s.newProject);
   const [creating, setCreating] = useState<string | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
-  const [openError, setOpenError] = useState<string | null>(null);
-  const busy = creating !== null || openingId !== null;
+  const { busy, error: openError } = useProjectOperation();
 
-  const create = useCallback(async (format: Format, name: string, template?: GridTemplate) => {
-    if (busy) return;
-    setOpenError(null);
+  const create = useCallback((format: Format, name: string, template?: GridTemplate) => runProjectOperation(async () => {
     setCreating(template?.id ?? BLANK);
     try {
       await newProject(format, name);
-      // The new project is active and its first slide is selected, as on the editor's Grids panel.
       if (template && useEditor.getState().activeProjectId) {
         useEditor.getState().applyGrid(template, STARTER_GAP, STARTER_MARGIN);
       }
-    } catch {
-      // saveToDisk reports failures through the store's saveError banner.
     } finally {
       setCreating(null);
     }
-  }, [busy, newProject]);
+  }), [newProject]);
 
-  const open = useCallback(async (project: Pick<ProjectSummary, 'id'>) => {
-    if (busy) return;
-    setOpenError(null);
+  const open = useCallback((project: Pick<ProjectSummary, 'id'>) => runProjectOperation(async () => {
     setOpeningId(project.id);
     try {
       await openProject(project.id);
       const { activeProjectId, readOnlyError } = useEditor.getState();
-      if (!activeProjectId && readOnlyError) setOpenError(readOnlyError);
-    } catch {
-      setOpenError('This project could not be opened. Your saved data has not been changed.');
+      if (!activeProjectId) throw new Error(readOnlyError || 'This project could not be opened.');
     } finally {
       setOpeningId(null);
     }
-  }, [busy, openProject]);
+  }), [openProject]);
 
-  return { creating, openingId, openError, busy, create, open };
+  const rename = (project: ProjectSummary, name: string) => runProjectOperation(() => useEditor.getState().renameProjectById(project.id, name));
+  const duplicate = (project: ProjectSummary) => runProjectOperation(() => useEditor.getState().duplicateProjectById(project.id));
+  const remove = (project: ProjectSummary) => runProjectOperation(() => useEditor.getState().deleteProjectById(project.id));
+  const backupProject = (project: ProjectSummary) => runProjectOperation(async () => {
+    const archive = await import('@/lib/projectArchive');
+    await archive.backupProject(project);
+  });
+
+  return { creating, openingId, openError, busy, create, open, rename, duplicate, remove, backupProject };
 }

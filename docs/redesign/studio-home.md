@@ -16,7 +16,7 @@ Soft modern pairs Bricolage Grotesque for the Open-SCRL wordmark with Onest for 
 
 ## Phone
 
-The Mac icon and wordmark sit over the same glow. **New carousel** has sideways-scrolling format tiles, the name field and a full-width **Create carousel**. Grid layouts are expandable; recent projects follow as rows with a two- or three-slide strip. Search appears with more than three projects.
+The Mac icon and wordmark sit over the same glow. **New carousel** has sideways-scrolling format tiles, the name field and a full-width **Create carousel**; with saved projects the name and a compact **Create** share a row. Grid layouts are expandable; recent projects follow as rows with a two- or three-slide strip. Search appears with more than three projects. Each row's ⋯ menu manages the project, with Rename and Delete in bottom sheets; **Restore backup** sits in the empty state, then in the header's ⋯ menu.
 
 The compact top bar appears on scroll. When creation scrolls out of view, **New carousel** floats above the bottom safe area; it hides while the keyboard is open. These controls preserve the phone's existing scroll and keyboard behavior.
 

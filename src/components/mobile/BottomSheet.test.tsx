@@ -48,6 +48,16 @@ function drag(startY: number, endY: number, { cancel = false } = {}) {
 }
 
 describe('BottomSheet', () => {
+  it('ignores handle taps and drags on fixed-height landscape sheets', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    try {
+      const { onDetentChange } = renderSheet('half');
+      fireEvent.click(handleButton());
+      drag(100, 100);
+      drag(200, 100);
+      expect(onDetentChange).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
   it.each<SheetDetent>(['half', 'full'])('is a region labelled by its title and reports the %s detent', (detent) => {
     renderSheet(detent);
     const sheet = screen.getByRole('region', { name: 'Photos' });

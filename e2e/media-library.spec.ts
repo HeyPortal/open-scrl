@@ -119,12 +119,17 @@ test.describe('phone media library', () => {
     await createCarousel(page, true);
     const before = await editingState(page);
     const sort = page.getByRole('combobox', { name: 'Sort media' });
+    // Folded away until asked for, so the photos get the room.
+    await expect(sort).toHaveCount(0);
+    await page.getByRole('button', { name: 'Sort and filter', exact: true }).tap();
     await sort.selectOption({ label: 'Filename Z→A' });
     await page.getByRole('button', { name: 'Square', exact: true }).tap();
     await page.getByRole('button', { name: 'Vertical', exact: true }).tap();
     await expect.poll(() => libraryNames(page)).toEqual(['IMG_11.jpg', 'IMG_2.png', 'IMG_1.png']);
     await page.getByRole('button', { name: 'Close Photos', exact: true }).tap();
     await page.getByRole('tab', { name: 'Photos', exact: true }).tap();
+    // An active filter reopens its controls and marks the toggle.
+    await expect(page.getByRole('button', { name: 'Sort and filter, filter on', exact: true })).toHaveAttribute('aria-expanded', 'true');
     await expect(sort).toHaveValue('name-desc');
     await expect(page.getByRole('button', { name: 'Square', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: 'Expand Photos', exact: true }).tap();
