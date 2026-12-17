@@ -143,6 +143,8 @@ jobs:
           VITE_GOOGLE_FONTS_API_KEY: ${{ secrets.VITE_GOOGLE_FONTS_API_KEY }}
       - uses: actions/upload-pages-artifact@v5
         with:
+          # Re-runs keep earlier uploads, and duplicate names fail the deploy.
+          name: github-pages-${{ github.run_attempt }}
           path: dist
       # GitHub can take a moment to list the uploaded artifact, which fails the
       # first deploy with 'No artifacts named "github-pages" were found'.
@@ -150,6 +152,8 @@ jobs:
         id: deployment
         continue-on-error: true
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
       - name: Wait before retrying the deployment
         if: steps.deployment.outcome == 'failure'
         run: sleep 30
@@ -157,3 +161,5 @@ jobs:
         id: deployment-retry
         if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
