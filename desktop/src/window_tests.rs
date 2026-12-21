@@ -1,0 +1,332 @@
+//! Saving, closing and quitting, in windows that draw nowhere and with a clock the tests move.
+use crate::{
+    Studio, autosave, open_editor, save,
+    scene::{Deck, uid},
+    welcome::{self, Choices},
+};
+use gpui::{TestAppContext, WindowHandle};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+struct Folder(PathBuf);
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+impl Folder {
+    fn new(cx: &mut TestAppContext) -> Self {
+        let dir = std::env::temp_dir().join(format!("scrl-windows-{}", uid()));
+        fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        autosave::TEST_ROOT.set(Some(dir.join("Autosave")));
+        let (tx, rx) = async_channel::unbounded();
+        cx.update(|cx| {
+            cx.set_global(Choices(tx));
+            welcome::listen(rx, cx);
+        });
+        Self(dir)
+    }
+    /// A saved project with one rectangle.
+    fn project(&self, name: &str) -> PathBuf {
+        let path = self.0.join(format!("{name}.openscrl"));
+        save::save_copy(&Deck::new(), &path).unwrap();
+        path
+    }
+    fn unsaved(&self) -> Vec<PathBuf> {
+        let folders = fs::read_dir(self.0.join("Autosave"));
+        { folders.into_iter().flatten().flatten() }
+            .map(|e| e.path())
+            .collect()
+    }
+}
+
+type Editor = WindowHandle<Studio>;
+
+fn open(path: &Path, cx: &mut TestAppContext) -> Editor {
+    cx.update(|cx| welcome::open(path.into(), cx));
+    cx.run_until_parked();
+    cx.update(|cx| welcome::showing(path, cx)).unwrap()
+}
+fn blank(cx: &mut TestAppContext) -> Editor {
+    cx.update(|cx| open_editor(Some(Deck::new()), cx, |_, _, _| {}));
+    cx.run_until_parked();
+    *cx.update(|cx| welcome::editors(cx)).last().unwrap()
+}
+fn send(editor: Editor, command: Value, cx: &mut TestAppContext) {
+    editor
+        .update(cx, |s, window, cx| s.command(&command, window, cx))
+        .unwrap();
+    cx.run_until_parked();
+}
+fn add_shape(editor: Editor, cx: &mut TestAppContext) {
+    send(editor, json!({"command": "addShape", "value": "rect"}), cx);
+}
+fn pass(seconds: f32, cx: &mut TestAppContext) {
+    cx.executor()
+        .advance_clock(Duration::from_secs_f32(seconds));
+    cx.run_until_parked();
+}
+/// How many layers the project has on disk.
+fn layers(project: &Path) -> usize {
+    let text = fs::read(project.join("project.json")).unwrap();
+    let doc: Value = serde_json::from_slice(&text).unwrap();
+    doc["layers"].as_object().unwrap().len()
+}
+fn state(editor: Editor, cx: &mut TestAppContext) -> (bool, String) {
+    editor
+        .read_with(cx, |s, _| (s.is_edited(), s.message.clone()))
+        .unwrap()
+}
+fn is_open(editor: Editor, cx: &mut TestAppContext) -> bool {
+    cx.update(|cx| welcome::editors(cx)).contains(&editor)
+}
+
+#[gpui::test]
+fn a_saved_project_keeps_up_with_edits_and_undo(cx: &mut TestAppContext) {
+    let folder = Folder::new(cx);
+    let path = folder.project("A");
+    let editor = open(&path, cx);
+    pass(60., cx);
+    let untouched = fs::read(path.join("project.json")).unwrap();
+    add_shape(editor, cx);
+    pass(1., cx);
+    assert_eq!(fs::read(path.join("project.json")).unwrap(), untouched);
+    assert!(state(editor, cx).0);
+    pass(1.5, cx);
+    assert_eq!(layers(&path), 1);
+    assert_eq!(state(editor, cx), (false, String::new()));
+
+    send(editor, json!({"command": "undo"}), cx);
+    assert!(state(editor, cx).0);
+    pass(3., cx);
+    assert_eq!((layers(&path), state(editor, cx).0), (0, false));
+    send(editor, json!({"command": "redo"}), cx);
+    pass(3., cx);
+    assert_eq!(layers(&path), 1);
+    // Nothing more is written while nothing changes.
+    let written = fs::read(path.join("project.json")).unwrap();
+    pass(120., cx);
+    assert_eq!(fs::read(path.join("project.json")).unwrap(), written);
+}
+
+#[gpui::test]
+fn text_is_kept_while_it_is_typed(cx: &mut TestAppContext) {
+    let folder = Folder::new(cx);
+    let path = folder.project("A");
+    let editor = open(&path, cx);
+    let words = json!({"command": "addText", "values": {"text": "One"}});
+    send(editor, words, cx);
+    let id = editor
+        .read_with(cx, |s, _| s.selected.clone().unwrap())
+        .unwrap();
+    pass(3., cx);
+    let text = || {
+        let doc = fs::read(path.join("project.json")).unwrap();
+        let doc: Value = serde_json::from_slice(&doc).unwrap();
+        doc["layers"][&id]["text"].as_str().unwrap().to_owned()
+    };
+    send(editor, json!({"command": "editText"}), cx);
+    let before = text();
+    cx.simulate_input(editor.into(), "Hello there");
+    pass(3., cx);
+    assert!(text().contains("Hello there"), "{}", text());
+    assert!(state(editor, cx).0, "it isn't an undo step yet");
+    // Taking it back while typing goes back on disk too.
+    for _ in 0..30 {
+        send(editor, json!({"command": "undo"}), cx);
+        if editor.read_with(cx, |s, _| s.typing.is_none()).unwrap() {
+            break;
+        }
+    }
+    editor
+        .update(cx, |s, _, cx| {
+            s.stop_typing();
+            cx.notify();
+        })
+        .unwrap();
+    pass(6., cx);
+    let now = editor
+        .read_with(cx, |s, _| {
+            let layer = s.deck.layers.iter().find(|l| l.id == id).unwrap();
+            layer.data["text"].as_str().unwrap().to_owned()
+        })
+        .unwrap();
+    assert_eq!(text(), now);
+    assert_eq!(now, before);
+    assert!(!state(editor, cx).0);
+}
+
+#[gpui::test]
+fn closing_a_saved_project_writes_it_without_asking(cx: &mut TestAppContext) {
+    let folder = Folder::new(cx);
+    let path = folder.project("A");
+    let editor = open(&path, cx);
+    add_shape(editor, cx);
+    send(editor, json!({"command": "close"}), cx);
+    assert!(!cx.has_pending_prompt());
+    assert!(!is_open(editor, cx));
+    assert_eq!(layers(&path), 1);
+}
+
+#[gpui::test]
+fn a_project_changed_by_something_else_is_left_alone(cx: &mut TestAppContext) {
+    let folder = Folder::new(cx);
+    let path = folder.project("A");
+    let editor = open(&path, cx);
+    let json = path.join("project.json");
+    let theirs = fs::read_to_string(&json).unwrap() + "\n";
+    fs::write(&json, &theirs).unwrap();
+    add_shape(editor, cx);
+    pass(3., cx);
+    let (edited, message) = state(editor, cx);
+    assert!(edited && message.contains("changed on disk"), "{message}");
+    // It says so once, not after every edit.
+    send(editor, json!({"command": "dismiss"}), cx);
+    add_shape(editor, cx);
+    pass(3., cx);
+    assert_eq!(state(editor, cx), (true, String::new()));
+    assert_eq!(fs::read_to_string(&json).unwrap(), theirs);
+    // Closing asks, and leaves the window open unless the user lets the changes go.
+    send(editor, json!({"command": "close"}), cx);
+    assert!(cx.pending_prompt().unwrap().1.contains("changed on disk"));
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    assert!(is_open(editor, cx));
+    send(editor, json!({"command": "close"}), cx);
+    cx.simulate_prompt_answer("Don’t Save");
+    cx.run_until_parked();
+    assert!(!is_open(editor, cx));
+    assert_eq!(fs::read_to_string(&json).unwrap(), theirs);
+}
+
+#[gpui::test]
+fn a_new_project_is_kept_until_it_is_saved_or_let_go(cx: &mut TestAppContext) {
+    let folder = Folder::new(cx);
+    let editor = blank(cx);
+    pass(60., cx);
+    assert!(folder.unsaved().is_empty(), "nothing to keep");
+    add_shape(editor, cx);
+    pass(3., cx);
+    let kept = folder.unsaved()[0].join("Untitled.openscrl");
+    assert_eq!(layers(&kept), 1);
+    assert_eq!(state(editor, cx), (true, String::new()));
+    // It goes on in the same place.
+    add_shape(editor, cx);
+    pass(3., cx);
+    assert_eq!((layers(&kept), folder.unsaved().len()), (2, 1));
+
+    // The save panel, and then ordinary saving.
+    send(editor, json!({"command": "save"}), cx);
+    let path = folder.0.join("Mine.openscrl");
+    let chosen = path.clone();
+    cx.simulate_new_path_selection(move |_| Some(chosen));
+    cx.run_until_parked();
+    assert_eq!((layers(&path), state(editor, cx).0), (2, false));
+    send(editor, json!({"command": "undo"}), cx);
+    pass(3., cx);
+    assert_eq!((layers(&path), state(editor, cx).0), (1, false));
+    assert!(autosave::recoverable().is_empty());
+    send(editor, json!({"command": "close"}), cx);
+    assert!(!is_open(editor, cx));
+    assert_eq!(folder.unsaved(), Vec::<PathBuf>::new());
+
+    let editor = blank(cx);
+    add_shape(editor, cx);
+    pass(3., cx);
+    send(editor, json!({"command": "close"}), cx);
+    assert!(cx.has_pending_prompt() && is_open(editor, cx));
+    cx.simulate_prompt_answer("Don’t Save");
+    cx.run_until_parked();
+    assert!(!is_open(editor, cx));
+    assert_eq!(folder.unsaved(), Vec::<PathBuf>::new());
+}
+
+#[gpui::test]
+fn a_new_project_comes_back_after_a_crash(cx: &mut TestAppContext) {
+    let folder = Folder::new(cx);
+    // What a crash leaves: a folder nothing holds.
+    let left = folder.0.join("Autosave/one");
+    fs::create_dir_all(&left).unwrap();
+    let mut deck = Deck::new();
+    deck.slides.truncate(2);
+    save::save_copy(&deck, &left.join("Untitled.openscrl")).unwrap();
+
+    assert_eq!(cx.update(autosave::recover), 1);
+    cx.run_until_parked();
+    let editor = cx.update(|cx| welcome::editors(cx))[0];
+    let slides = editor.read_with(cx, |s, _| s.deck.slides.len()).unwrap();
+    assert_eq!((slides, state(editor, cx).0), (2, true));
+    assert!(autosave::recoverable().is_empty(), "it's open now");
+    // It's saved in place while it has nowhere else, and saving still asks where.
+    add_shape(editor, cx);
+    pass(3., cx);
+    assert_eq!(layers(&left.join("Untitled.openscrl")), 1);
+    send(editor, json!({"command": "save"}), cx);
+    assert!(cx.did_prompt_for_new_path());
+    let path = folder.0.join("Back.openscrl");
+    let chosen = path.clone();
+    cx.simulate_new_path_selection(move |_| Some(chosen));
+    cx.run_until_parked();
+    assert_eq!((layers(&path), state(editor, cx).0), (1, false));
+}
+
+#[gpui::test]
+fn projects_open_side_by_side_and_only_once(cx: &mut TestAppContext) {
+    let folder = Folder::new(cx);
+    let (a, b) = (folder.project("A"), folder.project("B"));
+    let (first, second) = (open(&a, cx), open(&b, cx));
+    assert_ne!(first, second);
+    assert_eq!(open(&a, cx), first);
+    assert_eq!(cx.update(|cx| welcome::editors(cx)).len(), 2);
+    add_shape(second, cx);
+    pass(3., cx);
+    assert_eq!((layers(&a), layers(&b)), (0, 1));
+    // A project can't be saved over one that's open.
+    let third = blank(cx);
+    add_shape(third, cx);
+    send(third, json!({"command": "save"}), cx);
+    cx.simulate_new_path_selection(move |_| Some(a));
+    cx.run_until_parked();
+    let (edited, message) = state(third, cx);
+    assert!(edited && message.contains("another window"), "{message}");
+}
+
+#[gpui::test]
+fn quitting_saves_every_window_and_asks_about_new_projects(cx: &mut TestAppContext) {
+    let folder = Folder::new(cx);
+    let path = folder.project("A");
+    let (saved, new, other) = (open(&path, cx), blank(cx), blank(cx));
+    for editor in [saved, new, other] {
+        add_shape(editor, cx);
+    }
+    pass(3., cx);
+    add_shape(saved, cx);
+    cx.update(save::quit);
+    cx.run_until_parked();
+    assert_eq!(layers(&path), 2);
+    // Letting one go and then cancelling keeps both.
+    cx.simulate_prompt_answer("Don’t Save");
+    cx.run_until_parked();
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    assert_eq!((save::QUIT.get(), folder.unsaved().len()), (false, 2));
+    send(new, json!({"command": "close"}), cx);
+    assert!(cx.has_pending_prompt(), "it's asked about again");
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+
+    cx.update(save::quit);
+    cx.run_until_parked();
+    for _ in 0..2 {
+        assert!(!save::QUIT.get());
+        cx.simulate_prompt_answer("Don’t Save");
+        cx.run_until_parked();
+    }
+    assert!(save::QUIT.get());
+    assert!(folder.unsaved().is_empty(), "there's nothing to recover");
+}

@@ -10,7 +10,7 @@ struct SeamBlendSections: View {
 
     @State private var showsMatchDetails = false
 
-    private var model: StudioModel { .shared }
+    @Environment(StudioModel.self) private var model
     private var blend: SeamBlend? { layer.imageProperties.seamBlend }
     private var target: StudioState.LayerInfo? {
         blend.flatMap { blend in model.layers.first { $0.id == blend.targetLayerID } }
@@ -255,7 +255,7 @@ struct BlendGroupSections: View {
 
     @State private var joinID = ""
 
-    private var model: StudioModel { .shared }
+    @Environment(StudioModel.self) private var model
     private var joins: [StudioState.LayerInfo] { Array(members.dropFirst()) }
     private var activeJoin: StudioState.LayerInfo? { joins.first { $0.id == joinID } ?? joins.first }
     private var matching: Bool { !model.state.matching.isEmpty }
@@ -288,7 +288,7 @@ struct BlendGroupSections: View {
                     ForEach(Array(members.enumerated()), id: \.element.id) { index, layer in
                         Button { send("enterGroup", ["layer": layer.id]) } label: {
                             VStack(alignment: .leading, spacing: 5) {
-                                MediaThumbView(path: layer.path, video: layer.kind == "video", at: StudioModel.shared.clipStart(for: layer))
+                                MediaThumbView(path: layer.path, video: layer.kind == "video", at: model.clipStart(for: layer))
                                     .frame(width: 82, height: 64)
                                     .clipShape(RoundedRectangle(cornerRadius: 6))
                                 Text("\(index + 1). \(layer.name)").font(.caption).lineLimit(1)

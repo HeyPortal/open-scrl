@@ -68,7 +68,7 @@ struct StudioToolbar: ToolbarContent {
         }
 
         ToolbarItemGroup(placement: .primaryAction) {
-            Button { StudioPhonePreviewWindow.show() } label: {
+            Button { StudioPhonePreviewWindow.show(model) } label: {
                 Label("Preview", systemImage: "iphone")
             }
             .help("Preview the carousel on a phone (P)")
@@ -76,10 +76,10 @@ struct StudioToolbar: ToolbarContent {
 
             Button { model.send("share") } label: {
                 Label("Share", systemImage: "square.and.arrow.up")
-                    .background { ShareAnchor() }
+                    .background { ShareAnchor(model: model) }
             }
             .help("Share every slide with AirDrop, Messages, Mail and more")
-            .disabled(state.busy || StudioExportController.shared.isExporting || noSlides)
+            .disabled(state.busy || model.export.isExporting || noSlides)
 
             Menu {
                 Button("Save") { model.send("save") }
@@ -97,7 +97,7 @@ struct StudioToolbar: ToolbarContent {
             }
             .buttonStyle(.glassProminent)
             .help("Export slides as PNG, JPEG, HEIC or MP4 (⇧⌘E)")
-            .disabled(state.busy || StudioExportController.shared.isExporting || noSlides)
+            .disabled(state.busy || model.export.isExporting || noSlides)
         }
 
         ToolbarSpacer(.fixed, placement: .primaryAction)
@@ -113,9 +113,10 @@ struct StudioToolbar: ToolbarContent {
 
 /// Marks where the share menu opens.
 private struct ShareAnchor: NSViewRepresentable {
+    var model: StudioModel
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
-        StudioModel.shared.shareAnchor = view
+        model.shareAnchor = view
         return view
     }
     func updateNSView(_ view: NSView, context: Context) {}

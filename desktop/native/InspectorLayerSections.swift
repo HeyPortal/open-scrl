@@ -3,6 +3,7 @@ import SwiftUI
 // MARK: - Photo & Video
 
 struct PhotoInspectorSections: View {
+    @Environment(StudioModel.self) private var model
     var layer: StudioState.LayerInfo
     var send: (String, [String: Any]) -> Void
     var setField: (String, String, Double) -> Void
@@ -19,7 +20,6 @@ struct PhotoInspectorSections: View {
         Section(layer.kind == "video" ? "Video" : "Photo") {
             if !layer.isEmptyImageSlot {
                 // The file, not the layer: replacing a photo keeps the layer's name.
-                let model = StudioModel.shared
                 let media = model.media(for: layer)
                 let isVideoClip = model.canTrim(layer)
                 HStack(spacing: 10) {
@@ -134,7 +134,7 @@ struct PhotoInspectorSections: View {
 
         if !layer.isEmptyImageSlot, layer.visible, layer.style?.groupKind != .blend {
             let sourceAsset = layer.style?.image?.assetID
-            let targets = StudioModel.shared.layers.filter { other in
+            let targets = model.layers.filter { other in
                 other.id != id
                     && other.visible
                     && other.isMedia
@@ -203,6 +203,7 @@ struct PhotoInspectorSections: View {
 // MARK: - Text
 
 struct TextInspectorSections: View {
+    @Environment(StudioModel.self) private var model
     var layer: StudioState.LayerInfo
     var setStyle: (String, [String: Any]) -> Void
 
@@ -233,7 +234,7 @@ struct TextInspectorSections: View {
                 .onChange(of: textFocused) { _, focused in
                     if !focused {
                         DispatchQueue.main.async {
-                            if !StudioModel.shared.isEditingText { StudioModel.shared.focusEditor() }
+                            if !model.isEditingText { model.focusEditor() }
                         }
                     }
                 }
@@ -334,8 +335,8 @@ struct TextInspectorSections: View {
                 .accessibilityLabel("Italic")
             }
 
-            let box = StudioModel.shared.state.textBox ?? (props.autoFit ? "shrink" : "fixed")
-            Picker(selection: Binding(get: { box }, set: { StudioModel.shared.send("textBox", ["value": $0]) })) {
+            let box = model.state.textBox ?? (props.autoFit ? "shrink" : "fixed")
+            Picker(selection: Binding(get: { box }, set: { model.send("textBox", ["value": $0]) })) {
                 Text("Fits Text").tag("auto")
                 Text("Fixed Width").tag("fixed")
                 Text("Shrinks Text").tag("shrink")
@@ -651,6 +652,7 @@ struct ShadowInspectorSection: View {
 // MARK: - Position & Size
 
 struct PositionInspectorSection: View {
+    @Environment(StudioModel.self) private var model
     var layer: StudioState.LayerInfo
     var setField: (String, String, Double) -> Void
     @State private var keepRatio = false
@@ -658,7 +660,7 @@ struct PositionInspectorSection: View {
     var body: some View {
         let id = layer.id
         let locked = layer.locked
-        let live = StudioLiveGeometry.shared
+        let live = model.live
         // Text boxes fit their height to the text unless Shrink to Fit is enabled.
         let isAutoHeightText = layer.kind == "text" && !layer.textProperties.autoFit
 

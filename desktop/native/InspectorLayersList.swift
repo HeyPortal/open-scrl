@@ -4,6 +4,7 @@ import SwiftUI
 /// ⌘- and ⇧-click select several; dragging a layer between a group's members adds it to the
 /// group, and dragging it out takes it out. Matches `Editor/Inspector/LayersList.swift`.
 struct LayersListView: View {
+    @Environment(StudioModel.self) private var model
     var layers: [StudioState.LayerInfo]
     var selection: Set<String>
     var send: (String, [String: Any]) -> Void
@@ -242,7 +243,7 @@ struct LayersListView: View {
             let canBack = index + 1 < layers.count
 
             Button("Rename", systemImage: "pencil") { renamingID = id }
-            if StudioModel.shared.canTrim(layer) {
+            if model.canTrim(layer) {
                 Button("Trim Video…", systemImage: "scissors") { send("beginTrim", ["layer": id]) }
             }
             Button("Duplicate", systemImage: "plus.square.on.square") {
@@ -351,6 +352,7 @@ private struct GroupRowView: View {
 }
 
 private struct LayerRowView: View {
+    @Environment(StudioModel.self) private var model
     var layer: StudioState.LayerInfo
     @Binding var renamingID: String?
     var onRename: (String) -> Void
@@ -378,7 +380,7 @@ private struct LayerRowView: View {
                         if !isFocused {
                             commit()
                             DispatchQueue.main.async {
-                                if !StudioModel.shared.isEditingText { StudioModel.shared.focusEditor() }
+                                if !model.isEditingText { model.focusEditor() }
                             }
                         }
                     }
@@ -417,7 +419,6 @@ private struct LayerRowView: View {
     @ViewBuilder private var thumbnail: some View {
         Group {
             if layer.isMedia, !layer.isEmptyImageSlot {
-                let model = StudioModel.shared
                 MediaThumbView(path: layer.path, video: layer.kind == "video",
                                photo: layer.path.isEmpty ? model.media.first { $0.id == layer.style?.image?.assetID }?.photo : nil,
                                at: model.clipStart(for: layer))

@@ -321,9 +321,10 @@ private struct FormatCardStyle: ButtonStyle {
     func browse() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType("com.heyportal.openscrl.project") ?? .package]
+        panel.allowsMultipleSelection = true
         panel.begin { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
-            MainActor.assumeIsolated { self?.open(url) }
+            guard response == .OK else { return }
+            MainActor.assumeIsolated { panel.urls.forEach { self?.open($0) } }
         }
     }
 
@@ -332,10 +333,10 @@ private struct FormatCardStyle: ButtonStyle {
         alert.alertStyle = .warning
         alert.messageText = "The project couldn’t be opened."
         alert.informativeText = message
-        if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
+        if let window = window ?? NSApp.mainWindow { alert.beginSheetModal(for: window) } else { alert.runModal() }
     }
 
-    private func open(_ url: URL) { send(["command": "open", "path": url.path]) }
+    func open(_ url: URL) { send(["command": "open", "path": url.path]) }
 
     private func send(_ command: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: command) else { return }
@@ -384,3 +385,43 @@ public func studioStartWith(_ files: UnsafePointer<CChar>, _ callback: @conventi
 
 @MainActor @_cdecl("studio_recent")
 public func studioRecent(_ path: UnsafePointer<CChar>) { Recents.note(URL(fileURLWithPath: String(cString: path))) }
+
+/// Fills File ▸ Open Recent each time it opens.
+@MainActor private final class RecentMenu: NSObject, NSMenuDelegate {
+    static let shared = RecentMenu()
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let urls = Recents.urls.filter { FileManager.default.fileExists(atPath: $0.path) }
+        let names = urls.map { $0.deletingPathExtension().lastPathComponent }
+        for (url, name) in zip(urls, names) {
+            // Projects of the same name are told apart by their folder.
+            let same = names.filter { $0 == name }.count > 1
+            let item = menu.addItem(withTitle: same ? "\(name) — \(url.deletingLastPathComponent().lastPathComponent)" : name, action: #selector(open(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = url
+            let icon = NSWorkspace.shared.icon(forFile: url.path)
+            icon.size = NSSize(width: 16, height: 16)
+            item.image = icon
+        }
+        if !urls.isEmpty { menu.addItem(.separator()) }
+        let clear = menu.addItem(withTitle: "Clear Menu", action: urls.isEmpty ? nil : #selector(clear), keyEquivalent: "")
+        clear.target = self
+    }
+
+    @objc private func open(_ item: NSMenuItem) {
+        guard let url = item.representedObject as? URL else { return }
+        WelcomeWindow.shared.open(url)
+    }
+
+    @objc private func clear() { NSDocumentController.shared.clearRecentDocuments(nil) }
+}
+
+/// Takes over the empty Open Recent menu that Rust put in the File menu.
+@MainActor @_cdecl("studio_recent_menu")
+public func studioRecentMenu(_ callback: @convention(c) (UnsafePointer<CChar>) -> Void) {
+    WelcomeWindow.shared.callback = callback
+    DispatchQueue.main.async {
+        NSApp.mainMenu?.items.lazy.compactMap { $0.submenu?.item(withTitle: "Open Recent")?.submenu }.first?.delegate = RecentMenu.shared
+    }
+}

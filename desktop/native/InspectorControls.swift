@@ -298,6 +298,7 @@ struct StudioSlider: View {
 }
 
 struct StudioNumberField: View {
+    @Environment(StudioModel.self) private var model
     var label: String
     var systemImage: String?
     var value: Double
@@ -382,7 +383,7 @@ struct StudioNumberField: View {
                         commit()
                         // Keys go back to the canvas unless another field took over.
                         DispatchQueue.main.async {
-                            if !StudioModel.shared.isEditingText { StudioModel.shared.focusEditor() }
+                            if !model.isEditingText { model.focusEditor() }
                         }
                     }
                 }

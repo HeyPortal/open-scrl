@@ -69,6 +69,7 @@ struct StudioInspector: View {
 }
 
 struct LayerInspectorView: View {
+    @Environment(StudioModel.self) private var model
     var layer: StudioState.LayerInfo
     var slideLayerIndex: Int
     var slideLayerCount: Int
@@ -108,15 +109,15 @@ struct LayerInspectorView: View {
             nameDraft = layer.name
             renameIfAsked()
         }
-        .onChange(of: StudioModel.shared.renameRequest) { renameIfAsked() }
+        .onChange(of: model.renameRequest) { renameIfAsked() }
         .onChange(of: layer.name) { _, next in
             if !nameFocused { nameDraft = next }
         }
     }
 
     private func renameIfAsked() {
-        guard StudioModel.shared.renameRequest == layer.id else { return }
-        StudioModel.shared.renameRequest = nil
+        guard model.renameRequest == layer.id else { return }
+        model.renameRequest = nil
         DispatchQueue.main.async { nameFocused = true }
     }
 
@@ -149,13 +150,13 @@ struct LayerInspectorView: View {
                         } else {
                             commitName()
                             DispatchQueue.main.async {
-                                if !StudioModel.shared.isEditingText { StudioModel.shared.focusEditor() }
+                                if !model.isEditingText { model.focusEditor() }
                             }
                         }
                     }
 
                 LiveDimensionsCaption(
-                    live: StudioLiveGeometry.shared,
+                    live: model.live,
                     locked: layer.locked,
                     visible: layer.visible
                 )

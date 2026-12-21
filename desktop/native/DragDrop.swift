@@ -43,10 +43,8 @@ struct StudioSlideDragItem: Identifiable, Transferable {
 /// which AppKit already hit-tests whenever the pointer is over the bare canvas (outside panels).
 /// Sidebar, filmstrip, and inspector panels sit above it in `StudioHost` and receive their own drops.
 @MainActor
-final class CanvasDropHandler {
-    static let shared = CanvasDropHandler()
-
-    static let dropTypes: [NSPasteboard.PasteboardType] = [
+enum CanvasDropHandler {
+    private static let dropTypes: [NSPasteboard.PasteboardType] = [
         .studioMedia,
         .fileURL,
         .png,
@@ -55,28 +53,28 @@ final class CanvasDropHandler {
         NSPasteboard.PasteboardType(UTType.heic.identifier),
     ]
 
-    private var installed = false
-    private var lastHover: CGPoint?
+    private static var installed = false
 
-    func install(on canvas: NSView) {
-        canvas.registerForDraggedTypes(Self.dropTypes)
+    /// GPUI's views share one class, so the methods are added once and find the window from the view.
+    static func install(on canvas: NSView) {
+        canvas.registerForDraggedTypes(dropTypes)
         guard !installed, let cls: AnyClass = object_getClass(canvas) else { return }
         installed = true
 
         let enterBlock: @convention(block) (NSView, NSDraggingInfo) -> NSDragOperation = { view, sender in
-            MainActor.assumeIsolated { CanvasDropHandler.shared.draggingEntered(sender, in: view) }
+            MainActor.assumeIsolated { StudioModel.of(view)?.hover(sender, in: view) ?? [] }
         }
         let updateBlock: @convention(block) (NSView, NSDraggingInfo) -> NSDragOperation = { view, sender in
-            MainActor.assumeIsolated { CanvasDropHandler.shared.draggingUpdated(sender, in: view) }
+            MainActor.assumeIsolated { StudioModel.of(view)?.hover(sender, in: view) ?? [] }
         }
-        let exitBlock: @convention(block) (NSView, NSDraggingInfo?) -> Void = { _, _ in
-            MainActor.assumeIsolated { CanvasDropHandler.shared.clearHover() }
+        let exitBlock: @convention(block) (NSView, NSDraggingInfo?) -> Void = { view, _ in
+            MainActor.assumeIsolated { StudioModel.of(view)?.endHover() }
         }
         let performBlock: @convention(block) (NSView, NSDraggingInfo) -> Bool = { view, sender in
-            MainActor.assumeIsolated { CanvasDropHandler.shared.performDragOperation(sender, in: view) }
+            MainActor.assumeIsolated { StudioModel.of(view)?.drop(sender, in: view) ?? false }
         }
-        let concludeBlock: @convention(block) (NSView, NSDraggingInfo?) -> Void = { _, _ in
-            MainActor.assumeIsolated { CanvasDropHandler.shared.clearHover() }
+        let concludeBlock: @convention(block) (NSView, NSDraggingInfo?) -> Void = { view, _ in
+            MainActor.assumeIsolated { StudioModel.of(view)?.endHover() }
         }
 
         class_addMethod(cls, #selector(NSDraggingDestination.draggingEntered(_:)), imp_implementationWithBlock(enterBlock), "Q@:@")
@@ -85,50 +83,37 @@ final class CanvasDropHandler {
         class_addMethod(cls, #selector(NSDraggingDestination.performDragOperation(_:)), imp_implementationWithBlock(performBlock), "B@:@")
         class_addMethod(cls, #selector(NSDraggingDestination.concludeDragOperation(_:)), imp_implementationWithBlock(concludeBlock), "v@:@")
     }
+}
 
-    private func topLeftPoint(_ sender: NSDraggingInfo, in view: NSView) -> CGPoint {
+private extension StudioModel {
+    func point(_ sender: NSDraggingInfo, in view: NSView) -> CGPoint {
         let loc = view.convert(sender.draggingLocation, from: nil)
         return CGPoint(x: loc.x, y: view.isFlipped ? loc.y : view.bounds.height - loc.y)
     }
 
-    private func isOverCanvas(_ p: CGPoint) -> Bool {
-        let model = StudioModel.shared
-        return model.canvas.contains(p) && !model.floating.values.contains(where: { $0.contains(p) })
-    }
-
-    private func updateHover(_ sender: NSDraggingInfo, in view: NSView) -> NSDragOperation {
-        let p = topLeftPoint(sender, in: view)
-        guard isOverCanvas(p) else {
-            clearHover()
+    func hover(_ sender: NSDraggingInfo, in view: NSView) -> NSDragOperation {
+        let p = point(sender, in: view)
+        guard overCanvas(p) else {
+            endHover()
             return []
         }
-        if lastHover != p {
-            lastHover = p
-            StudioModel.shared.send("dropHover", ["x": Double(p.x), "y": Double(p.y)])
+        if hoverPoint != p {
+            hoverPoint = p
+            send("dropHover", ["x": Double(p.x), "y": Double(p.y)])
         }
         return .copy
     }
 
-    func clearHover() {
-        if lastHover != nil {
-            lastHover = nil
-            StudioModel.shared.send("dropExit")
-        }
+    func endHover() {
+        guard hoverPoint != nil else { return }
+        hoverPoint = nil
+        send("dropExit")
     }
 
-    func draggingEntered(_ sender: NSDraggingInfo, in view: NSView) -> NSDragOperation {
-        updateHover(sender, in: view)
-    }
-
-    func draggingUpdated(_ sender: NSDraggingInfo, in view: NSView) -> NSDragOperation {
-        updateHover(sender, in: view)
-    }
-
-    func performDragOperation(_ sender: NSDraggingInfo, in view: NSView) -> Bool {
-        let p = topLeftPoint(sender, in: view)
-        clearHover()
-        guard isOverCanvas(p) else { return false }
-        let model = StudioModel.shared
+    func drop(_ sender: NSDraggingInfo, in view: NSView) -> Bool {
+        let p = point(sender, in: view)
+        endHover()
+        guard overCanvas(p) else { return false }
         let pasteboard = sender.draggingPasteboard
 
         // 1. Media tiles dragged from the sidebar library.
@@ -136,8 +121,8 @@ final class CanvasDropHandler {
             let ids = items.compactMap { $0.data(forType: .studioMedia).map { String(decoding: $0, as: UTF8.self) } }
                 .filter { !$0.isEmpty }
             if !ids.isEmpty {
-                model.send("dropMedia", ["media": ids, "x": Double(p.x), "y": Double(p.y)])
-                model.focusEditor()
+                send("dropMedia", ["media": ids, "x": Double(p.x), "y": Double(p.y)])
+                focusEditor()
                 return true
             }
         }
@@ -148,13 +133,13 @@ final class CanvasDropHandler {
             if urls.count == 1,
                urls[0].pathExtension.lowercased() == "openscrl",
                FileManager.default.fileExists(atPath: urls[0].appending(path: "project.json").path) {
-                model.send("openPath", ["path": urls[0].path])
-                model.focusEditor()
+                send("openPath", ["path": urls[0].path])
+                focusEditor()
                 return true
             }
             let paths = urls.map(\.path)
-            model.send("dropFiles", ["paths": paths, "x": Double(p.x), "y": Double(p.y)])
-            model.focusEditor()
+            send("dropFiles", ["paths": paths, "x": Double(p.x), "y": Double(p.y)])
+            focusEditor()
             return true
         }
 
@@ -171,8 +156,8 @@ final class CanvasDropHandler {
                 let file = dir.appending(path: "Dropped Image.\(ext)")
                 if (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil,
                    (try? data.write(to: file, options: .atomic)) != nil {
-                    model.send("dropFiles", ["paths": [file.path], "x": Double(p.x), "y": Double(p.y)])
-                    model.focusEditor()
+                    send("dropFiles", ["paths": [file.path], "x": Double(p.x), "y": Double(p.y)])
+                    focusEditor()
                     return true
                 }
             }

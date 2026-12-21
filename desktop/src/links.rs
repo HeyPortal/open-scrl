@@ -442,6 +442,7 @@ impl Studio {
                     match result {
                         Ok(path) => {
                             s.found(&HashMap::from([(id, path)]));
+                            s.save.auto.store_again();
                             let blends = std::mem::take(&mut s.links.unmatched);
                             if !blends.is_empty() {
                                 s.match_blends(blends, true, window, cx);

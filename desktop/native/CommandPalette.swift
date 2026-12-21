@@ -19,11 +19,17 @@ struct PaletteCommand: Identifiable {
 
 /// An open palette: what's typed and which result is highlighted.
 @MainActor @Observable final class StudioPalette {
+    @ObservationIgnored private weak var model: StudioModel?
     var query = "" { didSet { if query != oldValue { active = 0 } } }
     var active = 0
 
+    init(_ model: StudioModel) { self.model = model }
+
+    func run(_ command: PaletteCommand) { model?.run(command) }
+    func close() { model?.closePalette() }
+
     var results: [PaletteCommand] {
-        let all = StudioModel.shared.paletteCommands().filter(\.isEnabled)
+        let all = (model?.paletteCommands() ?? []).filter(\.isEnabled)
         let tokens = query.lowercased().split(separator: " ").map(String.init)
         let found = tokens.isEmpty
             ? all.filter { $0.group != .grids }
@@ -41,8 +47,8 @@ struct PaletteCommand: Identifiable {
         case 126: active = max(0, active - 1)
         case 36, 76:
             let results = results
-            if results.indices.contains(active) { StudioModel.shared.run(results[active]) }
-        case 53: StudioModel.shared.closePalette()
+            if results.indices.contains(active) { run(results[active]) }
+        case 53: close()
         default: return false
         }
         return true
@@ -51,8 +57,8 @@ struct PaletteCommand: Identifiable {
 
 extension StudioModel {
     func openPalette() {
-        guard !slides.isEmpty, state.trimming == nil, !StudioExportController.shared.isExporting else { return }
-        palette = StudioPalette()
+        guard !slides.isEmpty, state.trimming == nil, !export.isExporting else { return }
+        palette = StudioPalette(self)
     }
 
     func closePalette() {
@@ -82,7 +88,7 @@ extension StudioModel {
         let units = groups.count + layers.filter { $0.style?.groupID == nil }.count
         let grouped = !groups.isEmpty
         let count = slides.count, index = state.active
-        let exporting = state.busy || StudioExportController.shared.isExporting
+        let exporting = state.busy || export.isExporting
         func send(_ command: String, _ arguments: [String: Any] = [:]) -> () -> Void {
             { self.send(command, arguments) }
         }
@@ -176,7 +182,7 @@ struct CommandPaletteOverlay: View {
         ZStack(alignment: .top) {
             Color.black.opacity(0.08)
                 .ignoresSafeArea()
-                .onTapGesture { StudioModel.shared.closePalette() }
+                .onTapGesture { palette.close() }
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -207,7 +213,7 @@ struct CommandPaletteOverlay: View {
                                 row(command, highlighted: index == palette.active)
                                     .id(command.id)
                                     .onHover { if $0 { palette.active = index } }
-                                    .onTapGesture { StudioModel.shared.run(command) }
+                                    .onTapGesture { palette.run(command) }
                             }
                         }
                         .padding(6)

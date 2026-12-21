@@ -15,9 +15,13 @@ import SwiftUI
         (media.maxConcurrentOperationCount, media.qualityOfService) = (2, .utility)
     }
 
-    func setPaused(_ paused: Bool) {
-        slides.isSuspended = paused
-        media.isSuspended = paused
+    /// Windows whose first slide is still loading. Thumbnails wait for all of them.
+    private var pausing: Set<UInt64> = []
+
+    func setPaused(_ paused: Bool, for window: UInt64) {
+        if paused { pausing.insert(window) } else { pausing.remove(window) }
+        slides.isSuspended = !pausing.isEmpty
+        media.isSuspended = !pausing.isEmpty
     }
 
     func load(_ key: String, slide: Bool, _ make: @escaping @Sendable () -> CGImage?) async -> CGImage? {

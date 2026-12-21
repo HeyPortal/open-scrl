@@ -2,7 +2,9 @@ import AppKit
 
 /// The canvas's right-click menus, after the original's `EditorMenus.swift`.
 @MainActor
-private enum CanvasMenu {
+private struct CanvasMenu {
+    var model: StudioModel
+
     private final class Item: NSMenuItem {
         private let handler: () -> Void
         init(_ title: String, _ symbol: String?, _ enabled: Bool, _ handler: @escaping () -> Void) {
@@ -16,26 +18,26 @@ private enum CanvasMenu {
         @objc private func run() { handler() }
     }
 
-    private static func item(_ title: String, _ symbol: String? = nil, enabled: Bool = true,
+    private func item(_ title: String, _ symbol: String? = nil, enabled: Bool = true,
                              _ command: String, _ values: [String: Any] = [:]) -> NSMenuItem {
-        Item(title, symbol, enabled) { StudioModel.shared.send(command, values) }
+        Item(title, symbol, enabled) { [model] in model.send(command, values) }
     }
 
-    private static func menu(_ items: [NSMenuItem]) -> NSMenu {
+    private func menu(_ items: [NSMenuItem]) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
         items.forEach(menu.addItem)
         return menu
     }
 
-    private static func submenu(_ title: String, _ symbol: String, _ items: [NSMenuItem]) -> NSMenuItem {
+    private func submenu(_ title: String, _ symbol: String, _ items: [NSMenuItem]) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         item.submenu = menu(items)
         return item
     }
 
-    private static func align(toSlide: Bool, enabled: Bool) -> NSMenuItem {
+    private func align(toSlide: Bool, enabled: Bool) -> NSMenuItem {
         func edge(_ title: String, _ symbol: String, _ value: String) -> NSMenuItem {
             item(title, symbol, enabled: enabled, "align", ["value": value, "toSlide": toSlide])
         }
@@ -47,7 +49,7 @@ private enum CanvasMenu {
     }
 
     /// For the selected layers, which were just clicked.
-    static func layers(_ layers: [StudioState.LayerInfo]) -> NSMenu {
+    func layers(_ layers: [StudioState.LayerInfo]) -> NSMenu {
         let one = layers.count == 1 ? layers.first : nil
         let unlocked = !layers.allSatisfy(\.locked), visible = layers.allSatisfy(\.visible)
         let grouped = layers.contains { $0.style?.groupID != nil }
@@ -55,7 +57,7 @@ private enum CanvasMenu {
         var items: [NSMenuItem] = []
         if let one, one.isMedia, !one.isEmptyImageSlot {
             items.append(item("Adjust Crop", "crop", "crop", ["layer": one.id]))
-            if StudioModel.shared.canTrim(one) { items.append(item("Trim Video…", "scissors", "beginTrim", ["layer": one.id])) }
+            if model.canTrim(one) { items.append(item("Trim Video…", "scissors", "beginTrim", ["layer": one.id])) }
         }
         if layers.allSatisfy({ $0.isMedia && !$0.isEmptyImageSlot }) {
             let blended = one == nil && layers.allSatisfy { $0.style?.groupKind == .blend }
@@ -88,7 +90,7 @@ private enum CanvasMenu {
     }
 
     /// For an empty part of the canvas.
-    static func slide(of count: Int) -> NSMenu {
+    func slide(of count: Int) -> NSMenu {
         menu([
             item("New Slide After", "plus.rectangle", "addSlide"),
             item("Duplicate Slide", "plus.rectangle.on.rectangle", "duplicateSlide"),
@@ -108,17 +110,17 @@ private enum CanvasMenu {
 
 /// Opens the menu for the layers whose IDs are in a JSON array, or for the slide if it's empty.
 @MainActor @_cdecl("studio_canvas_menu")
-public func studioCanvasMenu(_ json: UnsafePointer<UInt8>, _ count: Int, _ x: Double, _ y: Double) {
+public func studioCanvasMenu(_ id: UInt64, _ json: UnsafePointer<UInt8>, _ count: Int, _ x: Double, _ y: Double) {
     let ids = (try? JSONDecoder().decode(Set<String>.self, from: Data(bytes: json, count: count))) ?? []
     // An open menu runs the event loop, which GPUI can't have happen inside its own click handler.
     // The main queue would hold up the editor's work until the menu closed, so this doesn't use it.
     RunLoop.main.perform {
         MainActor.assumeIsolated {
-            let model = StudioModel.shared
-            guard let content = model.window?.contentView else { return }
+            guard let model = StudioModel.open[id], let content = model.window?.contentView else { return }
             let layers = model.layers.filter { ids.contains($0.id) }
             guard layers.count == ids.count else { return }
-            let menu = layers.isEmpty ? CanvasMenu.slide(of: model.slides.count) : CanvasMenu.layers(layers)
+            let menus = CanvasMenu(model: model)
+            let menu = layers.isEmpty ? menus.slide(of: model.slides.count) : menus.layers(layers)
             menu.popUp(positioning: nil, at: NSPoint(x: x, y: content.bounds.height - y), in: content)
         }
     }

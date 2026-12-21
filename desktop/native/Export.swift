@@ -77,7 +77,10 @@ struct StudioExportNotice: Identifiable {
 
 @MainActor @Observable
 final class StudioExportController {
-    static let shared = StudioExportController()
+    /// The editor whose project this exports.
+    @ObservationIgnored private weak var model: StudioModel?
+
+    init(_ model: StudioModel) { self.model = model }
 
     var state: StudioExportState?
     var notice: StudioExportNotice?
@@ -109,7 +112,7 @@ final class StudioExportController {
         notice = nil
         state = StudioExportState(title: title, detail: "Preparing…", fraction: nil)
         let activity = ExportActivity.shared
-        let job = activity.begin(window: StudioModel.shared.window, notification: notification)
+        let job = activity.begin(window: model?.window, notification: notification)
         let report: @Sendable (String, Double?) -> Void = { [weak self] detail, fraction in
             Task { @MainActor in
                 // A report still queued when its export ended mustn't touch the next one.
@@ -270,7 +273,7 @@ final class StudioExportController {
             }
         }
 
-        if let window = StudioModel.shared.window {
+        if let window = self.model?.window {
             panel.beginSheetModal(for: window, completionHandler: handler)
         } else {
             handler(panel.runModal())
@@ -310,9 +313,8 @@ final class StudioExportController {
                     : "Slide \(slide + 1) of \(count)"
                 report(detail, (Double(slide) + fraction) / Double(count))
             }
-        } completion: {
-            guard !files.isEmpty else { return }
-            let model = StudioModel.shared
+        } completion: { [weak self] in
+            guard !files.isEmpty, let model = self?.model else { return }
             let picker = NSSharingServicePicker(items: files)
             if let anchor = model.shareAnchor, anchor.window != nil {
                 picker.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
@@ -388,7 +390,7 @@ final class StudioExportController {
             }
         }
 
-        if let window = StudioModel.shared.window {
+        if let window = model?.window {
             panel.beginSheetModal(for: window, completionHandler: handler)
         } else {
             handler(panel.runModal())
@@ -665,20 +667,20 @@ struct StudioExportProgressSheet: View {
 // MARK: - C FFI Entry Points
 
 @MainActor @_cdecl("studio_export_carousel")
-public func studioExportCarousel(_ json: UnsafePointer<UInt8>, _ length: Int, _ activeSlide: Int) {
+public func studioExportCarousel(_ id: UInt64, _ json: UnsafePointer<UInt8>, _ length: Int, _ activeSlide: Int) {
     let data = Data(bytes: json, count: length)
-    StudioExportController.shared.exportCarousel(snapshotData: data, activeSlide: activeSlide)
+    StudioModel.open[id]?.export.exportCarousel(snapshotData: data, activeSlide: activeSlide)
 }
 
 @MainActor @_cdecl("studio_share_carousel")
-public func studioShareCarousel(_ json: UnsafePointer<UInt8>, _ length: Int) {
-    StudioExportController.shared.shareCarousel(snapshotData: Data(bytes: json, count: length))
+public func studioShareCarousel(_ id: UInt64, _ json: UnsafePointer<UInt8>, _ length: Int) {
+    StudioModel.open[id]?.export.shareCarousel(snapshotData: Data(bytes: json, count: length))
 }
 
 @MainActor @_cdecl("studio_export_slide")
-public func studioExportSlide(_ json: UnsafePointer<UInt8>, _ length: Int, _ activeSlide: Int) {
+public func studioExportSlide(_ id: UInt64, _ json: UnsafePointer<UInt8>, _ length: Int, _ activeSlide: Int) {
     let data = Data(bytes: json, count: length)
-    StudioExportController.shared.exportSlide(snapshotData: data, activeSlide: activeSlide)
+    StudioModel.open[id]?.export.exportSlide(snapshotData: data, activeSlide: activeSlide)
 }
 
 /// Programmatic export helper used by tests to exercise JPEG/HEIC/2x/range/ZIP through `CarouselExporter`.

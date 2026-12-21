@@ -16,14 +16,13 @@ final class StudioPhonePreviewState {
 /// the feed (or as a story, for tall formats) and the 3:4 crop on the profile grid.
 @MainActor
 final class StudioPhonePreviewWindow: NSWindow, NSWindowDelegate {
-    private static var open: StudioPhonePreviewWindow?
+    private weak var model: StudioModel?
     private let previewState = StudioPhonePreviewState()
 
-    static func show(fullScreen: Bool = false) {
-        let model = StudioModel.shared
+    static func show(_ model: StudioModel, fullScreen: Bool = false) {
         guard !model.slides.isEmpty else { return }
-        let window = open ?? StudioPhonePreviewWindow(model: model)
-        open = window
+        let window = model.preview ?? StudioPhonePreviewWindow(model: model)
+        model.preview = window
         window.title = "Preview — \(model.state.name)"
         window.previewState.index = min(model.state.active, max(0, model.slides.count - 1))
         window.makeKeyAndOrderFront(nil)
@@ -32,11 +31,8 @@ final class StudioPhonePreviewWindow: NSWindow, NSWindowDelegate {
         }
     }
 
-    static func closeOpen() {
-        open?.close()
-    }
-
     private init(model: StudioModel) {
+        self.model = model
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 820, height: 940),
             styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
@@ -61,7 +57,7 @@ final class StudioPhonePreviewWindow: NSWindow, NSWindowDelegate {
     func windowDidExitFullScreen(_ notification: Notification) { previewState.isFullScreen = false }
 
     override func close() {
-        Self.open = nil
+        model?.preview = nil
         super.close()
     }
 
@@ -81,7 +77,7 @@ final class StudioPhonePreviewWindow: NSWindow, NSWindowDelegate {
 
     private func handlePreviewKey(_ event: NSEvent) -> Bool {
         guard event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty else { return false }
-        let count = max(1, StudioModel.shared.slides.count)
+        let count = max(1, model?.slides.count ?? 0)
         switch event.keyCode {
         case 123 where previewState.mode == .feed:
             previewState.index = max(0, previewState.index - 1)
@@ -99,8 +95,9 @@ final class StudioPhonePreviewWindow: NSWindow, NSWindowDelegate {
 }
 
 @MainActor @_cdecl("studio_phone_preview")
-public func studioPhonePreview(_ fullScreen: Bool) {
-    StudioPhonePreviewWindow.show(fullScreen: fullScreen)
+public func studioPhonePreview(_ id: UInt64, _ fullScreen: Bool) {
+    guard let model = StudioModel.open[id] else { return }
+    StudioPhonePreviewWindow.show(model, fullScreen: fullScreen)
 }
 
 // MARK: - Slide Render Cache

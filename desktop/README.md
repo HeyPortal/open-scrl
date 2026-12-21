@@ -1,6 +1,6 @@
 # Open-SCRL on GPUI (prototype)
 
-A Mac prototype of the Open-SCRL editor with its document, history, canvas and input in Rust on [GPUI](https://www.gpui.rs/). **Save (⌘S)** atomically updates the opened `.openscrl` package after verifying it reads back (refusing if the project changed on disk), and **Save a Copy (⇧⌘S)** writes a new package. Try it on projects you have a backup of, since it's a prototype.
+A Mac prototype of the Open-SCRL editor with its document, history, canvas and input in Rust on [GPUI](https://www.gpui.rs/). Edits are saved as you go, each project has its own window, and **File > Revert To…** goes back to an earlier version. Try it on projects you have a backup of, since it's a prototype.
 
 ![The prototype's window with three blended pictures on a slide.](../docs/images/gpui-prototype.png)
 
@@ -20,7 +20,9 @@ A Mac prototype of the Open-SCRL editor with its document, history, canvas and i
 | `src/links.rs` | Media linked from Photos or files: importing, fetching, checking and locating originals |
 | `src/grids.rs` | Photo grids: cells, filling, swapping and shuffling slots |
 | `src/clipboard.rs`, `native/Clipboard.swift` | Copy and paste, in the Mac app's own pasteboard format |
-| `src/save.rs` | Save (⌘S) and Save a Copy (⇧⌘S) |
+| `src/save.rs` | Save (⌘S), Save a Copy (⇧⌘S), closing, quitting and reverting |
+| `src/autosave.rs` | When edits are written without asking, and new projects that were never saved |
+| `src/window_tests.rs` | Tests of those in windows, with a clock the tests move |
 | `src/drag.rs` | Move, resize, rotate and snap |
 | `src/frames.rs` | Keeps visible slides drawn, plays movies, limits memory |
 | `src/backend.rs` | Calls the renderer, or a small CPU one off the Mac |
@@ -43,7 +45,15 @@ Like the Mac app, a selected video plays along with anything it blends with. The
 
 Opening the app without a project shows the Mac app's welcome window (`native/Welcome.swift`, ported from `WelcomeView.swift`): the canvas formats, **Open Existing Project…** and the projects this app opened or saved recently. Closing the last project brings it back, and so do **File > New Project… (⌘N)**, **Help > Welcome to Open-SCRL (⇧⌘1)** and the Dock icon. `src/welcome.rs` opens what's picked.
 
-The app has one editor window, so picking a project while one is open replaces it, after asking about unsaved changes. A project given as an argument, or opened from Finder with **Open With**, skips the welcome window. `SCRL_RECENTS=PATH:PATH` shows those projects as the recent ones and remembers none, for tests.
+Each project opens in a window of its own, and opening one that's already open brings its window forward. **File > Open Recent** lists the same projects as the welcome window. A project given as an argument, or opened from Finder with **Open With**, skips the welcome window. `SCRL_RECENTS=PATH:PATH` shows those projects as the recent ones and remembers none, for tests.
+
+## Saving
+
+A saved project is written in place about two seconds after an edit, or every 20 seconds while edits don't stop, and closing or quitting writes it first. Writing works like **Save (⌘S)**: a complete package is built beside the project, checked by reading it back and swapped in, and nothing is written if the project changed on disk since it was opened. The app then says so once, and asks when the window closes. A project that takes long to write is written less often.
+
+A new project is kept in `~/Library/Application Support/Open-SCRL/Autosave` (`SCRL_AUTOSAVE_DIR` changes that) until it's saved somewhere or closed without saving. If the app crashes, it opens again at the next launch.
+
+Before the first write after opening, after each **Save** and every hour, the project on disk is kept as a version with `NSFileVersion`, where macOS keeps those of other documents. **File > Revert To…** lists them. Scripted runs never save on their own.
 
 ## Menus, commands and settings
 
@@ -51,7 +61,7 @@ The app has one editor window, so picking a project while one is open replaces i
 - **Command palette (⌘K):** searches every command, including photo grids and canvas formats. `native/CommandPalette.swift` follows the original's and sends the same commands the panels and menus do.
 - **Settings (⌘,)** and **Help > Keyboard Shortcuts (⌘/)** are the original's own views, in windows from `native/AppWindows.swift`. They open without a project too. The General settings go to Rust as a `preferences` command, when the editor opens and when one changes. This app keeps its settings apart from the original's.
 - **Share Carousel:** the toolbar's Share button exports every slide to a temporary folder, then opens the system's share menu.
-- **Opening photos and videos with the app**, from the Dock or Finder's **Open With**, starts a new carousel in the default format. Each item fills its own slide, and wide panoramas span several, as in the Mac app. This app has one editor window, so it first offers to save an open project.
+- **Opening photos and videos with the app**, from the Dock or Finder's **Open With**, starts a new carousel in the default format. Each item fills its own slide, and wide panoramas span several, as in the Mac app.
 - **Panels:** ⌘1 to ⌘5 show the sidebar's panels, ⌥⌘L the layers list and ⌥⌘I hides the inspector.
 - Exports show their progress on the Dock icon. Ones with video that take over 10 seconds send a notification if you've switched away, using the original's `ExportActivity.swift`.
 

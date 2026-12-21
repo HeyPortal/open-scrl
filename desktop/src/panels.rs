@@ -12,40 +12,48 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde_json::{Value, json};
 use std::{
     cell::RefCell,
+    collections::HashMap,
     ffi::{CStr, c_char, c_void},
+    os::unix::ffi::OsStrExt,
+    path::Path,
+    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
 unsafe extern "C" {
-    fn studio_prepare_window(view: *mut c_void);
-    fn studio_thumbnails(enabled: bool);
-    fn studio_attach(view: *mut c_void, callback: extern "C" fn(*const c_char));
-    fn studio_update(json: *const u8, len: usize);
-    fn studio_slides(json: *const u8, len: usize);
-    fn studio_media(json: *const u8, len: usize);
-    fn studio_focus_canvas();
-    fn studio_typing(on: bool);
-    fn studio_snapshot(path: *const c_char) -> bool;
-    fn studio_export_carousel(json: *const u8, len: usize, active: usize);
-    fn studio_export_slide(json: *const u8, len: usize, active: usize);
-    fn studio_share_carousel(json: *const u8, len: usize);
-    fn studio_show(what: *const c_char);
-    fn studio_phone_preview(full_screen: bool);
-    fn studio_canvas_menu(json: *const u8, len: usize, x: f64, y: f64);
+    fn studio_prepare_window(id: u64, view: *mut c_void);
+    fn studio_detach(id: u64);
+    fn studio_thumbnails(id: u64, enabled: bool);
+    fn studio_attach(id: u64, view: *mut c_void, callback: extern "C" fn(u64, *const c_char));
+    fn studio_update(id: u64, json: *const u8, len: usize);
+    fn studio_slides(id: u64, json: *const u8, len: usize);
+    fn studio_media(id: u64, json: *const u8, len: usize);
+    fn studio_focus_canvas(id: u64);
+    fn studio_typing(id: u64, on: bool);
+    fn studio_snapshot(id: u64, path: *const c_char) -> bool;
+    fn studio_export_carousel(id: u64, json: *const u8, len: usize, active: usize);
+    fn studio_export_slide(id: u64, json: *const u8, len: usize, active: usize);
+    fn studio_share_carousel(id: u64, json: *const u8, len: usize);
+    fn studio_show(id: u64, what: *const c_char);
+    fn studio_phone_preview(id: u64, full_screen: bool);
+    fn studio_versions(id: u64, path: *const c_char);
+    fn studio_canvas_menu(id: u64, json: *const u8, len: usize, x: f64, y: f64);
 }
 thread_local! {
-    static COMMANDS: RefCell<Option<async_channel::Sender<Value>>> = const { RefCell::new(None) };
+    /// Where each window's commands go, by the window's number.
+    static COMMANDS: RefCell<HashMap<u64, async_channel::Sender<Value>>> = RefCell::default();
 }
-extern "C" fn receive(message: *const c_char) {
+extern "C" fn receive(window: u64, message: *const c_char) {
     // SAFETY: Swift passes a null-terminated string that lives for this call.
     let text = unsafe { CStr::from_ptr(message) }.to_bytes();
     if let Ok(value) = serde_json::from_slice(text) {
-        COMMANDS.with_borrow(|tx| tx.as_ref().map(|tx| tx.try_send(value)));
+        COMMANDS.with_borrow(|tx| tx.get(&window).map(|tx| tx.try_send(value)));
     }
 }
 
-#[derive(Default)]
 pub struct Panels {
+    /// The window's number, which Swift knows its panels by.
+    id: u64,
     /// Pending NSView pointer until the first slide has painted and `studio_attach` is scheduled.
     pending_view: Option<usize>,
     /// Whether `studio_attach` has completed.
@@ -67,6 +75,35 @@ pub struct Panels {
     ahead: Option<(Instant, Option<usize>)>,
 }
 
+impl Default for Panels {
+    fn default() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            pending_view: None,
+            attached: false,
+            thumbnails_enabled: false,
+            revision: None,
+            slides: String::new(),
+            media: String::new(),
+            last: String::new(),
+            dragging: false,
+            sent: None,
+            waiting: false,
+            active: 0,
+            ahead: None,
+        }
+    }
+}
+
+impl Drop for Panels {
+    fn drop(&mut self) {
+        let _ = COMMANDS.try_with(|tx| tx.borrow_mut().remove(&self.id));
+        // SAFETY: Windows close on the main thread, and Swift lets go of its side later.
+        unsafe { studio_detach(self.id) };
+    }
+}
+
 impl Panels {
     /// Sends the slides and media again, for news that isn't in the document.
     pub fn refresh_deck(&mut self) {
@@ -83,7 +120,7 @@ pub fn attach(s: &mut Studio, window: &Window, cx: &mut Context<Studio>) {
     };
     let view = handle.ns_view.as_ptr();
     // SAFETY: Runs on the main thread for a live AppKit window view.
-    unsafe { studio_prepare_window(view) };
+    unsafe { studio_prepare_window(s.panels.id, view) };
     s.panels.pending_view = Some(view as usize);
     // Fallback timer so a blank window (no project opened) still attaches panels promptly.
     cx.spawn_in(window, async move |studio, cx| {
@@ -102,7 +139,7 @@ fn finish_attach(s: &mut Studio, window: &Window, cx: &mut Context<Studio>) {
         return;
     };
     let (tx, rx) = async_channel::unbounded();
-    COMMANDS.set(Some(tx));
+    COMMANDS.with_borrow_mut(|all| all.insert(s.panels.id, tx));
     let entity = cx.entity();
     window.on_next_frame(move |window, cx| {
         entity.update(cx, |s, cx| {
@@ -111,7 +148,7 @@ fn finish_attach(s: &mut Studio, window: &Window, cx: &mut Context<Studio>) {
             // `StudioModel` before `studio_attach` so SwiftUI builds all panels once instead
             // of laying out empty placeholders and rebuilding on a later frame.
             // SAFETY: Main thread; pointers stay valid for the duration of each call.
-            unsafe { studio_thumbnails(active_ready) };
+            unsafe { studio_thumbnails(s.panels.id, active_ready) };
             s.panels.thumbnails_enabled = active_ready;
             push_deck(s);
             push_state(s, true);
@@ -119,7 +156,7 @@ fn finish_attach(s: &mut Studio, window: &Window, cx: &mut Context<Studio>) {
             s.panels.attached = true;
             s.dirty = false;
             // SAFETY: GPUI's view outlives its window's tasks, and this runs on the main thread.
-            unsafe { studio_attach(view as *mut c_void, receive) };
+            unsafe { studio_attach(s.panels.id, view as *mut c_void, receive) };
             // Commands run after Swift returns, so the two sides never re-enter each other.
             cx.spawn_in(window, async move |studio, cx| {
                 while let Ok(command) = rx.recv().await {
@@ -141,20 +178,8 @@ pub fn reopened(s: &mut Studio) {
     if s.panels.attached && s.panels.thumbnails_enabled {
         s.panels.thumbnails_enabled = false;
         // SAFETY: Called on the main thread.
-        unsafe { studio_thumbnails(false) };
+        unsafe { studio_thumbnails(s.panels.id, false) };
     }
-}
-
-/// Gives the canvas the keyboard, and so ends any text editing in a panel.
-pub fn focus_canvas() {
-    // SAFETY: Called on the main thread.
-    unsafe { studio_focus_canvas() }
-}
-
-/// Whether keys are for the text on the canvas, and not for menus.
-pub fn typing(on: bool) {
-    // SAFETY: Called on the main thread.
-    unsafe { studio_typing(on) }
 }
 
 fn slides(deck: &Deck) -> Value {
@@ -177,10 +202,15 @@ fn slides(deck: &Deck) -> Value {
 }
 
 /// Sends text to Swift, which copies it before returning, unless it was the last thing sent.
-fn send(text: String, last: &mut String, to: unsafe extern "C" fn(*const u8, usize)) {
+fn send(
+    text: String,
+    last: &mut String,
+    window: u64,
+    to: unsafe extern "C" fn(u64, *const u8, usize),
+) {
     if text != *last {
         // SAFETY: The pointer and length describe `text`, and this runs on the main thread.
-        unsafe { to(text.as_ptr(), text.len()) };
+        unsafe { to(window, text.as_ptr(), text.len()) };
         *last = text;
     }
 }
@@ -203,7 +233,7 @@ pub fn sync(s: &mut Studio, window: &Window, cx: &mut Context<Studio>) {
     if !s.panels.thumbnails_enabled && active_ready {
         s.panels.thumbnails_enabled = true;
         // SAFETY: Called on the main thread.
-        unsafe { studio_thumbnails(true) };
+        unsafe { studio_thumbnails(s.panels.id, true) };
     }
     // Photos on the first slide come before the other panels' thumbnails. Later edits don't wait.
     let active_ready = active_ready || s.panels.revision.is_some();
@@ -273,10 +303,16 @@ fn sync_later(s: &mut Studio, left: Duration, window: &Window, cx: &mut Context<
 fn push_deck(s: &mut Studio) {
     s.panels.revision = Some(s.revision);
     let p = &mut s.panels;
-    send(slides(&s.deck).to_string(), &mut p.slides, studio_slides);
+    send(
+        slides(&s.deck).to_string(),
+        &mut p.slides,
+        p.id,
+        studio_slides,
+    );
     send(
         links::describe(&s.links, &s.deck).to_string(),
         &mut p.media,
+        p.id,
         studio_media,
     );
 }
@@ -319,48 +355,80 @@ fn push_state(s: &mut Studio, include_layers: bool) {
         text["layers"] = layers.into();
     }
     let text = text.to_string();
-    send(text, &mut s.panels.last, studio_update);
+    send(text, &mut s.panels.last, s.panels.id, studio_update);
 }
 
-pub fn snapshot(path: &str) -> bool {
-    let Ok(path) = std::ffi::CString::new(path) else {
-        return false;
-    };
-    // SAFETY: The path is null-terminated and this runs on the main thread.
-    unsafe { studio_snapshot(path.as_ptr()) }
-}
-
-pub fn export_carousel(snapshot_json: &str, active: usize) {
-    // SAFETY: Pointer and length describe `snapshot_json`, and this runs on the main thread.
-    unsafe { studio_export_carousel(snapshot_json.as_ptr(), snapshot_json.len(), active) }
-}
-
-pub fn export_slide(snapshot_json: &str, active: usize) {
-    // SAFETY: Pointer and length describe `snapshot_json`, and this runs on the main thread.
-    unsafe { studio_export_slide(snapshot_json.as_ptr(), snapshot_json.len(), active) }
-}
-
-pub fn share_carousel(snapshot_json: &str) {
-    // SAFETY: Pointer and length describe `snapshot_json`, and this runs on the main thread.
-    unsafe { studio_share_carousel(snapshot_json.as_ptr(), snapshot_json.len()) }
-}
-
-/// Shows a sidebar panel, the layers, the palette or the inspector, or starts renaming a layer.
-pub fn show(what: &str) {
-    if let Ok(what) = std::ffi::CString::new(what) {
-        // SAFETY: The name is null-terminated and this runs on the main thread.
-        unsafe { studio_show(what.as_ptr()) }
+impl Panels {
+    /// Gives the canvas the keyboard, and so ends any text editing in a panel.
+    pub fn focus_canvas(&self) {
+        // SAFETY: Called on the main thread.
+        unsafe { studio_focus_canvas(self.id) }
     }
-}
 
-pub fn phone_preview(full_screen: bool) {
-    // SAFETY: Called on the main thread.
-    unsafe { studio_phone_preview(full_screen) }
-}
+    /// Whether keys are for the text on the canvas, and not for menus.
+    pub fn typing(&self, on: bool) {
+        // SAFETY: Called on the main thread.
+        unsafe { studio_typing(self.id, on) }
+    }
 
-/// Opens the right-click menu for the layers given, or for the active slide if there are none.
-pub fn canvas_menu(layers: &[String], x: f32, y: f32) {
-    let text = json!(layers).to_string();
-    // SAFETY: Swift reads the JSON before returning, and this runs on the main thread.
-    unsafe { studio_canvas_menu(text.as_ptr(), text.len(), f64::from(x), f64::from(y)) }
+    pub fn snapshot(&self, path: &str) -> bool {
+        let Ok(path) = std::ffi::CString::new(path) else {
+            return false;
+        };
+        // SAFETY: The path is null-terminated and this runs on the main thread.
+        unsafe { studio_snapshot(self.id, path.as_ptr()) }
+    }
+
+    pub fn export_carousel(&self, snapshot_json: &str, active: usize) {
+        // SAFETY: Pointer and length describe `snapshot_json`, and this runs on the main thread.
+        unsafe {
+            studio_export_carousel(self.id, snapshot_json.as_ptr(), snapshot_json.len(), active)
+        }
+    }
+
+    pub fn export_slide(&self, snapshot_json: &str, active: usize) {
+        // SAFETY: Pointer and length describe `snapshot_json`, and this runs on the main thread.
+        unsafe { studio_export_slide(self.id, snapshot_json.as_ptr(), snapshot_json.len(), active) }
+    }
+
+    pub fn share_carousel(&self, snapshot_json: &str) {
+        // SAFETY: Pointer and length describe `snapshot_json`, and this runs on the main thread.
+        unsafe { studio_share_carousel(self.id, snapshot_json.as_ptr(), snapshot_json.len()) }
+    }
+
+    /// Shows a sidebar panel, the layers, the palette or the inspector, or starts renaming a layer.
+    pub fn show(&self, what: &str) {
+        if let Ok(what) = std::ffi::CString::new(what) {
+            // SAFETY: The name is null-terminated and this runs on the main thread.
+            unsafe { studio_show(self.id, what.as_ptr()) }
+        }
+    }
+
+    pub fn phone_preview(&self, full_screen: bool) {
+        // SAFETY: Called on the main thread.
+        unsafe { studio_phone_preview(self.id, full_screen) }
+    }
+
+    /// Opens the right-click menu for the layers given, or for the active slide if there are none.
+    pub fn canvas_menu(&self, layers: &[String], x: f32, y: f32) {
+        let text = json!(layers).to_string();
+        // SAFETY: Swift reads the JSON before returning, and this runs on the main thread.
+        unsafe {
+            studio_canvas_menu(
+                self.id,
+                text.as_ptr(),
+                text.len(),
+                f64::from(x),
+                f64::from(y),
+            )
+        }
+    }
+
+    /// Lists the versions macOS keeps of a project.
+    pub fn versions(&self, project: &Path) {
+        if let Ok(path) = std::ffi::CString::new(project.as_os_str().as_bytes()) {
+            // SAFETY: The path is null-terminated and this runs on the main thread.
+            unsafe { studio_versions(self.id, path.as_ptr()) }
+        }
+    }
 }

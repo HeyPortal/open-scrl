@@ -256,7 +256,8 @@ pub fn run(script: Script, view: Entity<Studio>, window: &Window, cx: &mut App) 
                 }
                 #[cfg(target_os = "macos")]
                 Script::Snapshot(_, out) => {
-                    let saved = crate::panels::snapshot(&out.to_string_lossy());
+                    let saved =
+                        view.read_with(cx, |s, _| s.panels.snapshot(&out.to_string_lossy()));
                     println!("Snapshot {}", if saved { "saved" } else { "failed" });
                     cx.update(|_, cx| finish(cx)).ok();
                 }

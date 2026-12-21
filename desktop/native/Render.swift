@@ -286,7 +286,7 @@ private final class Sources: GPUImageProviding {
 
 enum StudioRenderer {
     nonisolated(unsafe) private static let movies: NSCache<NSString, Movie> = {
-        let cache = NSCache<NSString, Movie>(); cache.countLimit = 6; return cache
+        let cache = NSCache<NSString, Movie>(); cache.countLimit = 12; return cache
     }()
     nonisolated(unsafe) private static let animations: NSCache<NSString, AnimatedFrames> = {
         let cache = NSCache<NSString, AnimatedFrames>(); cache.totalCostLimit = 128 * 1024 * 1024; return cache
@@ -296,8 +296,8 @@ enum StudioRenderer {
     nonisolated(unsafe) private static var imports: [String: MediaAsset] = [:]
     /// Whether each movie file has a picture to play, and not only sound.
     nonisolated(unsafe) private static var playable: [URL: Bool] = [:]
-    /// Caches the most recently decoded slide request so playback skips repeated JSON parsing and Project building.
-    nonisolated(unsafe) private static var lastRequest: (json: Data, request: SlideRequest, project: Project, urls: [String: URL])?
+    /// The last few slide requests, so playback in each window skips repeated JSON parsing and Project building.
+    nonisolated(unsafe) private static var recentRequests: [(json: Data, request: SlideRequest, project: Project, urls: [String: URL])] = []
     private static let state = NSLock()
 
     /// Non-caching half-float CIContext for one-shot static preview slides and sprites, so Core Image
@@ -315,7 +315,7 @@ enum StudioRenderer {
         do {
             let session = try Session(path)
             let preload = session.firstSlide
-            // Work for the project being replaced may still be running, so it stays a while.
+            // Other windows keep what they have loaded. This project's files may be different now.
             state.withLock {
                 if sessions[path] == nil {
                     sessionOrder.append(path)
@@ -323,11 +323,10 @@ enum StudioRenderer {
                         sessions.removeValue(forKey: sessionOrder.removeFirst())
                     }
                 }
-                Images.clear()
-                movies.removeAllObjects()
-                animations.removeAllObjects()
-                lastRequest = nil
-                (sessions[path], imports, playable) = (session, [:], [:])
+                recentRequests = []
+                imports = imports.filter { !$0.key.hasPrefix(path + "/") }
+                playable = playable.filter { !$0.key.path.hasPrefix(path + "/") }
+                sessions[path] = session
             }
             // Warm Metal/CI pipelines and Slide 1's media in parallel with window creation.
             DispatchQueue.global(qos: .userInitiated).async {
@@ -350,6 +349,17 @@ enum StudioRenderer {
             NSLog("Open-SCRL project: %@", String(describing: error))
             return false
         }
+    }
+
+    /// Frees what was loaded once no project is open.
+    static func forget() {
+        state.withLock {
+            Images.clear()
+            movies.removeAllObjects()
+            animations.removeAllObjects()
+            (recentRequests, imports, playable) = ([], [:], [:])
+        }
+        trimCaches()
     }
 
     /// Registers a newly saved project's session without clearing caches or replacing existing sessions.
@@ -560,12 +570,15 @@ enum StudioRenderer {
     }
 
     private static func decoded(_ json: Data) -> (SlideRequest, Project, [String: URL])? {
-        if let cached = state.withLock({ lastRequest }), cached.json == json {
+        if let cached = state.withLock({ recentRequests.first { $0.json == json } }) {
             return (cached.request, cached.project, cached.urls)
         }
         guard let request = try? JSONDecoder().decode(SlideRequest.self, from: json),
               let (project, urls) = project(request) else { return nil }
-        state.withLock { lastRequest = (json, request, project, urls) }
+        state.withLock {
+            recentRequests.insert((json, request, project, urls), at: 0)
+            if recentRequests.count > 4 { recentRequests.removeLast() }
+        }
         return (request, project, urls)
     }
 

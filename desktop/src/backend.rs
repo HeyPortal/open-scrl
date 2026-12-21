@@ -245,8 +245,9 @@ pub fn video_frame(
     platform::video_frame(path, trim, edge, time, stamp)
 }
 pub use platform::{
-    bookmark, bookmarked, match_seams, open, photos_access, photos_check, photos_fetch,
-    register_session, size, text_layout, trim_cache, warm, write_thumbnail,
+    bookmark, bookmarked, keep_version, match_seams, open, photos_access, photos_check,
+    photos_fetch, register_session, restore_version, size, text_layout, trim_cache, warm,
+    write_thumbnail,
 };
 #[cfg(target_os = "macos")]
 pub use platform::{full_still, original_still, pixels, surface_pixels};
@@ -356,6 +357,8 @@ mod platform {
         ) -> i32;
         fn studio_prepare_layer(json: *const u8, len: usize, scale: f64);
         fn studio_trim_cache();
+        fn studio_keep_version(path: *const c_char) -> bool;
+        fn studio_restore_version(path: *const c_char, date: f64) -> bool;
     }
 
     /// What a frame is for: see `studio_frame`.
@@ -381,6 +384,22 @@ mod platform {
         ensure!(
             unsafe { studio_open(path.as_ptr()) },
             "Cannot read this project"
+        );
+        Ok(())
+    }
+    /// Keeps the project on disk as a version, as macOS does for documents.
+    pub fn keep_version(project: &Path) -> bool {
+        CString::new(project.as_os_str().as_bytes())
+            // SAFETY: The path is null-terminated.
+            .is_ok_and(|path| unsafe { studio_keep_version(path.as_ptr()) })
+    }
+    /// Replaces the project with its version from `date`, in seconds since 2001.
+    pub fn restore_version(project: &Path, date: f64) -> Result<()> {
+        let path = CString::new(project.as_os_str().as_bytes())?;
+        ensure!(
+            // SAFETY: The path is null-terminated.
+            unsafe { studio_restore_version(path.as_ptr(), date) },
+            "That version can’t be read"
         );
         Ok(())
     }
@@ -777,6 +796,12 @@ mod platform {
 
     pub fn open(_: &Path) -> Result<()> {
         Ok(())
+    }
+    pub fn keep_version(_: &Path) -> bool {
+        false
+    }
+    pub fn restore_version(_: &Path, _: f64) -> Result<()> {
+        anyhow::bail!("Versions need the Mac app")
     }
     pub fn match_seams(_: &str, _: &[String]) -> Option<std::collections::HashMap<String, Value>> {
         None

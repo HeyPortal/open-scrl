@@ -2,11 +2,13 @@
 //! package (schema v2, packageVersion 2) in a sibling staging folder, verifies it reads back,
 //! and atomically swaps it into place so failures leave the old project untouched.
 use crate::{
-    Studio, links,
+    Studio,
+    autosave::{self, Autosave},
+    links,
     scene::{Deck, Media, Origin, uid},
 };
 use anyhow::{Context as _, Result, ensure};
-use gpui::{AppContext as _, Context, PromptButton, PromptLevel, Window};
+use gpui::{App, AppContext as _, Context, PromptButton, PromptLevel, Window};
 use serde_json::{Map, Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -17,7 +19,7 @@ use std::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 fn now_ms() -> f64 {
@@ -252,6 +254,9 @@ pub struct SaveState {
     pub allow_close: bool,
     prompting: bool,
     last_edited: bool,
+    /// Which attempt to quit this window's project was let go for.
+    let_go: Option<usize>,
+    pub auto: Autosave,
 }
 
 impl Default for SaveState {
@@ -268,6 +273,8 @@ impl Default for SaveState {
             allow_close: false,
             prompting: false,
             last_edited: false,
+            let_go: None,
+            auto: Autosave::opened(),
         }
     }
 }
@@ -289,6 +296,7 @@ impl SaveState {
         self.disk_stamp = stamp;
         self.last_updated_at = updated_at;
         self.allow_close = false;
+        self.auto = Autosave::opened();
     }
 
     pub fn is_edited(&self) -> bool {
@@ -352,10 +360,12 @@ impl SaveState {
 pub enum PendingAction {
     Close,
     Quit,
-    Open,
-    OpenPath(PathBuf),
-    /// A blank project, or a carousel made from these files.
-    New(crate::scene::Format, Vec<PathBuf>),
+    Save,
+    SaveCopy,
+    /// Lists the versions macOS keeps of the project.
+    Versions,
+    /// Goes back to the version from this time.
+    Revert(f64),
 }
 
 fn make_temp_dir(parent: &Path) -> Result<PathBuf> {
@@ -1456,13 +1466,32 @@ fn merge_saved_doc_for_history(existing: Option<&Arc<Value>>, saved: &Arc<Value>
     Arc::new(Value::Object(obj))
 }
 
-fn update_deck_after_save(deck: &mut Deck, outcome: &SaveOutcome, is_current: bool) {
+/// Documents already merged with a save's. The undo history shares a few between its steps, and
+/// copying one for every step would hold up the window.
+type Merged = Vec<(Option<Arc<Value>>, Arc<Value>)>;
+
+fn update_deck_after_save(
+    deck: &mut Deck,
+    outcome: &SaveOutcome,
+    is_current: bool,
+    merged: &mut Merged,
+) {
     deck.project = Some(outcome.target.clone());
     deck.name = outcome.name.clone();
+    let old = deck.saved_doc.take();
+    let same = |(from, _): &&(Option<Arc<Value>>, _)| match (from, &old) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
+    };
     deck.saved_doc = Some(if is_current {
         outcome.doc.clone()
+    } else if let Some((_, doc)) = merged.iter().find(same) {
+        doc.clone()
     } else {
-        merge_saved_doc_for_history(deck.saved_doc.as_ref(), &outcome.doc)
+        let doc = merge_saved_doc_for_history(old.as_ref(), &outcome.doc);
+        merged.push((old, doc.clone()));
+        doc
     });
 
     // Links that just got a bookmark.
@@ -1542,6 +1571,50 @@ fn ensure_openscrl_extension(dest: &mut PathBuf) {
     }
 }
 
+/// Counts attempts to quit, so an answer given for one that was cancelled doesn't count later.
+static QUITS: AtomicUsize = AtomicUsize::new(0);
+
+/// Quits once every window's project is saved or let go. Each window asks for itself.
+pub(crate) fn quit(cx: &mut App) {
+    QUITS.fetch_add(1, Ordering::Relaxed);
+    quit_next(cx);
+}
+
+fn quit_next(cx: &mut App) {
+    let attempt = Some(QUITS.load(Ordering::Relaxed));
+    let editors = crate::welcome::editors(cx);
+    for editor in &editors {
+        let waiting = editor.update(cx, |s, window, cx| {
+            s.settle(cx);
+            let done = !s.is_edited() && !s.busy && !s.save.auto.writing;
+            if done || s.save.let_go == attempt {
+                return false;
+            }
+            s.finish_first(PendingAction::Quit, window, cx);
+            true
+        });
+        if waiting.unwrap_or(false) {
+            return;
+        }
+    }
+    // Nothing is left to recover.
+    for editor in &editors {
+        editor
+            .update(cx, |s, _, _| s.save.auto = Autosave::opened())
+            .ok();
+    }
+    #[cfg(test)]
+    QUIT.set(true);
+    set_quit_allowed(true);
+    cx.quit();
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Whether a test's app has quit.
+    pub(crate) static QUIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 impl Studio {
     pub(crate) fn is_edited(&self) -> bool {
         self.save.is_edited()
@@ -1559,32 +1632,51 @@ impl Studio {
         self.save_and_then(None, window, cx);
     }
 
+    /// Takes in what a save wrote. `state` and `revision` are what the document was then, and
+    /// `typing` says whether text was being typed.
     fn apply_save_outcome(
         &mut self,
         outcome: SaveOutcome,
-        saved_state_id: u64,
-        was_untitled: bool,
+        [state, revision]: [u64; 2],
+        typing: bool,
+        [started, now]: [Instant; 2],
         window: &mut Window,
     ) {
-        if was_untitled && let Err(e) = crate::backend::register_session(&outcome.target) {
+        if self.deck.project.as_ref() != Some(&outcome.target)
+            && let Err(e) = crate::backend::register_session(&outcome.target)
+        {
             eprintln!("Cannot register saved session: {e:#}");
         }
-        crate::welcome::recent(&outcome.target);
         self.save.disk_stamp = Some(outcome.stamp.clone());
-        self.save.saved_state_id = Some(saved_state_id);
+        self.save
+            .auto
+            .wrote(state, revision, typing, now - started, now);
+        let scratch = { self.save.auto.scratch.as_ref() }.is_some_and(|s| s.holds(&outcome.target));
+        if !scratch {
+            self.save.auto.retire();
+            self.save.saved_state_id = (!typing).then_some(state);
+            crate::welcome::recent(&outcome.target);
+        }
         if let Some(ts) = outcome.doc["updatedAt"].as_f64() {
             self.save.last_updated_at = self.save.last_updated_at.max(ts);
         }
         // After edits made while it saved, the document has more to keep than what was written.
-        let unchanged = self.save.state_id == saved_state_id;
-        update_deck_after_save(&mut self.deck, &outcome, unchanged);
+        let unchanged = self.save.state_id == state && self.revision == revision;
+        let paths =
+            |deck: &Deck| -> Vec<_> { deck.layers.iter().map(|l| l.path.clone()).collect() };
+        let before = paths(&self.deck);
+        let mut merged = vec![];
+        update_deck_after_save(&mut self.deck, &outcome, unchanged, &mut merged);
+        for (from, to) in before.iter().zip(paths(&self.deck)) {
+            self.frames.moved(from, &to);
+        }
         self.links.look_again();
         // What an edit in progress started from becomes an undo step when it ends.
         let typing = self.typing.iter_mut().map(|t| &mut t.before);
         let dragging = self.drag.iter_mut().map(|d| &mut d.before);
         let history = self.past.iter_mut().chain(&mut self.future);
         for d in history.chain(typing).chain(dragging) {
-            update_deck_after_save(d, &outcome, false);
+            update_deck_after_save(d, &outcome, false, &mut merged);
         }
         self.last_set = None;
         self.sync_window_edited(window);
@@ -1595,25 +1687,119 @@ impl Studio {
         match action {
             PendingAction::Close => {
                 self.save.allow_close = true;
+                self.save.auto = Autosave::opened();
                 window.remove_window();
             }
             PendingAction::Quit => {
-                self.save.allow_close = true;
-                set_quit_allowed(true);
-                cx.quit();
+                self.save.let_go = Some(QUITS.load(Ordering::Relaxed));
+                cx.defer(quit_next);
             }
-            PendingAction::Open => {
-                self.pick(true, window, cx);
+            PendingAction::Save => self.save(window, cx),
+            PendingAction::SaveCopy => self.save_copy(cx),
+            PendingAction::Versions =>
+            {
+                #[cfg(target_os = "macos")]
+                if let Some(project) = &self.deck.project {
+                    self.panels.versions(project);
+                }
             }
-            PendingAction::OpenPath(path) => {
-                self.load(vec![path], true, window, cx);
-            }
-            PendingAction::New(format, files) => {
-                self.show(Deck::blank(format), window);
-                self.import_as_slides(files, window, cx);
-                cx.notify();
-            }
+            PendingAction::Revert(date) => self.revert(date, window, cx),
         }
+    }
+
+    /// Writes the project where it is, in the background. `auto` is for when nobody asked: it says
+    /// nothing unless it fails, and gives a project that was never saved a place to stay until it is.
+    pub(crate) fn write(
+        &mut self,
+        auto: bool,
+        after: Option<PendingAction>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let saved = [self.save.state_id, self.revision];
+        let typing = self.typing.is_some();
+        let min_updated_at = self.save.last_updated_at;
+        let place = match (&self.deck.project, &self.save.disk_stamp) {
+            (Some(_), Some(stamp)) => Ok(stamp.clone()),
+            (Some(_), None) => {
+                self.say("Save failed. Missing project disk state; use Save a Copy.");
+                return cx.notify();
+            }
+            (None, _) => match self.make_scratch() {
+                Ok(dest) => Err(dest),
+                Err(e) => {
+                    let now = cx.background_executor().now();
+                    return self.could_not_write(saved, format!("{e:#}"), now);
+                }
+            },
+        };
+        let version = self.has_home() && self.save.auto.version_due();
+        let history_used = collect_history_ids(&self.deck, &self.past, &self.future);
+        let undo_dir = self.save.undo_dir().ok();
+        let mut deck = self.deck.clone();
+        if auto {
+            self.save.auto.writing = true;
+        } else {
+            self.busy = true;
+            self.say("Saving…");
+        }
+        cx.notify();
+        let started = cx.background_executor().now();
+        let job = cx.background_spawn(async move {
+            if !auto {
+                links::fetch_for_save(&mut deck, undo_dir.as_deref());
+            }
+            match place {
+                Ok(stamp) => {
+                    if version && let Some(project) = &deck.project {
+                        crate::backend::keep_version(project);
+                    }
+                    let undo_dir = undo_dir.as_deref();
+                    save_over(&deck, &stamp, min_updated_at, &history_used, undo_dir)
+                }
+                Err(dest) => save_first(&deck, &dest, min_updated_at),
+            }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = job.await;
+            this.update_in(cx, |s, window, cx| {
+                let now = cx.background_executor().now();
+                if auto {
+                    s.save.auto.writing = false;
+                } else {
+                    s.busy = false;
+                }
+                match result {
+                    Ok(outcome) => {
+                        let label = outcome.name.clone();
+                        s.apply_save_outcome(outcome, saved, typing, [started, now], window);
+                        if !auto {
+                            s.save.auto.mark_version();
+                            s.say(format!("Saved {label}"));
+                        }
+                    }
+                    Err(e) if auto => {
+                        if s.deck.project.is_none() {
+                            s.save.auto.scratch = None;
+                        }
+                        s.could_not_write(saved, format!("{e:#}"), now);
+                    }
+                    Err(e) => {
+                        s.say(format!("Save failed. {e:#}"));
+                        s.save.auto.next = None;
+                        return cx.notify();
+                    }
+                }
+                // Asks if there's something that still isn't saved.
+                if let Some(action) = s.save.auto.next.take().or(after) {
+                    s.finish_first(action, window, cx);
+                }
+                s.watch(window, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn save_and_then(
@@ -1625,54 +1811,13 @@ impl Studio {
         if self.busy {
             return;
         }
-        let saved_state_id = self.save.state_id;
-        let min_updated_at = self.save.last_updated_at;
-
-        // Already saved on disk: save over it atomically.
-        if self.deck.project.is_some() {
-            let Some(stamp) = self.save.disk_stamp.clone() else {
-                self.say("Save failed. Missing project disk state; use Save a Copy.");
-                cx.notify();
-                return;
-            };
-            let history_used = collect_history_ids(&self.deck, &self.past, &self.future);
-            let undo_dir = self.save.undo_dir().ok();
-            let mut deck = self.deck.clone();
-            self.busy = true;
-            self.say("Saving…");
-            cx.notify();
-            let job = cx.background_spawn(async move {
-                links::fetch_for_save(&mut deck, undo_dir.as_deref());
-                save_over(
-                    &deck,
-                    &stamp,
-                    min_updated_at,
-                    &history_used,
-                    undo_dir.as_deref(),
-                )
-            });
-            cx.spawn_in(window, async move |this, cx| {
-                let result = job.await;
-                this.update_in(cx, |s, window, cx| {
-                    s.busy = false;
-                    match result {
-                        Ok(outcome) => {
-                            let label = outcome.name.clone();
-                            s.apply_save_outcome(outcome, saved_state_id, false, window);
-                            s.say(format!("Saved {label}"));
-                            if let Some(action) = after {
-                                // Asks again if there were edits while it saved.
-                                s.confirm_unsaved(action, window, cx);
-                            }
-                        }
-                        Err(e) => s.say(format!("Save failed. {e:#}")),
-                    }
-                    cx.notify();
-                })
-                .ok();
-            })
-            .detach();
+        if self.save.auto.writing {
+            self.save.auto.next = Some(after.unwrap_or(PendingAction::Save));
             return;
+        }
+        // Already saved on disk: save over it atomically.
+        if self.has_home() {
+            return self.write(false, after, window, cx);
         }
 
         // Unsaved new project: ask for a location with the Save panel.
@@ -1686,23 +1831,40 @@ impl Studio {
                 return;
             };
             ensure_openscrl_extension(&mut dest);
-            let Ok(Some((mut deck, folder, state_id, min_ts))) = this.update(cx, |s, cx| {
+            // Another window would go on writing its own project there.
+            let taken = cx.update(|_, cx| crate::welcome::showing(&dest, cx).is_some());
+            // An autosave may have started while the panel was open.
+            while this
+                .read_with(cx, |s, _| s.save.auto.writing)
+                .unwrap_or(false)
+            {
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
+            }
+            let Ok(Some((mut deck, folder, saved, min_ts))) = this.update(cx, |s, cx| {
                 if s.busy {
                     return None;
                 }
+                cx.notify();
+                if taken.unwrap_or(false) {
+                    s.say("That project is open in another window. Choose a different name.");
+                    return None;
+                }
+                s.stop_typing();
                 s.busy = true;
                 s.say("Saving…");
-                cx.notify();
                 let folder = s.save.undo_dir().ok();
                 Some((
                     s.deck.clone(),
                     folder,
-                    s.save.state_id,
+                    [s.save.state_id, s.revision],
                     s.save.last_updated_at,
                 ))
             }) else {
                 return;
             };
+            let started = cx.background_executor().now();
             let result = cx
                 .background_spawn(async move {
                     links::fetch_for_save(&mut deck, folder.as_deref());
@@ -1714,10 +1876,11 @@ impl Studio {
                 match result {
                     Ok(outcome) => {
                         let label = outcome.name.clone();
-                        s.apply_save_outcome(outcome, state_id, true, window);
+                        let now = cx.background_executor().now();
+                        s.apply_save_outcome(outcome, saved, false, [started, now], window);
                         s.say(format!("Saved {label}"));
                         if let Some(action) = after {
-                            s.confirm_unsaved(action, window, cx);
+                            s.finish_first(action, window, cx);
                         }
                     }
                     Err(e) => s.say(format!("Save failed. {e:#}")),
@@ -1729,7 +1892,9 @@ impl Studio {
         .detach();
     }
 
-    pub(crate) fn confirm_unsaved(
+    /// Does something that needs the project saved. One that has a place on disk is written
+    /// without asking. Otherwise the user chooses whether to save it.
+    pub(crate) fn finish_first(
         &mut self,
         action: PendingAction,
         window: &mut Window,
@@ -1738,11 +1903,25 @@ impl Studio {
         if self.busy || self.save.prompting {
             return;
         }
-        if !self.is_edited() {
+        if self.save.auto.writing {
+            self.save.auto.next = Some(action);
+            return;
+        }
+        if !self.is_edited() || matches!(action, PendingAction::Save | PendingAction::SaveCopy) {
             self.run_pending(action, window, cx);
             return;
         }
+        let now = (self.save.state_id, self.revision);
+        let failed = { self.save.auto.failed.as_ref() }.filter(|f| (f.0, f.1) == now);
+        if autosave::on() && self.has_home() && failed.is_none() {
+            return self.write(true, Some(action), window, cx);
+        }
+        let detail = match failed {
+            Some((_, _, why)) => format!("They couldn’t be saved automatically. {why}"),
+            None => "Your changes will be lost if you don’t save them.".into(),
+        };
         self.save.prompting = true;
+        window.activate_window();
         let msg = format!(
             "Do you want to save the changes made to the document “{}”?",
             self.deck.name
@@ -1752,13 +1931,7 @@ impl Studio {
             PromptButton::new("Don’t Save"),
             PromptButton::cancel("Cancel"),
         ];
-        let prompt = window.prompt(
-            PromptLevel::Warning,
-            &msg,
-            Some("Your changes will be lost if you don’t save them."),
-            &answers,
-            cx,
-        );
+        let prompt = window.prompt(PromptLevel::Warning, &msg, Some(&detail), &answers, cx);
         cx.spawn_in(window, async move |this, cx| {
             let answer = prompt.await.ok();
             this.update_in(cx, |s, window, cx| {
@@ -1776,48 +1949,81 @@ impl Studio {
 
     pub(crate) fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.settle(cx);
-        if self.save.allow_close || (!self.is_edited() && !self.busy) {
+        let writing = self.busy || self.save.auto.writing;
+        if self.save.allow_close || (!self.is_edited() && !writing) {
+            // Nothing is left to recover, however long the window's memory lasts.
+            self.save.auto = Autosave::opened();
             return true;
         }
-        self.confirm_unsaved(PendingAction::Close, window, cx);
+        self.finish_first(PendingAction::Close, window, cx);
         false
     }
 
-    pub(crate) fn request_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.settle(cx);
-        if !self.is_edited() && !self.busy {
-            set_quit_allowed(true);
-            cx.quit();
-            return;
-        }
-        self.confirm_unsaved(PendingAction::Quit, window, cx);
-    }
-
-    pub(crate) fn request_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.confirm_unsaved(PendingAction::Open, window, cx);
-    }
-
-    pub(crate) fn request_open_path(
+    /// Lists earlier versions, or goes back to one, once the latest edits are written.
+    pub(crate) fn request_version(
         &mut self,
-        path: PathBuf,
+        date: Option<f64>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.confirm_unsaved(PendingAction::OpenPath(path), window, cx);
+        self.settle(cx);
+        if !self.has_home() {
+            self.say("Save this project first. Earlier versions are kept from then on.");
+            return cx.notify();
+        }
+        let action = date.map_or(PendingAction::Versions, PendingAction::Revert);
+        self.finish_first(action, window, cx);
+    }
+
+    fn revert(&mut self, date: f64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.deck.project.clone() else {
+            return;
+        };
+        self.busy = true;
+        self.say("Reverting…");
+        cx.notify();
+        let job = cx.background_spawn(async move {
+            // What's there now can be gone back to as well.
+            ensure!(
+                crate::backend::keep_version(&project),
+                "The project as it is now couldn’t be kept"
+            );
+            crate::backend::restore_version(&project, date)?;
+            Deck::open(&project)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = job.await;
+            this.update_in(cx, |s, window, cx| {
+                s.busy = false;
+                match result {
+                    Ok(deck) => {
+                        s.show(deck, window);
+                        s.say("Went back to an earlier version");
+                    }
+                    Err(e) => s.say(format!("Couldn’t revert. {e:#}")),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub(crate) fn save_copy(&mut self, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
-        let dir = self
-            .deck
-            .project
-            .as_ref()
+        // The files being copied mustn't be replaced meanwhile.
+        if self.save.auto.writing {
+            self.save.auto.next = Some(PendingAction::SaveCopy);
+            return;
+        }
+        let dir = { self.deck.project.as_ref() }
+            .filter(|_| self.has_home())
             .and_then(|p| p.parent().map(Path::to_path_buf))
             .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
             .unwrap_or_else(|| PathBuf::from("."));
-        let suggested = if self.deck.project.is_some() {
+        let suggested = if self.has_home() {
             format!("{} Copy.openscrl", self.deck.name)
         } else {
             format!("{}.openscrl", self.deck.name)
@@ -2371,9 +2577,9 @@ mod tests {
         save_state.disk_stamp = Some(outcome1.stamp.clone());
         save_state.saved_state_id = Some(save_state.state_id);
         save_state.last_updated_at = outcome1.doc["updatedAt"].as_f64().unwrap();
-        update_deck_after_save(&mut deck, &outcome1, true);
+        update_deck_after_save(&mut deck, &outcome1, true, &mut vec![]);
         for d in &mut past {
-            update_deck_after_save(d, &outcome1, false);
+            update_deck_after_save(d, &outcome1, false, &mut vec![]);
         }
         assert!(!save_state.is_edited());
 
@@ -2484,9 +2690,9 @@ mod tests {
         )
         .unwrap();
         assert!(!pkg.join("Media/pasted.png").exists());
-        update_deck_after_save(&mut deck, &outcome1, true);
+        update_deck_after_save(&mut deck, &outcome1, true, &mut vec![]);
         for d in &mut past {
-            update_deck_after_save(d, &outcome1, false);
+            update_deck_after_save(d, &outcome1, false, &mut vec![]);
         }
         save_state.disk_stamp = Some(outcome1.stamp.clone());
 
@@ -2522,9 +2728,9 @@ mod tests {
             let history = collect_history_ids(deck, past, &[]);
             let stamp = deck.opened_stamp.clone().unwrap();
             let out = save_over(deck, &stamp, 0., &history, Some(&backup)).unwrap();
-            update_deck_after_save(deck, &out, true);
+            update_deck_after_save(deck, &out, true, &mut vec![]);
             for d in past {
-                update_deck_after_save(d, &out, false);
+                update_deck_after_save(d, &out, false, &mut vec![]);
                 d.opened_stamp = Some(out.stamp.clone());
             }
             deck.opened_stamp = Some(out.stamp);
@@ -2560,7 +2766,7 @@ mod tests {
         let stamp = undone.opened_stamp.clone().unwrap();
         let out = save_over(&removed, &stamp, 0., &history, Some(&backup)).unwrap();
         assert!(!photo.exists());
-        update_deck_after_save(&mut undone, &out, false);
+        update_deck_after_save(&mut undone, &out, false, &mut vec![]);
         undone.opened_stamp = Some(out.stamp);
         save(&mut undone, &mut []);
         assert!(photo.is_file());
@@ -2600,7 +2806,7 @@ mod tests {
             let dir = Some(root.as_path());
             let out =
                 save_over_with_hook(deck, &stamp, 0., &history, dir, photos, |_| Ok(())).unwrap();
-            update_deck_after_save(deck, &out, true);
+            update_deck_after_save(deck, &out, true, &mut vec![]);
             deck.opened_stamp = Some(out.stamp);
         };
         let at = |deck: &Deck| {
@@ -2868,7 +3074,7 @@ mod tests {
 
         let dest = root.join("BrandNew.openscrl");
         let out1 = save_first(&deck, &dest, 0.).unwrap();
-        update_deck_after_save(&mut deck, &out1, true);
+        update_deck_after_save(&mut deck, &out1, true, &mut vec![]);
         assert_eq!(deck.name, "BrandNew");
         assert!(dest.join("project.json").is_file());
 

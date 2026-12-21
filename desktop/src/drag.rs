@@ -384,7 +384,7 @@ impl Studio {
         }
         self.focus.focus(window, cx);
         #[cfg(target_os = "macos")]
-        crate::panels::focus_canvas();
+        self.panels.focus_canvas();
         if e.button == MouseButton::Middle || self.space_down {
             self.drag = Some(Drag {
                 start: e.position,

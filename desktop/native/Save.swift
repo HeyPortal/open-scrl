@@ -57,10 +57,9 @@ public func studioFreeCString(_ ptr: UnsafeMutablePointer<CChar>?) {
     if class_getInstanceMethod(cls, sel) == nil {
         let block: @convention(block) (AnyObject, NSApplication) -> NSApplication.TerminateReply = { _, _ in
             MainActor.assumeIsolated {
-                if quitApproved || !(StudioModel.shared.state.edited || StudioModel.shared.typing) {
-                    return .terminateNow
-                }
-                StudioModel.shared.send("quit")
+                guard !quitApproved, let asked = StudioModel.open.values.first(where: { $0.state.edited || $0.typing }) else { return .terminateNow }
+                // The editors finish saving, and ask about what has nowhere to be saved.
+                asked.send("quit")
                 return .terminateCancel
             }
         }

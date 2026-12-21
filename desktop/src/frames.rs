@@ -324,6 +324,17 @@ impl Frames {
     fn time(&self) -> f64 {
         self.elapsed + self.started.map_or(0., |t| t.elapsed().as_secs_f64())
     }
+    /// A photo's file is somewhere else now, such as in the project after saving it, so what was
+    /// decoded from the old place serves for the new one.
+    pub fn moved(&mut self, from: &Path, to: &Path) {
+        if from == to || self.photos.contains_key(to) {
+            return;
+        }
+        let ready = { self.photos.get(from) }.is_some_and(|p| p.picture.is_some() && !p.loading);
+        if ready && let Some(photo) = self.photos.remove(from) {
+            self.photos.insert(to.into(), photo);
+        }
+    }
     /// Forgets everything drawn when another project opens.
     pub fn reset(&mut self, window: &mut Window) {
         let mut old = std::mem::take(self);

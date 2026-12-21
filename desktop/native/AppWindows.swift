@@ -56,26 +56,24 @@ import SwiftUI
     }
 }
 
-/// Tells the editor about the General settings when it opens and whenever they change.
+/// Tells each editor about the General settings when it opens and whenever they change.
 @MainActor enum PreferenceSync {
-    private static var sent: [String: Bool] = [:]
     private static var watching = false
 
-    static func start() {
-        sent = [:]
-        send()
+    static func start(_ model: StudioModel) {
+        send(to: model)
         guard !watching else { return }
         watching = true
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { send() }
+            MainActor.assumeIsolated { StudioModel.open.values.forEach(send) }
         }
     }
 
-    private static func send() {
+    private static func send(to model: StudioModel) {
         let now = ["snapping": Preferences.snapping, "seams": Preferences.showSeams, "play": Preferences.playAnimatedMedia]
-        guard now != sent else { return }
-        sent = now
-        StudioModel.shared.send("preferences", now)
+        guard now != model.preferences else { return }
+        model.preferences = now
+        model.send("preferences", now)
     }
 }
 
@@ -109,9 +107,9 @@ public func studioSystem(_ what: UnsafePointer<CChar>) {
 
 /// Shows one part of the editor, as menus and shortcuts ask for it.
 @MainActor @_cdecl("studio_show")
-public func studioShow(_ what: UnsafePointer<CChar>) {
+public func studioShow(_ id: UInt64, _ what: UnsafePointer<CChar>) {
     let what = String(cString: what)
-    DispatchQueue.main.async { StudioModel.shared.show(what) }
+    DispatchQueue.main.async { StudioModel.open[id]?.show(what) }
 }
 
 extension StudioModel {

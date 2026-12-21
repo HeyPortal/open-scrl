@@ -1,11 +1,10 @@
 //! Starting and opening projects when no editor is open: the welcome window, Finder and the Dock.
 use crate::{
     Studio, open_editor,
-    save::PendingAction,
     scene::{Deck, Format},
 };
-use gpui::{App, WindowHandle};
-use std::path::PathBuf;
+use gpui::{App, Global, WindowHandle};
+use std::path::{Path, PathBuf};
 
 pub enum Choice {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -14,10 +13,33 @@ pub enum Choice {
     Open(PathBuf),
 }
 
-fn editor(cx: &App) -> Option<WindowHandle<Studio>> {
-    cx.windows()
-        .into_iter()
-        .find_map(|w| w.downcast::<Studio>())
+/// Takes choices made anywhere in the app.
+pub struct Choices(pub async_channel::Sender<Choice>);
+impl Global for Choices {}
+
+/// Every open project's window, oldest first.
+pub fn editors(cx: &App) -> Vec<WindowHandle<Studio>> {
+    let mut all: Vec<_> = { cx.windows().into_iter() }
+        .filter_map(|w| w.downcast::<Studio>())
+        .collect();
+    all.sort_by_key(|w| w.window_id());
+    all
+}
+
+/// The window a project is open in.
+pub fn showing(project: &Path, cx: &App) -> Option<WindowHandle<Studio>> {
+    let project = project.canonicalize().ok()?;
+    editors(cx).into_iter().find(|w| {
+        let open = w.read_with(cx, |s, _| s.deck.project.as_ref() == Some(&project));
+        open.unwrap_or(false)
+    })
+}
+
+/// Opens a project in a window of its own, or brings up the one it has.
+pub fn open(project: PathBuf, cx: &App) {
+    if let Some(choices) = cx.try_global::<Choices>() {
+        choices.0.try_send(Choice::Open(project)).ok();
+    }
 }
 
 /// Takes choices from `rx` for as long as the app runs.
@@ -26,13 +48,19 @@ pub fn listen(rx: async_channel::Receiver<Choice>, cx: &mut App) {
         while let Ok(choice) = rx.recv().await {
             let path = match choice {
                 Choice::New(format, files) => {
-                    cx.update(|cx| start(Start::New(format, files), cx));
+                    cx.update(|cx| start(Deck::blank(format), files, cx));
                     continue;
                 }
                 Choice::Open(path) => path,
             };
-            if cx.update(|cx| editor(cx).is_some()) {
-                cx.update(|cx| start(Start::Path(path), cx));
+            let shown = cx.update(|cx| {
+                let window = showing(&path, cx)?;
+                native::close();
+                window
+                    .update(cx, |_, window, _| window.activate_window())
+                    .ok()
+            });
+            if shown.is_some() {
                 continue;
             }
             let deck = cx
@@ -40,9 +68,11 @@ pub fn listen(rx: async_channel::Receiver<Choice>, cx: &mut App) {
                 .spawn(async move { Deck::open(&path) })
                 .await;
             cx.update(|cx| match deck {
-                Ok(deck) => start(Start::Deck(Box::new(deck)), cx),
+                Ok(deck) => start(deck, vec![], cx),
                 Err(e) => {
-                    show(cx);
+                    if editors(cx).is_empty() {
+                        show(cx);
+                    }
                     native::fail(&format!("{e:#}"));
                 }
             });
@@ -51,54 +81,56 @@ pub fn listen(rx: async_channel::Receiver<Choice>, cx: &mut App) {
     .detach();
 }
 
-enum Start {
-    New(Format, Vec<PathBuf>),
-    Path(PathBuf),
-    Deck(Box<Deck>),
+/// Opens an editor for a project, and puts `files` on its slides.
+fn start(mut deck: Deck, files: Vec<PathBuf>, cx: &mut App) {
+    native::close();
+    if deck.project.is_none() {
+        let names: Vec<_> = { editors(cx).into_iter() }
+            .filter_map(|w| w.read_with(cx, |s, _| s.deck.name.clone()).ok())
+            .collect();
+        deck.name = free_name(&deck.name, &names);
+    }
+    open_editor(Some(deck), cx, |s, window, cx| {
+        s.import_as_slides(files, window, cx);
+    });
 }
 
-/// Opens an editor, or uses the one there is once its changes are saved.
-fn start(what: Start, cx: &mut App) {
-    native::close();
-    let Some(editor) = editor(cx) else {
-        let (deck, files) = match what {
-            Start::New(format, files) => (Deck::blank(format), files),
-            Start::Deck(deck) => (*deck, vec![]),
-            Start::Path(_) => return,
-        };
-        return open_editor(Some(deck), cx, |s, window, cx| {
-            s.import_as_slides(files, window, cx);
-        });
-    };
-    editor
-        .update(cx, |s, window, cx| {
-            window.activate_window();
-            match what {
-                Start::New(format, files) => {
-                    s.confirm_unsaved(PendingAction::New(format, files), window, cx);
-                }
-                Start::Path(path) if s.deck.project == path.canonicalize().ok() => {}
-                Start::Path(path) => s.request_open_path(path, window, cx),
-                Start::Deck(deck) => {
-                    if let Some(path) = deck.project {
-                        s.request_open_path(path, window, cx);
-                    }
-                }
-            }
-        })
-        .ok();
+/// `name`, with a number if there's already a project called that.
+fn free_name(name: &str, taken: &[String]) -> String {
+    { std::iter::once(name.to_owned()).chain((2..).map(|n| format!("{name} {n}"))) }
+        .find(|name| !taken.contains(name))
+        .unwrap_or_default()
+}
+
+/// Asks for projects to open.
+pub fn browse(cx: &mut App) {
+    if cfg!(target_os = "macos") {
+        return native::browse();
+    }
+    let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: true,
+        prompt: Some("Open".into()),
+    });
+    cx.spawn(async move |cx| {
+        if let Ok(Ok(Some(paths))) = paths.await {
+            cx.update(|cx| paths.into_iter().for_each(|path| open(path, cx)));
+        }
+    })
+    .detach();
 }
 
 /// Shows the welcome window. Other platforms have none, so they start a blank project.
 pub fn show(cx: &mut App) {
     if cfg!(target_os = "macos") {
         native::show();
-    } else if editor(cx).is_none() {
+    } else if editors(cx).is_empty() {
         open_editor(Some(Deck::new()), cx, |_, _, _| {});
     }
 }
 
-pub use native::{browse, close, connect, recent, settings, shortcuts, start_with, system};
+pub use native::{close, connect, recent, recent_menu, settings, shortcuts, start_with, system};
 
 #[cfg(target_os = "macos")]
 mod native {
@@ -117,6 +149,7 @@ mod native {
         fn studio_welcome_browse(callback: extern "C" fn(*const c_char));
         fn studio_welcome_error(message: *const c_char);
         fn studio_recent(path: *const c_char);
+        fn studio_recent_menu(callback: extern "C" fn(*const c_char));
         fn studio_start_with(files: *const c_char, callback: extern "C" fn(*const c_char));
         fn studio_settings();
         fn studio_shortcuts();
@@ -164,6 +197,9 @@ mod native {
     pub fn browse() {
         unsafe { studio_welcome_browse(receive) }
     }
+    pub fn recent_menu() {
+        unsafe { studio_recent_menu(receive) }
+    }
     /// Chooses a new project in the format from Settings, made from the photos and videos in `files`.
     pub fn start_with(files: &[PathBuf]) {
         if let Ok(files) = CString::new(serde_json::json!(files).to_string()) {
@@ -204,6 +240,7 @@ mod native {
     pub fn show() {}
     pub fn close() {}
     pub fn browse() {}
+    pub fn recent_menu() {}
     pub fn start_with(_: &[std::path::PathBuf]) {}
     pub fn settings() {}
     pub fn shortcuts() {}
@@ -212,4 +249,16 @@ mod native {
         eprintln!("{message}");
     }
     pub fn recent(_: &std::path::Path) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_projects_get_different_names() {
+        let taken = ["Untitled".to_owned(), "Untitled 2".to_owned()];
+        assert_eq!(free_name("Untitled", &[]), "Untitled");
+        assert_eq!(free_name("Untitled", &taken), "Untitled 3");
+    }
 }

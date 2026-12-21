@@ -1,3 +1,4 @@
+mod autosave;
 mod backend;
 mod blends;
 #[cfg(not(target_os = "macos"))]
@@ -18,6 +19,8 @@ mod save;
 mod scene;
 mod text;
 mod welcome;
+#[cfg(test)]
+mod window_tests;
 
 use backend::Picture;
 use drag::{Drag, Handle};
@@ -45,6 +48,7 @@ actions!(
         OpenProject,
         Save,
         SaveCopy,
+        Revert,
         ImportPhoto,
         ExportPng,
         ExportSlide,
@@ -603,7 +607,7 @@ impl Studio {
         }
         self.dirty = true;
         cx.notify();
-        panels::canvas_menu(
+        self.panels.canvas_menu(
             &self.selection,
             f32::from(e.position.x),
             f32::from(e.position.y),
@@ -937,10 +941,10 @@ impl Studio {
         let (count, active) = (self.deck.slides.len(), self.active);
         let mut order: Vec<_> = (0..count).map(Some).collect();
         match name {
-            "open" => self.request_open(window, cx),
+            "open" => cx.defer(welcome::browse),
             "openPath" => {
                 if let Some(p) = c["path"].as_str() {
-                    self.request_open_path(PathBuf::from(p), window, cx);
+                    welcome::open(p.into(), cx);
                 }
             }
             "dropMedia" => self.drop_media(c),
@@ -951,13 +955,15 @@ impl Studio {
             "reorderLayers" => self.reorder_layers(c),
             "save" => self.save(window, cx),
             "saveCopy" => self.save_copy(cx),
-            "quit" => self.request_quit(window, cx),
+            "quit" => cx.defer(save::quit),
+            "versions" => self.request_version(None, window, cx),
+            "revert" => self.request_version(c["date"].as_f64(), window, cx),
             "close" => {
                 if self.request_close(window, cx) {
                     window.remove_window();
                 }
             }
-            "import" => self.pick(false, window, cx),
+            "import" => self.pick(window, cx),
             "export" => self.export_panel(false, cx),
             "exportSlide" => self.export_panel(true, cx),
             "share" => self.share(cx),
@@ -1047,11 +1053,11 @@ impl Studio {
             }
             "phonePreview" => {
                 #[cfg(target_os = "macos")]
-                panels::phone_preview(false);
+                self.panels.phone_preview(false);
             }
             "fullScreenPreview" => {
                 #[cfg(target_os = "macos")]
-                panels::phone_preview(true);
+                self.panels.phone_preview(true);
             }
             "slide" => self.go(number.max(0.) as usize),
             "select" => {
@@ -1142,19 +1148,19 @@ impl Studio {
         cx.notify();
     }
 
-    fn pick(&mut self, project: bool, window: &Window, cx: &mut Context<Self>) {
+    fn pick(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
-            directories: project && !cfg!(target_os = "macos"),
-            multiple: !project,
-            prompt: Some(if project { "Open" } else { "Import" }.into()),
+            directories: false,
+            multiple: true,
+            prompt: Some("Import".into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await {
-                this.update_in(cx, |s, window, cx| s.load(paths, project, window, cx))
+                this.update_in(cx, |s, window, cx| s.load(paths, false, window, cx))
                     .ok();
             }
         })
@@ -1270,7 +1276,11 @@ impl Studio {
         self.sync_window_edited(window);
         self.frames.reset(window);
         if let Some(path) = &deck.project {
-            welcome::recent(path);
+            if self.adopt_scratch(path) {
+                self.save.saved_state_id = None;
+            } else {
+                welcome::recent(path);
+            }
         }
         self.deck = deck;
         self.links.reset();
@@ -1301,9 +1311,9 @@ impl Studio {
             match save::project_snapshot_json(&self.deck) {
                 Ok(snapshot) => {
                     if single_slide {
-                        panels::export_slide(&snapshot, self.active);
+                        self.panels.export_slide(&snapshot, self.active);
                     } else {
-                        panels::export_carousel(&snapshot, self.active);
+                        self.panels.export_carousel(&snapshot, self.active);
                     }
                 }
                 Err(e) => {
@@ -1326,7 +1336,7 @@ impl Studio {
                 return;
             }
             match save::project_snapshot_json(&self.deck) {
-                Ok(snapshot) => panels::share_carousel(&snapshot),
+                Ok(snapshot) => self.panels.share_carousel(&snapshot),
                 Err(e) => {
                     self.say(format!("Sharing failed. {e:#}"));
                     cx.notify();
@@ -1875,6 +1885,7 @@ impl Render for Studio {
         frames::refresh(self, window, cx, false);
         frames::animate(self, window, cx);
         self.sync_window_edited(window);
+        self.watch(window, cx);
         #[cfg(target_os = "macos")]
         panels::sync(self, window, cx);
 
@@ -1987,7 +1998,7 @@ impl Render for Studio {
             }));
         let root = commands!(root,
             Quit => "quit", CloseWindow => "close", OpenProject => "open",
-            Save => "save", SaveCopy => "saveCopy", ImportPhoto => "import",
+            Save => "save", SaveCopy => "saveCopy", Revert => "versions", ImportPhoto => "import",
             ExportPng => "export", ExportSlide => "exportSlide", ShareCarousel => "share",
             Undo => "undo", Redo => "redo", Play => "play", Blend => "blend",
             AdjustCrop => "crop",
@@ -2006,9 +2017,10 @@ impl Render for Studio {
                 }))
             })
             .when(self.selection.len() == 1 && self.trimming.is_none(), |d| {
-                d.on_action(cx.listener(|_, _: &RenameLayer, _, _| {
+                d.on_action(cx.listener(|s, _: &RenameLayer, _, _| {
                     #[cfg(target_os = "macos")]
-                    panels::show("rename");
+                    s.panels.show("rename");
+                    let _ = s;
                 }))
             })
             .when(self.text_selected() && self.trimming.is_none(), |d| {
@@ -2028,7 +2040,7 @@ impl Render for Studio {
             .on_action(cx.listener(|s, a: &Show, _, _| {
                 if s.trimming.is_none() {
                     #[cfg(target_os = "macos")]
-                    panels::show(a.0);
+                    s.panels.show(a.0);
                     let _ = a;
                 }
             }))
@@ -2165,7 +2177,7 @@ impl Render for Studio {
                     } else if l.kind.media() {
                         // Clicking a photo in the library fills the empty frame.
                         #[cfg(target_os = "macos")]
-                        panels::show("media");
+                        s.panels.show("media");
                     }
                 }
             }))
@@ -2351,7 +2363,17 @@ fn open_editor(
     cx: &mut App,
     ready: impl FnOnce(&mut Studio, &mut Window, &mut Context<Studio>) + 'static,
 ) {
-    let bounds = Bounds::centered(None, size(px(1440.), px(920.)), cx);
+    let mut bounds = Bounds::centered(None, size(px(1440.), px(920.)), cx);
+    // Each window is a step down and right of the one before, while there's room.
+    let before = welcome::editors(cx)
+        .last()
+        .and_then(|w| w.update(cx, |_, window, _| window.bounds().origin).ok());
+    if let (Some(before), Some(display)) = (before, cx.primary_display()) {
+        let next = Bounds::new(before + point(px(26.), px(26.)), bounds.size);
+        if next.is_contained_within(&display.bounds()) {
+            bounds = next;
+        }
+    }
     cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -2406,9 +2428,10 @@ fn open_editor(
                     message: String::new(),
                     busy: false,
                 };
-                let entity = cx.entity();
+                let entity = cx.weak_entity();
                 window.on_window_should_close(cx, move |window, cx| {
-                    entity.update(cx, |s: &mut Studio, cx| s.request_close(window, cx))
+                    let close = entity.update(cx, |s: &mut Studio, cx| s.request_close(window, cx));
+                    close.unwrap_or(true)
                 });
                 // A drive may be back, an original put back, or Photos access granted.
                 cx.observe_window_activation(window, |s: &mut Studio, window, cx| {
@@ -2456,10 +2479,12 @@ fn main() -> anyhow::Result<()> {
         // Scripted runs aren't projects the user opened.
         // SAFETY: Nothing else reads the environment yet: no other thread uses it.
         unsafe { std::env::set_var("SCRL_RECENTS", "") };
+        autosave::turn_off();
     }
     let app = gpui_platform::application();
     let (tx, rx) = async_channel::unbounded();
     welcome::connect(tx.clone());
+    let opened = tx.clone();
     app.on_open_urls(move |urls| {
         let mut files = vec![];
         for url in urls {
@@ -2484,21 +2509,14 @@ fn main() -> anyhow::Result<()> {
         }
     });
     app.run(move |cx| {
+        cx.set_global(welcome::Choices(opened));
         cx.on_action(|_: &Quit, cx| {
-            if let Some(win) = cx
-                .windows()
-                .into_iter()
-                .find_map(|w| w.downcast::<Studio>())
-            {
-                let _ = win.update(cx, |s, window, cx| s.request_quit(window, cx));
-            } else {
-                cx.quit();
-            }
+            save::quit(cx);
         });
         cx.on_action(|_: &NewProject, cx| welcome::show(cx));
         cx.on_action(|_: &Welcome, cx| welcome::show(cx));
         // The editor handles these itself while it's in front.
-        cx.on_action(|_: &OpenProject, _| welcome::browse());
+        cx.on_action(|_: &OpenProject, cx| welcome::browse(cx));
         cx.on_action(|_: &CloseWindow, _| welcome::close());
         cx.on_action(|_: &Settings, _| welcome::settings());
         cx.on_action(|_: &Shortcuts, _| welcome::shortcuts());
@@ -2606,8 +2624,11 @@ fn main() -> anyhow::Result<()> {
             Menu::new("File").items([
                 MenuItem::action("New Project…", NewProject),
                 MenuItem::action("Open…", OpenProject),
+                // Filled when it opens.
+                MenuItem::Submenu(Menu::new("Open Recent")),
                 MenuItem::action("Save", Save),
                 MenuItem::action("Save a Copy…", SaveCopy),
+                MenuItem::action("Revert To…", Revert),
                 MenuItem::action("Close", CloseWindow),
                 MenuItem::action("Import Media…", ImportPhoto),
                 MenuItem::action("Export Carousel…", ExportPng),
@@ -2738,6 +2759,7 @@ fn main() -> anyhow::Result<()> {
                 MenuItem::action("Welcome to Open-SCRL", Welcome),
             ]),
         ]);
+        welcome::recent_menu();
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 // Like Xcode and Keynote: closing the last project brings back the welcome window.
@@ -2749,12 +2771,13 @@ fn main() -> anyhow::Result<()> {
             }
         })
         .detach();
-        if args.is_empty() && preload.is_none() && script.is_none() {
+        let recovered = autosave::recover(cx);
+        if recovered == 0 && args.is_empty() && preload.is_none() && script.is_none() {
             // Finder may have opened the app with a project, which is then waiting in `rx`.
             if rx.is_empty() {
                 welcome::show(cx);
             }
-        } else {
+        } else if !args.is_empty() || preload.is_some() {
             open_editor(None, cx, move |s, window, cx| {
                 if let Some(rx) = preload {
                     match rx.try_recv() {

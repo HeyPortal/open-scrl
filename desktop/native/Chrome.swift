@@ -156,7 +156,6 @@ private struct StudioUpdate: Decodable {
 /// The selected layer's position, size and angle. Separate properties ensure SwiftUI only re-evaluates the tiny leaf view showing each number,
 /// never the inspector Form, filmstrip, sidebar or toolbar.
 @MainActor @Observable final class StudioLiveGeometry {
-    static let shared = StudioLiveGeometry()
     var x: Double = 0
     var y: Double = 0
     var width: Double = 0
@@ -188,7 +187,11 @@ enum StudioSidebarTab: String, CaseIterable, Identifiable {
 }
 
 @MainActor @Observable final class StudioModel {
-    static let shared = StudioModel()
+    /// The model of every open editor window, by the number Rust gave it.
+    private(set) static var open: [UInt64: StudioModel] = [:]
+    let id: UInt64
+    let live = StudioLiveGeometry()
+    @ObservationIgnored private(set) lazy var export = StudioExportController(self)
     var state = StudioState()
     var zoom = 1.0
     var layers: [StudioState.LayerInfo] = []
@@ -203,6 +206,8 @@ enum StudioSidebarTab: String, CaseIterable, Identifiable {
     var renameRequest: String?
     /// The command palette, while it's open.
     var palette: StudioPalette?
+    /// Earlier versions of the project, while they're being shown.
+    var versions: [StudioVersion]?
     /// The toolbar's Share button, which the share menu opens from.
     @ObservationIgnored weak var shareAnchor: NSView?
     /// The selected photo frame, which clicking media fills. Kept apart from the layers so the
@@ -225,7 +230,13 @@ enum StudioSidebarTab: String, CaseIterable, Identifiable {
     @ObservationIgnored var canvas = CGRect.zero
     @ObservationIgnored var floating: [String: CGRect] = [:]
     @ObservationIgnored var reported: [CGFloat] = []
-    @ObservationIgnored var callback: (@convention(c) (UnsafePointer<CChar>) -> Void)?
+    @ObservationIgnored var callback: (@convention(c) (UInt64, UnsafePointer<CChar>) -> Void)?
+    /// Where files being dragged over the canvas were last.
+    @ObservationIgnored var hoverPoint: CGPoint?
+    /// The General settings Rust was last told.
+    @ObservationIgnored var preferences: [String: Bool] = [:]
+    @ObservationIgnored weak var preview: StudioPhonePreviewWindow?
+    @ObservationIgnored private var closing: Any?
     /// Text on the canvas is being typed, so keys are for it.
     @ObservationIgnored var typing = false
     @ObservationIgnored weak var window: NSWindow?
@@ -233,6 +244,37 @@ enum StudioSidebarTab: String, CaseIterable, Identifiable {
     @ObservationIgnored var keys: Any?
     /// GPUI's own view, which handles the editor's keys.
     @ObservationIgnored weak var editor: NSView?
+
+    private init(_ id: UInt64) { self.id = id }
+
+    /// Starts keeping what one window shows.
+    static func make(_ id: UInt64) { open[id] = StudioModel(id) }
+
+    /// The model of the window GPUI's view is in.
+    static func of(_ canvas: NSView) -> StudioModel? { open.values.first { $0.editor === canvas } }
+
+    func attach(to window: NSWindow, canvas: NSView, _ callback: @escaping @convention(c) (UInt64, UnsafePointer<CChar>) -> Void) {
+        (self.window, editor, self.callback) = (window, canvas, callback)
+        keys = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .smartMagnify]) { [weak self] event in
+            MainActor.assumeIsolated { self?.take(event) ?? event }
+        }
+        closing = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.close() }
+        }
+    }
+
+    /// Lets go of everything the window had. Changes that weren't kept go with it, so they don't hold up quitting.
+    func close() {
+        guard Self.open.removeValue(forKey: id) != nil else { return }
+        preview?.close()
+        palette = nil
+        callback = nil
+        if let keys { NSEvent.removeMonitor(keys) }
+        if let closing { NotificationCenter.default.removeObserver(closing) }
+        (keys, closing) = (nil, nil)
+        ThumbnailStore.shared.setPaused(false, for: id)
+        if Self.open.isEmpty { StudioRenderer.forget() }
+    }
 
     var selectedLayer: StudioState.LayerInfo? { layers.first { $0.id == state.selected } }
     var trimmingLayer: StudioState.LayerInfo? {
@@ -306,7 +348,7 @@ enum StudioSidebarTab: String, CaseIterable, Identifiable {
         message["command"] = command
         guard JSONSerialization.isValidJSONObject(message),
               let data = try? JSONSerialization.data(withJSONObject: message) else { return }
-        String(decoding: data, as: UTF8.self).withCString { callback?($0) }
+        String(decoding: data, as: UTF8.self).withCString { callback?(id, $0) }
         if !["insets", "dropHover", "dropExit", "dismiss", "beginTrim", "preferences", "editText"].contains(command), !isEditingText { focusEditor() }
     }
 
@@ -335,6 +377,11 @@ enum StudioSidebarTab: String, CaseIterable, Identifiable {
 
     func applyGrid(_ template: GridTemplate) {
         send("applyGrid", ["template": template.id, "gap": gridGap, "margin": gridMargin, "linked": gridLinked])
+    }
+
+    /// Whether a point, in window points from the top left, is on the canvas and not on a panel over it.
+    func overCanvas(_ p: CGPoint) -> Bool {
+        canvas.contains(p) && !floating.values.contains { $0.contains(p) }
     }
 
     func reportInsets() {
@@ -393,10 +440,10 @@ private struct StudioRoot: View {
         .navigationTitle(model.state.name)
         .navigationSubtitle("\(model.state.format) · \(model.slides.count) slide\(model.slides.count == 1 ? "" : "s")")
         .sheet(isPresented: Binding(
-            get: { StudioExportController.shared.state != nil },
-            set: { if !$0 { StudioExportController.shared.cancel() } }
+            get: { model.export.state != nil },
+            set: { if !$0 { model.export.cancel() } }
         )) {
-            StudioExportProgressSheet(controller: StudioExportController.shared)
+            StudioExportProgressSheet(controller: model.export)
         }
         .sheet(item: Binding(
             get: { model.trimmingLayer },
@@ -404,6 +451,10 @@ private struct StudioRoot: View {
         )) { layer in
             TrimSheet(model: model, layer: layer)
         }
+        .sheet(isPresented: Binding(get: { model.versions != nil }, set: { if !$0 { model.versions = nil } })) {
+            VersionsSheet(model: model, versions: model.versions ?? [])
+        }
+        .environment(model)
     }
 }
 
@@ -429,7 +480,7 @@ private struct StudioFilmstripContainer: View {
 private struct StudioBannerContainer: View {
     var model: StudioModel
     var body: some View {
-        let export = StudioExportController.shared
+        let export = model.export
         VStack(spacing: 8) {
             if let notice = export.notice {
                 StudioBanner(
@@ -469,7 +520,7 @@ private struct StudioBannerContainer: View {
 /// Panels over the GPUI canvas. Mouse events nothing here covers fall through to it.
 private final class StudioHost: NSHostingView<StudioRoot> {
     override func hitTest(_ point: NSPoint) -> NSView? {
-        let model = StudioModel.shared
+        let model = rootView.model
         let p = CGPoint(x: point.x, y: (superview?.bounds.height ?? bounds.height) - point.y)
         // The palette covers everything, so a click anywhere else closes it.
         if model.palette != nil { return super.hitTest(point) }
@@ -497,7 +548,8 @@ private final class StudioHost: NSHostingView<StudioRoot> {
 /// Configures window appearance and canvas color space right at window creation so attaching
 /// SwiftUI panels later doesn't trigger a full window re-theme or titlebar relayout.
 @MainActor @_cdecl("studio_prepare_window")
-public func studioPrepareWindow(_ view: UnsafeMutableRawPointer) {
+public func studioPrepareWindow(_ id: UInt64, _ view: UnsafeMutableRawPointer) {
+    StudioModel.make(id)
     let canvas = Unmanaged<NSView>.fromOpaque(view).takeUnretainedValue()
     (canvas.layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
     guard let window = canvas.window else { return }
@@ -509,45 +561,27 @@ public func studioPrepareWindow(_ view: UnsafeMutableRawPointer) {
 /// Pauses or resumes panel thumbnail queues so panels can attach populated without competing
 /// with the first slide's sharp decode.
 @MainActor @_cdecl("studio_thumbnails")
-public func studioThumbnails(_ enabled: Bool) {
-    ThumbnailStore.shared.setPaused(!enabled)
+public func studioThumbnails(_ id: UInt64, _ enabled: Bool) {
+    ThumbnailStore.shared.setPaused(!enabled, for: id)
 }
 
-/// Adds the panels to GPUI's window. `callback` receives each command as JSON, on the main thread.
+/// The window closed, or never got as far as showing its panels.
+@MainActor @_cdecl("studio_detach")
+public func studioDetach(_ id: UInt64) { StudioModel.open[id]?.close() }
+
+/// Adds the panels to GPUI's window. `callback` receives the window and each command as JSON, on the main thread.
 @MainActor @_cdecl("studio_attach")
-public func studioAttach(_ view: UnsafeMutableRawPointer, _ callback: @convention(c) (UnsafePointer<CChar>) -> Void) {
+public func studioAttach(_ id: UInt64, _ view: UnsafeMutableRawPointer, _ callback: @convention(c) (UInt64, UnsafePointer<CChar>) -> Void) {
     let canvas = Unmanaged<NSView>.fromOpaque(view).takeUnretainedValue()
-    guard let window = canvas.window, let content = window.contentView else { return }
-    let model = StudioModel.shared
+    guard let model = StudioModel.open[id], let window = canvas.window, let content = window.contentView else { return }
     Preferences.register()
-    model.callback = callback
-    model.window = window
-    model.editor = canvas
+    model.attach(to: window, canvas: canvas, callback)
     // The canvas holds sRGB values. Saying so makes it match the exports on every display.
     (canvas.layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
-    // What the last window's panels reported doesn't hold for this one.
-    model.reported = []
-    model.floating = [:]
-    if let keys = model.keys { NSEvent.removeMonitor(keys) }
-    model.palette = nil
-    model.keys = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .smartMagnify]) { [weak window] event in
-        guard let window else { return event }
-        if event.type == .smartMagnify {
-            if event.window === window { MainActor.assumeIsolated { toggleZoom(event) } }
-            return event
-        }
-        if event.window === window {
-            return MainActor.assumeIsolated({ handle(event) }) ? nil : event
-        }
-        if let sheet = window.attachedSheet, event.window === sheet {
-            return MainActor.assumeIsolated({ handleSheetKey(event, sheet: sheet) }) ? nil : event
-        }
-        return event
-    }
     if window.titleVisibility != .visible { window.titleVisibility = .visible }
     if window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = false }
     if window.appearance?.name != .darkAqua { window.appearance = NSAppearance(named: .darkAqua) }
-    CanvasDropHandler.shared.install(on: canvas)
+    CanvasDropHandler.install(on: canvas)
     let host = StudioHost(rootView: StudioRoot(model: model))
     host.sceneBridgingOptions = [.toolbars, .title]
     host.sizingOptions = []
@@ -555,42 +589,45 @@ public func studioAttach(_ view: UnsafeMutableRawPointer, _ callback: @conventio
     host.autoresizingMask = [.width, .height]
     content.addSubview(host)
     studioInstallQuitGuard()
-    PreferenceSync.start()
+    PreferenceSync.start(model)
     ExportActivity.shared.configureNotifications()
-    NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
-        MainActor.assumeIsolated {
-            StudioPhonePreviewWindow.closeOpen()
-            // Changes that weren't kept went with the window, so they mustn't hold up quitting.
-            model.state.edited = false
-            model.typing = false
-            model.palette = nil
+}
+
+private extension StudioModel {
+    /// Handles an event meant for this window or its sheet, or gives it back for the app to handle.
+    func take(_ event: NSEvent) -> NSEvent? {
+        guard let window else { return event }
+        if event.type == .smartMagnify {
+            if event.window === window { toggleZoom(event) }
+            return event
         }
+        if event.window === window { return handle(event) ? nil : event }
+        if let sheet = window.attachedSheet, event.window === sheet { return handleSheetKey(event, sheet: sheet, trimming: state.trimming != nil) ? nil : event }
+        return event
     }
-}
 
-/// A two-finger double-tap on the canvas, which GPUI doesn't report.
-@MainActor private func toggleZoom(_ event: NSEvent) {
-    let model = StudioModel.shared
-    guard model.palette == nil, let height = model.window?.contentView?.bounds.height else { return }
-    let p = CGPoint(x: event.locationInWindow.x, y: height - event.locationInWindow.y)
-    guard model.canvas.contains(p), !model.floating.values.contains(where: { $0.contains(p) }) else { return }
-    model.send("zoomToggle", ["x": p.x, "y": p.y])
-}
-
-/// Runs before menus see a key. They include bare keys such as Delete, which belong to a text
-/// field while one is being edited.
-@MainActor private func handle(_ event: NSEvent) -> Bool {
-    let model = StudioModel.shared
-    let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-    if model.typing, let editor = model.editor, model.window?.firstResponder === editor {
-        guard !flags.contains(.command) else { return false }
-        editor.keyDown(with: event)
-        return true
+    /// A two-finger double-tap on the canvas, which GPUI doesn't report.
+    func toggleZoom(_ event: NSEvent) {
+        guard palette == nil, let height = window?.contentView?.bounds.height else { return }
+        let p = CGPoint(x: event.locationInWindow.x, y: height - event.locationInWindow.y)
+        guard overCanvas(p) else { return }
+        send("zoomToggle", ["x": p.x, "y": p.y])
     }
-    let text = model.window?.firstResponder as? NSText
-    if let palette = model.palette, flags.isEmpty, (text as? NSTextView)?.hasMarkedText() != true, palette.take(event) { return true }
-    guard let text else { return false }
-    return studioTextKey(event, in: text)
+
+    /// Runs before menus see a key. They include bare keys such as Delete, which belong to a text
+    /// field while one is being edited.
+    func handle(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if typing, let editor, window?.firstResponder === editor {
+            guard !flags.contains(.command) else { return false }
+            editor.keyDown(with: event)
+            return true
+        }
+        let text = window?.firstResponder as? NSText
+        if let palette, flags.isEmpty, (text as? NSTextView)?.hasMarkedText() != true, palette.take(event) { return true }
+        guard let text else { return false }
+        return studioTextKey(event, in: text)
+    }
 }
 
 /// Gives a text field its keys before menus see them.
@@ -617,7 +654,7 @@ public func studioAttach(_ view: UnsafeMutableRawPointer, _ callback: @conventio
 
 /// Keeps text-field shortcuts in an attached sheet, and blocks canvas shortcuts like Cmd-Z or
 /// Delete from leaking to the main menu while the trimmer is open.
-@MainActor private func handleSheetKey(_ event: NSEvent, sheet: NSWindow) -> Bool {
+@MainActor private func handleSheetKey(_ event: NSEvent, sheet: NSWindow, trimming: Bool) -> Bool {
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     let key = event.charactersIgnoringModifiers?.lowercased()
     if sheet.firstResponder is NSText {
@@ -635,7 +672,7 @@ public func studioAttach(_ view: UnsafeMutableRawPointer, _ callback: @conventio
         NSApp.sendAction(action, to: nil, from: nil)
         return true
     }
-    guard StudioModel.shared.state.trimming != nil else { return false }
+    guard trimming else { return false }
     if (key == "z" && (flags == .command || flags == [.command, .shift]))
         || (flags.isEmpty && (event.keyCode == 51 || event.keyCode == 117)) {
         return true
@@ -644,14 +681,14 @@ public func studioAttach(_ view: UnsafeMutableRawPointer, _ callback: @conventio
 }
 
 @MainActor @_cdecl("studio_focus_canvas")
-public func studioFocusCanvas() { StudioModel.shared.focusEditor() }
+public func studioFocusCanvas(_ id: UInt64) { StudioModel.open[id]?.focusEditor() }
 
 @MainActor @_cdecl("studio_typing")
-public func studioTyping(_ on: Bool) { StudioModel.shared.typing = on }
+public func studioTyping(_ id: UInt64, _ on: Bool) { StudioModel.open[id]?.typing = on }
 
 @MainActor @_cdecl("studio_update")
-public func studioUpdate(_ json: UnsafePointer<UInt8>, _ length: Int) {
-    let model = StudioModel.shared
+public func studioUpdate(_ id: UInt64, _ json: UnsafePointer<UInt8>, _ length: Int) {
+    guard let model = StudioModel.open[id] else { return }
     do {
         let update = try JSONDecoder().decode(StudioUpdate.self, from: Data(bytes: json, count: length))
         if let layers = update.layers, layers != model.layers { model.layers = layers }
@@ -661,7 +698,7 @@ public func studioUpdate(_ json: UnsafePointer<UInt8>, _ length: Int) {
         // Reset live geometry to the committed values from Rust.
         if let selected = update.state.selected,
            let layer = model.layers.first(where: { $0.id == selected }) {
-            StudioLiveGeometry.shared.update(
+            model.live.update(
                 x: layer.x, y: layer.y, width: layer.width, height: layer.height, rotation: layer.rotation
             )
         }
@@ -669,26 +706,28 @@ public func studioUpdate(_ json: UnsafePointer<UInt8>, _ length: Int) {
 }
 
 @MainActor @_cdecl("studio_slides")
-public func studioSlides(_ json: UnsafePointer<UInt8>, _ length: Int) {
+public func studioSlides(_ id: UInt64, _ json: UnsafePointer<UInt8>, _ length: Int) {
+    guard let model = StudioModel.open[id] else { return }
     do {
         let slides = try JSONDecoder().decode([StudioState.SlideInfo].self, from: Data(bytes: json, count: length))
-        if slides != StudioModel.shared.slides { StudioModel.shared.slides = slides }
+        if slides != model.slides { model.slides = slides }
     } catch { NSLog("Studio slides: %@", String(describing: error)) }
 }
 
 @MainActor @_cdecl("studio_media")
-public func studioMedia(_ json: UnsafePointer<UInt8>, _ length: Int) {
+public func studioMedia(_ id: UInt64, _ json: UnsafePointer<UInt8>, _ length: Int) {
+    guard let model = StudioModel.open[id] else { return }
     do {
         let media = try JSONDecoder().decode([StudioState.MediaInfo].self, from: Data(bytes: json, count: length))
-        if media != StudioModel.shared.media { StudioModel.shared.media = media }
+        if media != model.media { model.media = media }
     } catch { NSLog("Studio media: %@", String(describing: error)) }
 }
 
 /// Saves the app's own window, panels included, for automated checks.
 @MainActor @_cdecl("studio_snapshot")
-public func studioSnapshot(_ path: UnsafePointer<CChar>) -> Bool {
+public func studioSnapshot(_ id: UInt64, _ path: UnsafePointer<CChar>) -> Bool {
     typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-    guard let window = StudioModel.shared.window,
+    guard let window = StudioModel.open[id]?.window,
           let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
           let image = unsafeBitCast(symbol, to: Capture.self)(.null, 1 << 3, UInt32(window.windowNumber), 1)?.takeRetainedValue(),
           let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return false }

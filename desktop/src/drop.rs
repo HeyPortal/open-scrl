@@ -277,11 +277,9 @@ impl Studio {
         if self.busy || paths.is_empty() {
             return;
         }
-        // Dropping an .openscrl project opens it (with unsaved-changes confirmation).
+        // Dropping an .openscrl project opens it in a window of its own.
         if paths.len() == 1 && paths[0].join("project.json").is_file() {
-            // Defer through request_open_path via command so we have &mut Window when needed.
-            self.say("Use File ▸ Open… to open another project");
-            return cx.notify();
+            return crate::welcome::open(paths[0].clone(), cx);
         }
         let canvas_pt = self.to_canvas(position);
         let tol = 3. / self.zoom;

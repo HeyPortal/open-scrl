@@ -726,7 +726,7 @@ impl Studio {
             moved: Instant::now(),
         });
         self.measure_typing();
-        keys_to_canvas(true);
+        self.keys_to_canvas(true);
         self.dirty = true;
         cx.notify();
         cx.spawn(async move |view, cx| {
@@ -752,7 +752,7 @@ impl Studio {
     /// Ends typing. All of it becomes one undo step, and an empty box goes away.
     pub(crate) fn stop_typing(&mut self) {
         let Some(t) = self.typing.take() else { return };
-        keys_to_canvas(false);
+        self.keys_to_canvas(false);
         self.dirty = true;
         let Some(i) = self.deck.layers.iter().position(|l| l.id == t.id) else {
             return;
@@ -922,12 +922,14 @@ impl Studio {
     }
 }
 
-/// Menus see keys first and some shortcuts are bare keys, so the window has to know that
-/// these are for the text.
-fn keys_to_canvas(typing: bool) {
-    #[cfg(target_os = "macos")]
-    crate::panels::typing(typing);
-    let _ = typing;
+impl Studio {
+    /// Menus see keys first and some shortcuts are bare keys, so the window has to know that
+    /// these are for the text.
+    fn keys_to_canvas(&self, typing: bool) {
+        #[cfg(target_os = "macos")]
+        self.panels.typing(typing);
+        let _ = typing;
+    }
 }
 
 /// Typing, dictation, emoji and input methods reach the text through these.
