@@ -5,6 +5,8 @@ import { useEditorView } from '@/editor/viewStore';
 import { currentSelection, enteredGroupId, selectParent } from '@/editor/selectionActions';
 import { expandToGroups, groupMemberIds, selectionUnits } from '@/core/document/selectors';
 import type { AlignEdge, DistributeAxis } from '@/core/document/geometry';
+import { useAssets } from '@/store/assets';
+import { getMediaKind } from '@/lib/media';
 import { useToasts } from '@/store/toasts';
 import { GRID_TEMPLATES } from '@/lib/grids';
 import type { Layer } from '@/types';
@@ -63,6 +65,13 @@ const selection = () => currentSelection(doc().doc);
 const selectedLayers = (): Layer[] => selection().map((id) => doc().doc.layers[id]);
 const hasLayer = () => selection().length > 0;
 const hasUnlockedLayer = () => selectedLayers().some((l) => !l.locked);
+/** The selected layer when it's a single video. */
+export const selectedVideo = () => {
+  const [layer, ...others] = selectedLayers();
+  if (others.length || layer?.kind !== 'image') return null;
+  const asset = useAssets.getState().assets.find((item) => item.id === layer.assetId);
+  return asset && getMediaKind(asset) === 'video' ? layer : null;
+};
 const unitCount = () => selectionUnits(doc().doc, selection()).length;
 /** Grouping needs two or more layers that aren't already exactly one group. */
 const canGroup = () => {
@@ -138,6 +147,7 @@ export function buildActions(): Action[] {
       if (frame) doc().assignPhoto(frame.id, null);
     } },
     { id: 'delete-layer', label: 'Delete', group: 'Edit', keys: [{ key: 'Delete' }, { key: 'Backspace' }], keywords: 'remove layer', enabled: hasLayer, run: () => doc().deleteLayers(selection()) },
+    { id: 'trim-video', label: 'Trim video…', group: 'Edit', keywords: 'clip cut shorten length mp4 start end', enabled: () => !!selectedVideo(), run: () => session().setOverlay('trim') },
     { id: 'toggle-lock', label: 'Lock / unlock', group: 'Edit', keywords: 'layer', enabled: hasLayer, run: () => toggleAll('locked') },
     { id: 'toggle-visible', label: 'Show / hide', group: 'Edit', keywords: 'layer', enabled: hasLayer, run: () => toggleAll('visible') },
     { id: 'deselect', label: 'Deselect', group: 'Edit', keys: [{ key: 'Escape' }], hidden: true, enabled: hasLayer, run: selectParent },

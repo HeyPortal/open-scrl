@@ -9,6 +9,7 @@ const commandFeedback: Record<string, MobileFeedback> = {
   'Add slide': 'confirm', 'Duplicate slide': 'confirm', 'Move slide': 'confirm', 'Delete slide': 'delete',
   'Add photo': 'confirm', 'Replace photo': 'confirm', 'Fill photo frame': 'confirm', 'Place photos': 'confirm',
   'Clear photo': 'delete', 'Shuffle photos': 'confirm', 'Swap photos': 'confirm', 'Move photo': 'confirm',
+  'Trim video': 'confirm', 'Remove trim': 'confirm',
   'Add text': 'confirm', 'Add shape': 'confirm', 'Apply grid': 'confirm',
   'Duplicate layers': 'confirm', 'Delete layers': 'delete', 'Group layers': 'confirm', 'Ungroup layers': 'confirm',
   'Align layers': 'confirm', 'Distribute layers': 'confirm', 'Reorder layers': 'confirm',

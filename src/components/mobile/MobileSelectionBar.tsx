@@ -19,6 +19,7 @@ import {
   MoreHorizontal,
   Palette,
   Replace,
+  Scissors,
   SlidersHorizontal,
   Square,
   Trash2,
@@ -214,6 +215,7 @@ export function MobileSelectionBar({ onEdit, onReplacePhoto, onLayers }: { onLay
   ];
   const align = ALIGN_BUTTONS.map(({ edge, Icon }) => command(ALIGN_LABELS[edge], Icon, ALIGN_ACTIONS[edge], { disabled: !canAlign }));
   const items: MoreItem[] = [
+    ...(can('trim-video') ? [command('Trim video', Scissors, 'trim-video')] : []),
     ...(photo?.assetId ? [command('Clear photo', Eraser, 'clear-photo')] : []),
     command(allLocked ? 'Unlock' : 'Lock', allLocked ? LockOpen : Lock, 'toggle-lock'),
     command(allVisible ? 'Hide' : 'Show', allVisible ? EyeOff : Eye, 'toggle-visible'),

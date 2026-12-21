@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { newDocument, useDocumentStore } from '@/editor/documentStore';
 import { useEditorSession } from '@/editor/sessionStore';
-import type { ImageLayer, Layer, ShapeLayer, TextLayer } from '@/types';
+import { useAssets } from '@/store/assets';
+import type { AssetMeta, ImageLayer, Layer, ShapeLayer, TextLayer } from '@/types';
 import { GRID_TEMPLATES } from '@/lib/grids';
 import { Inspector } from '@/components/Inspector';
 import { MobileInspector } from './MobileInspector';
@@ -78,6 +79,21 @@ describe('MobileInspector', () => {
     expect(sections({ ...photo, assetId: 'filled' })).toEqual([['Crop', ['Crop']], ['Shape', ['Shape']], ['Effects', ['Border', 'Shadow']], ['Layout', ['Position & size', 'Arrange']]]);
     expect(sections(title)).toEqual([['Text', ['Content', 'Typography', 'Spacing']], ['Color', ['Fill']], ['Effects', ['Outline', 'Highlight', 'Shadow']], ['Layout', ['Position & size', 'Arrange']]]);
     expect(sections(shape)).toEqual([['Style', ['Rectangle']], ['Effects', ['Shadow']], ['Layout', ['Position & size', 'Arrange']]]);
+  });
+
+  it('shows a video’s clip in the Crop tab, with the way into the trimmer', () => {
+    useAssets.setState({ assets: [{ id: 'video', name: 'clip.mp4', mediaKind: 'video', duration: 12 } as AssetMeta] });
+    select({ ...photo, assetId: 'video', trim: { start: 5, end: 8 } });
+    render(<MobileInspector />);
+    expect(headings()).toEqual(['Crop', 'Clip']);
+    fireEvent.click(screen.getByRole('button', { name: 'Trim video…' }));
+    expect(useEditorSession.getState().overlay).toBe('trim');
+    fireEvent.click(screen.getByRole('button', { name: 'Use full video' }));
+    expect(useDocumentStore.getState().doc.layers.p).not.toHaveProperty('trim');
+    openTab('Effects');
+    expect(headings()).not.toContain('Clip');
+    useEditorSession.getState().setOverlay(null);
+    useAssets.setState({ assets: [] });
   });
 
   it('keeps a shared tab open when another kind of layer is picked', () => {

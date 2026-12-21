@@ -1,6 +1,6 @@
 import { applyPatches, enablePatches, produce, produceWithPatches, type Patch, type Draft } from 'immer';
 import { create } from 'zustand';
-import type { AssetMeta, Background, Bounds, Format, ImageLayer, Layer, ProjectDocumentV2, ShapeLayer, SlideRecord, TextLayer } from '@/types';
+import type { AssetMeta, Background, Bounds, Format, ImageLayer, Layer, ProjectDocumentV2, ShapeLayer, SlideRecord, TextLayer, VideoTrim } from '@/types';
 import { id } from '@/lib/nano';
 import { DEFAULT_FORMAT } from '@/lib/format';
 import { layoutGrid, linkedMax, type GridTemplate } from '@/lib/grids';
@@ -99,6 +99,8 @@ export interface EditorState {
   assignPhotos(targetLayerId: string, assetIds: string[]): number;
   shufflePhotos(slideId?: string): boolean;
   swapPhotos(sourceId: string, targetId: string): boolean;
+  /** Sets which part of a layer's video plays; null plays all of it. */
+  trimVideo(layerId: string, trim: VideoTrim | null): void;
   addTextLayer(text?: string): string;
   addShapeLayer(shape: 'rect' | 'ellipse'): void;
   applyGrid(template: GridTemplate, gap: number, margin?: number): void;
@@ -520,8 +522,10 @@ export const useDocumentStore = create<EditorState>((set, get) => ({
     const frames = filledPhotoFrames(doc, slideId ?? (useEditorSession.getState().selectedSlideId || doc.slideOrder[0]));
     const shuffled = shuffledPhotoIds(frames.map((layer) => layer.assetId!));
     if (!shuffled) return false;
+    const unplaced = [...frames];
+    const trims = shuffled.map((assetId) => unplaced.splice(unplaced.findIndex((layer) => layer.assetId === assetId), 1)[0].trim);
     get().execute(command('Shuffle photos', (d) => {
-      frames.forEach((layer, index) => setFramePhoto(d.layers[layer.id] as ImageLayer, shuffled[index]));
+      frames.forEach((layer, index) => setFramePhoto(d.layers[layer.id] as ImageLayer, shuffled[index], trims[index]));
     }));
     return true;
   },
@@ -530,10 +534,19 @@ export const useDocumentStore = create<EditorState>((set, get) => ({
     if (readOnlyError || !canSwapPhotoFrames(doc, sourceId, targetId)) return false;
     const source = doc.layers[sourceId] as ImageLayer, target = doc.layers[targetId] as ImageLayer;
     get().execute(command(source.assetId && target.assetId ? 'Swap photos' : 'Move photo', (d) => {
-      setFramePhoto(d.layers[sourceId] as ImageLayer, target.assetId);
-      setFramePhoto(d.layers[targetId] as ImageLayer, source.assetId);
+      setFramePhoto(d.layers[sourceId] as ImageLayer, target.assetId, target.trim);
+      setFramePhoto(d.layers[targetId] as ImageLayer, source.assetId, source.trim);
     }));
     return true;
+  },
+  trimVideo: (layerId, trim) => {
+    const layer = get().doc.layers[layerId];
+    if (layer?.kind !== 'image' || (layer.trim?.start === trim?.start && layer.trim?.end === trim?.end)) return;
+    get().execute(command(trim ? 'Trim video' : 'Remove trim', (d) => {
+      const target = d.layers[layerId] as ImageLayer;
+      if (trim) target.trim = { start: trim.start, end: trim.end };
+      else delete target.trim;
+    }));
   },
   addTextLayer: (text = 'Double-click to edit') => {
     const s = get(); const f = s.doc.format; const sid = useEditorSession.getState().selectedSlideId || s.doc.slideOrder[0];

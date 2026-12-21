@@ -70,7 +70,9 @@ Tap a layer on the canvas to select it. The selection bar starts with a label (P
 **More** opens a sheet above the bar, or beside it in landscape:
 
 - **Stack** has Front, Forward, Backward, and Back. **Align** has left, center, right, top, middle, and bottom. The sheet stays open after these, so you can step a layer through the stack or line it up both ways.
-- The rows below lock or unlock, hide or show, group or ungroup, open **Layers** with your selection intact, or select all editable layers. **Clear photo** empties a frame and preserves its styling. These close the sheet, as do Escape and a tap outside.
+- The rows below lock or unlock, hide or show, group or ungroup, open **Layers** with your selection intact, or select all editable layers. **Clear photo** empties a frame and preserves its styling, and [**Trim video**](web-export.md#trimming-a-video) sets which part of a video plays. These close the sheet, as do Escape and a tap outside.
+
+<img src="./images/mobile-trim.png" alt="Trimming a video on a phone, with the kept part marked on the timeline." width="320" />
 
 **Edit text** opens the inline field on the canvas. **Edit**, or **Style** for text, opens a properties sheet titled Photo, Text, Shape, Layer, or "N layers". Its controls are the desktop inspector's, with larger targets, grouped into tabs. The layer's name, **Lock**, and **Hide** stay at the top of every tab:
 

@@ -36,6 +36,7 @@ import { ColorField, LinkedSliders, NumberField, Section, Slider } from './ui';
 import { useEditGesture, useLayerGesture } from './inspector/useLayerGesture';
 import { Switch } from './inspector/controls';
 import { TouchInspectorContext, useTouchInspector, useTouchSections, type TouchInspectorHost } from './inspector/touch';
+import { TrimSection } from './trim/TrimSection';
 import { PhotoSwapSection } from './inspector/PhotoSwapSection';
 import { SlidePhotoActions } from './inspector/SlidePhotoActions';
 import { ImageFrameSection, ShadowSection, TextFillSection, TextHighlightSection, TextOutlineSection } from './inspector/effects';
@@ -378,6 +379,7 @@ function ImageInspector({ layer }: { layer: ImageLayer }) {
         </div>
         {layer.assetId && touch && clearPhoto}
       </Section>}
+      {show('crop') && <TrimSection layer={layer} />}
       {show('crop') && layer.assetId && <PhotoSwapSection key={layer.id} ids={[layer.id]} />}
       <ImageFrameSection layer={layer} />
       {show('effects') && <ShadowSection layer={layer} />}

@@ -18,3 +18,8 @@ export function loopedSourceTime(timeSeconds: number, periodSeconds: number) {
   const time = timeSeconds % periodSeconds;
   return time < 0 ? time + periodSeconds : time;
 }
+
+/** Maps slide time onto a clip that loops between two points of its source. */
+export function clipSourceTime(timeSeconds: number, start: number, end: number) {
+  return start + loopedSourceTime(timeSeconds, end - start);
+}

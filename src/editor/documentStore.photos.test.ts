@@ -146,3 +146,37 @@ describe('swap and move photos', () => {
     expect(store().past).toHaveLength(0);
   });
 });
+
+describe('video trims', () => {
+  const trim = { start: 5, end: 15 };
+  const trimOf = (id: string) => (store().doc.layers[id] as ImageLayer).trim;
+
+  it('sets and clears a trim as undoable edits, ignoring no-ops', () => {
+    seed([photo('a', 'clip')]);
+    store().trimVideo('a', trim);
+    expect(trimOf('a')).toEqual(trim);
+    store().trimVideo('a', { ...trim });
+    expect(store().past).toHaveLength(1);
+    store().trimVideo('a', null);
+    expect(store().doc.layers.a).not.toHaveProperty('trim');
+    store().undo();
+    expect(trimOf('a')).toEqual(trim);
+  });
+
+  it('moves with its video when frames swap or shuffle, and goes when the video is replaced', () => {
+    seed([photo('a', 'clip', { trim }), photo('b', 'still')]);
+    store().swapPhotos('a', 'b');
+    expect([trimOf('a'), trimOf('b')]).toEqual([undefined, trim]);
+    store().shufflePhotos(slideId);
+    const holder = (['a', 'b'] as const).find((id) => (store().doc.layers[id] as ImageLayer).assetId === 'clip')!;
+    expect(trimOf(holder)).toEqual(trim);
+    store().assignPhoto(holder, 'other');
+    expect(trimOf(holder)).toBeUndefined();
+  });
+
+  it('is kept by duplicates', () => {
+    seed([photo('a', 'clip', { trim, locked: false })]);
+    const [copy] = store().duplicateLayers(['a']);
+    expect(trimOf(copy)).toEqual(trim);
+  });
+});

@@ -17,6 +17,19 @@ test('MP4 export shares repeated video sources and preserves every frame at fixe
   result!.timestamps.forEach((timestamp, index) => expect(timestamp).toBeCloseTo(index / result!.fps, 5));
 });
 
+test('a trimmed clip exports only its own frames, repeating to fill the shortest slide', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const path = '/e2e/fixtures/videoCounter.ts';
+    const { exportVideoCounter } = await import(path) as typeof import('./fixtures/videoCounter');
+    return exportVideoCounter({ start: 1, end: 2.5 });
+  });
+  test.skip(result === null, 'This Chromium build has no H.264 encoder');
+  expect(result!.videoElements).toBe(0);
+  expect(result!.frames).toBe(Math.round(result!.fps * 3));
+  expect(result!.mismatches).toEqual([]);
+});
+
 test('transparent WebM video preserves the slide background in MP4', async ({ page }) => {
   await page.goto('/');
   const result = await page.evaluate(async () => {

@@ -4,6 +4,7 @@ import { useEditorSession } from '@/editor/sessionStore';
 import { buildActions, formatBinding, isMac, type Action, type ActionGroup } from '@/app/actions';
 import { ExportDialog } from './export/ExportDialog';
 import { useEditor } from '@/store/editor';
+const TrimDialog = lazy(() => import('./trim/TrimDialog').then((module) => ({ default: module.TrimDialog })));
 const FontLibraryDialog = lazy(() => import('./fonts/FontLibraryDialog').then((module) => ({ default: module.FontLibraryDialog })));
 
 const GROUP_ORDER: ActionGroup[] = ['Insert', 'Edit', 'Arrange', 'Slide', 'View', 'Panels', 'Export', 'Project', 'Grids'];
@@ -177,6 +178,7 @@ export function EditorOverlays() {
   if (overlay === 'palette') return <CommandPalette />;
   if (overlay === 'shortcuts') return <ShortcutsDialog />;
   if (overlay === 'export') return <ExportDialog />;
+  if (overlay === 'trim') return <Suspense fallback={null}><TrimDialog key={projectId} /></Suspense>;
   if (overlay === 'fonts') return <Suspense fallback={<div className="studio-scrim"><p role="status">Opening fonts…</p></div>}><FontLibraryDialog key={projectId} /></Suspense>;
   return null;
 }

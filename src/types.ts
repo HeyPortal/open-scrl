@@ -50,6 +50,12 @@ export interface BaseLayer {
 /** Shapes a photo can be clipped to. `rect` uses `cornerRadius`. */
 export type ImageMask = 'rect' | 'ellipse' | 'arch' | 'blob' | 'hexagon' | 'star' | 'heart';
 
+/** The part of a video that plays, in seconds of the original file, which is never cut. */
+export interface VideoTrim {
+  start: number;
+  end: number;
+}
+
 export interface ImageLayer extends BaseLayer {
   kind: 'image';
   assetId: string | null;
@@ -63,6 +69,8 @@ export interface ImageLayer extends BaseLayer {
   stroke?: string;
   /** Border width; missing or 0 means no border. */
   strokeWidth?: number;
+  /** Missing or null plays the whole video. Ignored for photos and GIFs. */
+  trim?: VideoTrim | null;
 }
 
 /** A colored box behind text: one box around the whole text, or one per line. */

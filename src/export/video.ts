@@ -2,11 +2,12 @@ import { paintBackground, paintLayer, type PaintMedia } from '@/render/paint/lay
 import { ArrayBufferTarget, FileSystemWritableFileStreamTarget, Muxer } from 'mp4-muxer';
 import { compileScene } from '@/core/scene/compileScene';
 import { getSlideViewport } from '@/core/document/coordinates';
-import type { Asset, Layer, ProjectDocumentV2 } from '@/types';
+import type { Asset, AssetMeta, Layer, ProjectDocumentV2, VideoTrim } from '@/types';
 import { getAsset, getAssetMetadata } from '@/lib/assets';
-import { getMediaKind } from '@/lib/media';
+import { getMediaKind, isAnimatedMedia, slideVideoDuration } from '@/lib/media';
+import { clipRange, mediaKey } from '@/core/document/trim';
 import { createTemporaryExportFile } from '@/storage/exportTemp';
-import { frameTime, frameTimestamp, loopedSourceTime } from './timeline';
+import { clipSourceTime, frameTime, frameTimestamp } from './timeline';
 import { loadInterFonts } from '@/render/fonts/inter';
 import { ensureLayerFonts } from '@/render/fonts/families';
 import {
@@ -17,8 +18,6 @@ import {
 
 const PREFERRED_FPS = 60;
 const FALLBACK_FPS = 30;
-const DEFAULT_SLIDE_DURATION = 3;
-const MAX_SLIDE_DURATION = 60;
 const MAX_ENCODE_QUEUE = 4;
 const PROGRESS_INTERVAL_MS = 100;
 const SEEK_TIMEOUT_MS = 5000;
@@ -52,7 +51,7 @@ function animatedGif(canvas: HTMLCanvasElement): FrameMedia {
  * Decodes video frames with WebCodecs for the export's fixed frame times;
  * returns undefined when this browser can't demux or decode the track.
  */
-async function decodedVideo(blob: Blob, frameTimes: readonly number[]): Promise<FrameMedia | undefined> {
+async function decodedVideo(blob: Blob, frameTimes: readonly number[], trim?: VideoTrim | null): Promise<FrameMedia | undefined> {
   let input: import('mediabunny').Input | undefined;
   try {
     // Loaded only when a video slide is exported; the importer accepts MP4, MOV, M4V and WebM.
@@ -61,14 +60,15 @@ async function decodedVideo(blob: Blob, frameTimes: readonly number[]): Promise<
     const track = await input.getPrimaryVideoTrack();
     if (!track || !(await track.canDecode())) throw new Error('Unsupported video track.');
     const first = await track.getFirstTimestamp();
-    const period = (await track.computeDuration()) - first;
+    // Trim points count from the start of the file, which a track may join late.
+    const clip = clipRange(trim, await track.computeDuration());
     const width = await track.getDisplayWidth();
     const height = await track.getDisplayHeight();
     // Canvases default to the track's display size, with rotation applied.
     const sink = new CanvasSink(track, { poolSize: 2, alpha: await track.canBeTransparent() });
     // The sink reads these ahead of rendering and decodes each packet once per
     // loop, yielding one frame per export frame in the same order.
-    const frames = sink.canvasesAtTimestamps(frameTimes.map((time) => first + loopedSourceTime(time, period)));
+    const frames = sink.canvasesAtTimestamps(frameTimes.map((time) => clipSourceTime(time, Math.max(first, clip.start), clip.end)));
     const owner = input;
     let media: PaintMedia | null = null;
     return {
@@ -91,7 +91,7 @@ async function decodedVideo(blob: Blob, frameTimes: readonly number[]): Promise<
 }
 
 /** Fallback for containers or codecs WebCodecs can't read: seek a media element to each frame time. */
-async function seekedVideo(blob: Blob): Promise<FrameMedia> {
+async function seekedVideo(blob: Blob, trim?: VideoTrim | null): Promise<FrameMedia> {
   const url = URL.createObjectURL(blob);
   const value = document.createElement('video');
   value.muted = true;
@@ -113,10 +113,11 @@ async function seekedVideo(blob: Blob): Promise<FrameMedia> {
     throw error;
   }
   const media = { source: value, width: value.videoWidth, height: value.videoHeight };
+  const clip = clipRange(trim, value.duration);
   return {
     media: () => media,
     seek: async (timeSeconds) => {
-      const time = loopedSourceTime(timeSeconds, value.duration);
+      const time = clipSourceTime(timeSeconds, clip.start, clip.end);
       if (Math.abs(value.currentTime - time) < 1e-4 && !value.seeking) return;
       await new Promise<void>((resolve) => {
         const done = () => { window.clearTimeout(timer); value.removeEventListener('seeked', done); resolve(); };
@@ -129,9 +130,9 @@ async function seekedVideo(blob: Blob): Promise<FrameMedia> {
   };
 }
 
-async function frameMedia(asset: Asset, frameTimes: readonly number[]): Promise<FrameMedia> {
+async function frameMedia(asset: Asset, frameTimes: readonly number[], trim?: VideoTrim | null): Promise<FrameMedia> {
   const kind = getMediaKind(asset);
-  if (kind === 'video') return (await decodedVideo(asset.blob, frameTimes)) ?? seekedVideo(asset.blob);
+  if (kind === 'video') return (await decodedVideo(asset.blob, frameTimes, trim)) ?? seekedVideo(asset.blob, trim);
   if (kind === 'gif') return animatedGif(await createAnimatedGifCanvas(asset.blob, asset.width, asset.height, false));
   return staticImage(await createImageBitmap(asset.blob));
 }
@@ -160,9 +161,9 @@ async function prepareSlide(project: ProjectDocumentV2, slideId: string, frameTi
       ? { source: backgroundImage, width: backgroundImage.width, height: backgroundImage.height, key: background.assetId ?? '' }
       : null;
 
-    // Repeated placements share one timeline and decoder. Advance and release
-    // each asset once, while painting every placement with its own geometry.
-    const mediaByAsset = new Map<string, FrameMedia>();
+    // Repeated placements of one clip share one timeline and decoder. Advance and
+    // release each clip once, while painting every placement with its own geometry.
+    const mediaByClip = new Map<string, FrameMedia>();
     for (const sceneItem of compileScene(project, viewport)) {
       const offsetX = (project.slideOrder.indexOf(sceneItem.slideId) - targetIndex) * width;
       const { layer } = sceneItem;
@@ -171,12 +172,13 @@ async function prepareSlide(project: ProjectDocumentV2, slideId: string, frameTi
         continue;
       }
       if (!layer.assetId) continue;
-      let media = mediaByAsset.get(layer.assetId);
+      const key = mediaKey(layer);
+      let media = mediaByClip.get(key);
       if (!media) {
         const asset = await getAsset(layer.assetId);
         if (!asset) continue;
-        media = await frameMedia(asset, frameTimes);
-        mediaByAsset.set(layer.assetId, media);
+        media = await frameMedia(asset, frameTimes, layer.trim);
+        mediaByClip.set(key, media);
         sources.push(media);
       }
       items.push({ layer, offsetX, media });
@@ -209,16 +211,13 @@ async function prepareSlide(project: ProjectDocumentV2, slideId: string, frameTi
 export async function inspectSlideVideo(project: ProjectDocumentV2, slideId: string) {
   const viewport = getSlideViewport(project, slideId);
   if (!viewport) throw new Error('A slide no longer exists.');
-  let duration = DEFAULT_SLIDE_DURATION;
-  let animated = false;
+  const assets = new Map<string, AssetMeta>();
   for (const { layer } of compileScene(project, viewport)) {
-    if (layer.kind !== 'image' || !layer.assetId) continue;
+    if (layer.kind !== 'image' || !layer.assetId || assets.has(layer.assetId)) continue;
     const asset = await getAssetMetadata(layer.assetId);
-    if (!asset || getMediaKind(asset) === 'image') continue;
-    animated = true;
-    duration = Math.max(duration, asset.duration || 0);
+    if (asset && isAnimatedMedia(asset)) assets.set(layer.assetId, asset);
   }
-  return { animated, duration: Math.min(MAX_SLIDE_DURATION, duration) };
+  return { animated: assets.size > 0, duration: slideVideoDuration(project, slideId, (id) => assets.get(id)) };
 }
 
 /** Applies backpressure without flushing, which would stall the encoder pipeline. */
