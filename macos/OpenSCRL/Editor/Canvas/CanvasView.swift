@@ -553,7 +553,7 @@ final class CanvasView: NSView {
     }
 
     private func drawCropOverlay(_ cg: CGContext, item: SceneItem, project: Project, assets: [String: MediaAsset], images: ImageProviding, accent: CGColor) {
-        guard let props = item.layer.image, let asset = assets[props.assetID ?? ""] else { return }
+        guard let props = item.layer.image, let asset = assets.placed(props) else { return }
         let layer = item.layer
         let box = CGSize(width: layer.width, height: layer.height)
         let media = Geometry.mediaRect(mediaSize: asset.pixelSize, box: box, image: props)
@@ -892,9 +892,10 @@ final class CanvasView: NSView {
                 }
             }
         }
-        let wanted = Preferences.playAnimatedMedia ? Dictionary(layers.filter { connected.contains($0.id) }.compactMap { layer -> (String, MediaAsset)? in
-            guard let asset = project.asset(layer.image?.assetID), asset.mediaKind.isAnimated else { return nil }
-            return (asset.id, asset)
+        // The trimmer plays its own copy of the video.
+        let wanted = Preferences.playAnimatedMedia && controller.trimmingLayerID == nil ? Dictionary(layers.filter { connected.contains($0.id) }.compactMap { layer -> (String, MediaAsset)? in
+            guard let asset = project.placedAsset(layer.image), asset.mediaKind.isAnimated else { return nil }
+            return (asset.renderKey, asset)
         }, uniquingKeysWith: { a, _ in a }) : [:]
         if Set(playbacks.keys) == Set(wanted.keys) { return }
         for (id, playback) in playbacks {

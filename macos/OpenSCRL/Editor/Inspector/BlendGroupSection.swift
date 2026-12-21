@@ -101,7 +101,7 @@ struct BlendGroupSection: View {
 
     private func thumbnail(_ layer: Layer) -> some View {
         Group {
-            if let asset = controller.project.asset(layer.image?.assetID),
+            if let asset = controller.project.placedAsset(layer.image),
                let image = controller.document.images.image(for: asset, pixelEdge: 160) {
                 Image(decorative: image, scale: 1).resizable().scaledToFill()
             } else { Image(systemName: "photo").foregroundStyle(.secondary) }

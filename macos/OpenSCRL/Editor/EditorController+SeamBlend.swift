@@ -341,18 +341,17 @@ extension EditorController {
             return layer.image?.assetID != nil && target.image?.assetID != nil
         }
         guard !requests.isEmpty else { return }
-        let assetIDs = Set(requests.flatMap { id -> [String] in
+        let matchAssets = Set(requests.flatMap { id -> [MediaAsset] in
             guard let layer = startedProject.layer(id), let target = layer.image?.seamBlend?.targetLayerID else { return [] }
-            return [layer.image?.assetID, startedProject.layer(target)?.image?.assetID].compactMap { $0 }
+            return [layer, startedProject.layer(target)].compactMap { startedProject.placedAsset($0?.image) }
         })
-        let matchAssets = startedProject.assets.filter { assetIDs.contains($0.id) }
         cancelSeamMatching()
         analyzingSeamLayerID = requests.first; analyzingSeamLayerIDs = Set(requests)
         let media = document.media
         seamAnalysisTask = Task { [weak self] in
             let job = Task.detached(priority: .userInitiated) {
                 let source = ExportImageSource(media: media)
-                await source.preparePosters(for: matchAssets)
+                await source.preparePosters(for: Array(matchAssets))
                 var results: [String: SeamAnalysis] = [:]
                 let subjects = SeamSubjects.Cache()
                 for id in requests {

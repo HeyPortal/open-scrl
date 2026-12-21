@@ -4,10 +4,10 @@ import ImageIO
 import QuartzCore
 
 /// Plays GIFs and videos against the canvas's shared clock. Video buffers remain on the GPU;
-/// a CGImage is made lazily only when a CPU renderer or editing overlay requests one.
+/// a CGImage is made lazily only when a CPU renderer or editing overlay requests one. A trimmed
+/// video loops between its in and out points.
 @MainActor
 final class MediaPlayback {
-    let assetID: String
     private var frames: AnimatedFrames?
     private var player: AVPlayer?
     private var output: AVPlayerItemVideoOutput?
@@ -19,11 +19,10 @@ final class MediaPlayback {
     private var readyObserver: NSKeyValueObservation?
     private let startTime: Double
     private var stopped = false
-    private var duration = 0.0
+    private var range = ClipRange(start: 0, end: 0)
     private var synchronizing = false
 
     init(asset: MediaAsset, media: MediaStore, maxPixel: Int, startTime: Double = CACurrentMediaTime()) {
-        assetID = asset.id
         self.startTime = startTime
         switch asset.mediaKind {
         case .gif:
@@ -40,17 +39,19 @@ final class MediaPlayback {
             Task { [weak self] in
                 await media.prepare(asset)
                 guard let self, !self.stopped, let url = media.fileURL(for: asset) else { return }
-                await self.startVideo(url: url, maxPixel: maxPixel)
+                await self.startVideo(url: url, trim: asset.clip)
             }
         case .image:
             break
         }
     }
 
-    private func startVideo(url: URL, maxPixel: Int) async {
+    private func startVideo(url: URL, trim: VideoTrim?) async {
         let movie = AVURLAsset(url: url)
-        duration = (try? await movie.load(.duration).seconds) ?? 0
+        let duration = (try? await movie.load(.duration).seconds) ?? 0
+        range = ClipRange(trim, duration: duration)
         let item = AVPlayerItem(asset: movie)
+        if range.end < duration { item.forwardPlaybackEndTime = CMTime(seconds: range.end, preferredTimescale: 600) }
         // Apply the track's orientation so phone videos aren't sideways.
         if let composition = try? await AVVideoComposition.videoComposition(withPropertiesOf: movie) {
             item.videoComposition = composition
@@ -79,14 +80,14 @@ final class MediaPlayback {
 
     private func synchronizeVideo() async {
         guard !stopped, !synchronizing, let player, player.status == .readyToPlay,
-              duration.isFinite, duration > 0 else { return }
+              range.length > 0 else { return }
         synchronizing = true
         defer { synchronizing = false }
-        let elapsed = max(0, CACurrentMediaTime() - startTime).truncatingRemainder(dividingBy: duration)
-        _ = await player.seek(to: CMTime(seconds: elapsed, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        let target = range.sourceTime(at: CACurrentMediaTime() - startTime)
+        _ = await player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         guard !stopped, player.status == .readyToPlay else { return }
         let host = CMClockGetTime(CMClockGetHostTimeClock())
-        let time = max(0, CACurrentMediaTime() - startTime).truncatingRemainder(dividingBy: duration)
+        let time = range.sourceTime(at: CACurrentMediaTime() - startTime)
         player.setRate(1, time: CMTime(seconds: time, preferredTimescale: 600), atHostTime: host)
     }
 
@@ -102,8 +103,8 @@ final class MediaPlayback {
             return lastGPUFrame
         }
         if let output {
-            if !synchronizing, duration.isFinite, duration > 0, let player {
-                let desired = max(0, CACurrentMediaTime() - startTime).truncatingRemainder(dividingBy: duration)
+            if !synchronizing, range.length > 0, let player {
+                let desired = range.sourceTime(at: CACurrentMediaTime() - startTime)
                 let actual = player.currentTime().seconds
                 if actual.isFinite && abs(actual - desired) > 0.15 {
                     Task { [weak self] in await self?.synchronizeVideo() }

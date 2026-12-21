@@ -327,6 +327,67 @@ struct GPUSceneChecks {
         try ImageDecoding.pngData(result.image()!)!.write(to: output.appending(path: "viewport-shadow.png"))
     }
 
+    /// Exports two trims and a full copy of one numbered clip, then reads back which source
+    /// frame each exported frame shows.
+    static func checkTrimmedVideo(_ output: URL) async throws {
+        let sourceURL = output.appending(path: "numbered-source.mp4")
+        try? FileManager.default.removeItem(at: sourceURL)
+        let writer = try AVAssetWriter(outputURL: sourceURL, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264,
+                                                                         AVVideoWidthKey: 96, AVVideoHeightKey: 80])
+        let receiver = writer.inputPixelBufferReceiver(for: input, pixelBufferAttributes: CVPixelBufferCreationAttributes(
+            pixelFormatType: CVPixelFormatType(rawValue: kCVPixelFormatType_32BGRA), size: CVImageSize(width: 96, height: 80),
+            compatibility: [.cgBitmapContext]))
+        try writer.start(); writer.startSession(atSourceTime: .zero)
+        // Five 16-pixel bands spell the frame's number in binary, white for one.
+        for frame in 0..<25 {
+            let buffer = try receiver.pixelBufferPool!.makeMutablePixelBuffer()
+            buffer.withUnsafeBuffer { pixels in
+                CVPixelBufferLockBaseAddress(pixels, []); defer { CVPixelBufferUnlockBaseAddress(pixels, []) }
+                let data = CVPixelBufferGetBaseAddress(pixels)!.assumingMemoryBound(to: UInt8.self)
+                for y in 0..<80 { for x in 0..<96 {
+                    let i = y * CVPixelBufferGetBytesPerRow(pixels) + x * 4
+                    let value: UInt8 = frame >> (y / 16) & 1 == 1 ? 255 : 0
+                    data[i] = value; data[i + 1] = value; data[i + 2] = value; data[i + 3] = 255
+                } }
+            }
+            try await receiver.append(CVReadOnlyPixelBuffer(buffer), with: CMTime(value: CMTimeValue(frame), timescale: 10))
+        }
+        receiver.finish(); await writer.finishWriting()
+        expect(writer.status == .completed, "Numbered video fixture encodes")
+        let document = ProjectDocument(format: CanvasFormat(name: "Trims", width: 120, height: 80))
+        await EditorController(document: document).importMediaNow([sourceURL], placement: .libraryOnly)
+        let imported = document.project.assets[0]
+        // The second trim starts between frames, far enough in that reading skips the beginning.
+        let trims = [VideoTrim(start: 0.3, end: 0.7), VideoTrim(start: 1.25, end: 1.85), nil]
+        document.perform("Trim test", undoManager: nil) { p in
+            p.slides[0].layers = trims.enumerated().map { index, trim in
+                var third = layer(imported.id, x: Double(index) * 40, y: 0, width: 40, height: 80)
+                third.id = "trim-\(index)"; third.image?.trim = trim
+                return third
+            }
+        }
+        for useGPU in [true, false] {
+            let url = output.appending(path: useGPU ? "trimmed-gpu.mp4" : "trimmed-cpu.mp4")
+            try await VideoSlideRenderer.render(project: document.project, slide: 0, media: document.media, scale: 1, fps: 10, to: url, useGPU: useGPU) { _ in }
+            // ImageDecoding.videoFrame may return a slightly later frame, which is too loose here.
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            var shown: [[Int]] = [[], [], []]
+            for frame in 0..<30 {
+                let image = pixels(try await generator.image(at: CMTime(value: CMTimeValue(frame), timescale: 10)).image)
+                for index in trims.indices {
+                    shown[index].append((0..<5).reduce(0) { $0 + (image.sample(Double(index) * 40 + 20, Double($1) * 16 + 8).y > 127 ? 1 << $1 : 0) })
+                }
+            }
+            print("Trimmed export, \(useGPU ? "GPU" : "CPU"): \(shown)")
+            expect(shown[0] == (0..<30).map { 3 + $0 % 4 }, "A trimmed clip loops between its in and out points")
+            expect(shown[1] == (0..<30).map { 12 + $0 % 6 }, "A trim starting between frames shows the frame on screen there")
+            expect(shown[2] == (0..<30).map { $0 % 25 }, "Another copy of the video keeps its own timing")
+        }
+    }
+
     static func checkVideo(_ output: URL) async throws {
         let inputURL = output.appending(path: "upright-source.mp4")
         try? FileManager.default.removeItem(at: inputURL)
@@ -385,6 +446,7 @@ struct GPUSceneChecks {
         let tracks = try await encoded.loadTracks(withMediaType: .video)
         let fps = try await tracks[0].load(.nominalFrameRate)
         expect(abs(duration - 3) < 0.11 && abs(fps - 10) < 0.01, "GPU export preserves duration and exact frame rate")
+        try await checkTrimmedVideo(output)
         let snapshot = try await document.snapshot(contentType: .openSCRLProject)
         let wrapper = try ProjectDocument.makeFileWrapper(snapshot, previous: nil)
         try wrapper.write(to: output.appending(path: "GPU Upright.openscrl"), options: .atomic, originalContentsURL: nil)

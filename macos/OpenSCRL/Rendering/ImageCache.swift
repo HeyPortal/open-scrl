@@ -20,7 +20,7 @@ final class ImageCache: GPUImageProviding {
     @ObservationIgnored private var totalBytes = 0
     @ObservationIgnored private var revisionScheduled = false
 
-    /// Animated frames currently playing in the editor, keyed by asset ID.
+    /// Animated frames currently playing in the editor, keyed by `MediaAsset.renderKey`.
     @ObservationIgnored var playbackFrames: [String: CGImage] = [:]
     @ObservationIgnored var gpuPlaybackFrames: [String: CIImage] = [:] {
         didSet {
@@ -51,45 +51,46 @@ final class ImageCache: GPUImageProviding {
 
     func image(for asset: MediaAsset, pixelEdge: CGFloat) -> CGImage? {
         _ = revision
-        if let frame = gpuPlaybackFrames[asset.id] {
-            if let bridge = playbackBridges[asset.id], bridge.source === frame { return bridge.image }
+        if let frame = gpuPlaybackFrames[asset.renderKey] {
+            if let bridge = playbackBridges[asset.renderKey], bridge.source === frame { return bridge.image }
             if let image = VideoImageBridge.cgImage(frame) {
-                playbackBridges[asset.id] = (frame, image)
+                playbackBridges[asset.renderKey] = (frame, image)
                 return image
             }
         }
-        if let frame = playbackFrames[asset.id] { return frame }
+        if let frame = playbackFrames[asset.renderKey] { return frame }
         let tier = tier(for: asset, pixelEdge: pixelEdge)
         clock &+= 1
-        if var entry = entries[asset.id]?[tier] {
+        if var entry = entries[asset.renderKey]?[tier] {
             entry.lastUse = clock
-            entries[asset.id]?[tier] = entry
+            entries[asset.renderKey]?[tier] = entry
             return entry.image
         }
         load(asset, tier: tier)
-        return bestLoaded(asset.id, near: tier)
+        return bestLoaded(asset, near: tier)
     }
 
     func gpuImage(for asset: MediaAsset, pixelEdge: CGFloat) -> CIImage? {
         _ = revision
-        if let frame = gpuPlaybackFrames[asset.id] { return frame }
+        if let frame = gpuPlaybackFrames[asset.renderKey] { return frame }
         guard let image = image(for: asset, pixelEdge: pixelEdge) else { return nil }
-        if let entry = entries[asset.id]?.values.first(where: { $0.image === image }) { return entry.gpuImage }
+        if let entry = entries[asset.renderKey]?.values.first(where: { $0.image === image }) { return entry.gpuImage }
         return CIImage(cgImage: image)
     }
 
     /// Synchronous decode for one-off needs such as the Finder thumbnail written on save.
     func imageNow(for asset: MediaAsset, pixelEdge: CGFloat) -> CGImage? {
         let tier = tier(for: asset, pixelEdge: pixelEdge)
-        if let entry = entries[asset.id]?[tier] { return entry.image }
-        if asset.mediaKind == .video { return bestLoaded(asset.id, near: tier) }
+        if let entry = entries[asset.renderKey]?[tier] { return entry.image }
+        if asset.mediaKind == .video { return bestLoaded(asset, near: tier) }
         guard let data = media.data(for: asset), let image = ImageDecoding.decode(data: data, maxPixel: tier) else { return nil }
-        store(image, assetID: asset.id, tier: tier)
+        store(image, key: asset.renderKey, tier: tier)
         return image
     }
 
-    private func bestLoaded(_ assetID: String, near tier: Int) -> CGImage? {
-        guard let loaded = entries[assetID], !loaded.isEmpty else { return nil }
+    /// Until a trimmed video's own frame arrives, the start of the file stands in for it.
+    private func bestLoaded(_ asset: MediaAsset, near tier: Int) -> CGImage? {
+        guard let loaded = entries[asset.renderKey] ?? entries[asset.id], !loaded.isEmpty else { return nil }
         let below = loaded.keys.filter { $0 <= tier }.max()
         let key = below ?? loaded.keys.min()!
         return loaded[key]?.image
@@ -109,7 +110,7 @@ final class ImageCache: GPUImageProviding {
     }
 
     private func load(_ asset: MediaAsset, tier: Int) {
-        let key = "\(asset.id)#\(tier)"
+        let key = "\(asset.renderKey)#\(tier)"
         guard !pending.contains(key) else { return }
         if let time = failed[key], Date().timeIntervalSince(time) < MediaStore.retryInterval { return }
         pending.insert(key)
@@ -118,14 +119,14 @@ final class ImageCache: GPUImageProviding {
             var image: CGImage?
             // Library previews of linked Photos items come from Photos' own small versions,
             // so showing the library never downloads full originals.
-            let preview = tier <= 512 && asset.origin?.kind == .photos && !media.hasBytes(asset)
+            let preview = tier <= 512 && asset.clip == nil && asset.origin?.kind == .photos && !media.hasBytes(asset)
             if preview {
                 image = await media.photosThumbnail(for: asset, edge: tier)
             } else {
                 // Linked media resolves here; Photos originals are fetched on first use.
                 await media.prepare(asset)
                 if asset.mediaKind == .video {
-                    if let url = media.fileURL(for: asset) { image = await ImageDecoding.videoFrame(url: url, maxPixel: tier) }
+                    if let url = media.fileURL(for: asset) { image = await ImageDecoding.videoFrame(url: url, at: asset.playRange.start, maxPixel: tier) }
                 } else if let url = media.readableURL(for: asset), let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
                     // Reading from the file decodes only what the size needs.
                     image = ImageDecoding.decode(source, maxPixel: tier)
@@ -138,7 +139,7 @@ final class ImageCache: GPUImageProviding {
                 self.pending.remove(key)
                 if let result {
                     self.failed[key] = nil
-                    self.store(result, assetID: asset.id, tier: tier)
+                    self.store(result, key: asset.renderKey, tier: tier)
                 } else {
                     self.failed[key] = Date()
                     // Lets the Media panel show the item as unavailable.
@@ -148,11 +149,11 @@ final class ImageCache: GPUImageProviding {
         }
     }
 
-    private func store(_ image: CGImage, assetID: String, tier: Int) {
+    private func store(_ image: CGImage, key: String, tier: Int) {
         let bytes = image.bytesPerRow * image.height
-        if let old = entries[assetID]?[tier] { totalBytes -= old.bytes }
+        if let old = entries[key]?[tier] { totalBytes -= old.bytes }
         clock &+= 1
-        entries[assetID, default: [:]][tier] = Entry(image: image, gpuImage: CIImage(cgImage: image),
+        entries[key, default: [:]][tier] = Entry(image: image, gpuImage: CIImage(cgImage: image),
                                                    bytes: bytes, lastUse: clock)
         totalBytes += bytes
         evictIfNeeded()
@@ -186,11 +187,14 @@ final class ImageCache: GPUImageProviding {
     }
 
     func forget(_ assetID: String) {
-        for (_, entry) in entries[assetID] ?? [:] { totalBytes -= entry.bytes }
-        entries[assetID] = nil
-        playbackFrames[assetID] = nil
-        gpuPlaybackFrames[assetID] = nil
-        playbackBridges[assetID] = nil
+        // Every trimmed copy of a video goes with it.
+        let isForgotten = { (key: String) in key == assetID || key.hasPrefix(assetID + "@") }
+        for (key, tiers) in entries where isForgotten(key) {
+            totalBytes -= tiers.values.reduce(0) { $0 + $1.bytes }
+            entries[key] = nil
+        }
+        playbackFrames = playbackFrames.filter { !isForgotten($0.key) }
+        gpuPlaybackFrames = gpuPlaybackFrames.filter { !isForgotten($0.key) }
     }
 
     /// Forces a redraw, e.g. when a playback frame changed.

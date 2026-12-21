@@ -70,6 +70,11 @@ struct EditorView: View {
         .sheet(isPresented: Binding(get: { controller.exportState != nil }, set: { if !$0 { controller.cancelExport() } })) {
             ExportProgressSheet(controller: controller)
         }
+        .sheet(item: Binding(get: { controller.project.layer(controller.trimmingLayerID) }, set: { if $0 == nil { controller.trimmingLayerID = nil } })) { layer in
+            if let asset = controller.project.asset(layer.image?.assetID) {
+                TrimSheet(controller: controller, layer: layer, asset: asset)
+            }
+        }
         .overlay {
             if controller.showsCommandPalette {
                 CommandPaletteOverlay(controller: controller)

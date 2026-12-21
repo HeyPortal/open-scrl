@@ -283,7 +283,7 @@ private struct LayerRow: View {
     }
 
     @ViewBuilder private var thumbnail: some View {
-        let asset = controller.project.asset(layer.image?.assetID)
+        let asset = controller.project.placedAsset(layer.image)
         Group {
             if let asset, let image = controller.document.images.image(for: asset, pixelEdge: 64) {
                 Image(decorative: image, scale: 1).resizable().scaledToFill()

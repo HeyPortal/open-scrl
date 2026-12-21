@@ -98,6 +98,8 @@ final class EditorController {
     var slideFocusRequest = 0
     var editingTextLayerID: String?
     var cropLayerID: String?
+    /// The video layer open in the trimmer.
+    var trimmingLayerID: String?
     var banner: Banner?
     var isImporting = false
     var importMessage: String?
@@ -638,6 +640,24 @@ final class EditorController {
         if layer.locked { updateLayer(id, "Unlock Layer") { $0.locked = false } }
         editingTextLayerID = nil
         cropLayerID = id
+    }
+
+    func canTrim(_ layer: Layer?) -> Bool {
+        project.asset(layer?.image?.assetID)?.mediaKind == .video
+    }
+
+    func beginTrimming(_ id: String) {
+        guard let layer = project.layer(id), canTrim(layer) else { return }
+        selectLayer(id)
+        editingTextLayerID = nil
+        cropLayerID = nil
+        trimmingLayerID = id
+    }
+
+    /// Sets which part of a layer's video plays; nil plays all of it.
+    func trimVideo(_ id: String, _ trim: VideoTrim?) {
+        guard let image = project.layer(id)?.image, image.trim != trim else { return }
+        updateLayer(id, trim == nil ? "Remove Trim" : "Trim Video") { $0.image?.trim = trim }
     }
 
     // MARK: - Media

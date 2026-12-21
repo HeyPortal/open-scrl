@@ -144,7 +144,7 @@ struct ImageSections: View {
     var body: some View {
         let props = layer.image ?? ImageProperties()
         let id = layer.id
-        let asset = controller.project.asset(props.assetID)
+        let asset = controller.project.placedAsset(props)
         Section("Photo") {
             if let asset {
                 HStack(spacing: 10) {
@@ -170,6 +170,14 @@ struct ImageSections: View {
                     .foregroundStyle(.tint)
                 Button("Choose Photo…") { controller.replacePhoto(id) }
             }
+            if let asset, asset.mediaKind == .video {
+                LabeledContent("Clip") { Text(clipSummary(asset)).monospacedDigit() }
+                HStack {
+                    Button("Trim Video…") { controller.beginTrimming(id) }
+                    if props.trim != nil { Button("Use Full Video") { controller.trimVideo(id, nil) } }
+                }
+                .controlSize(.small)
+            }
 
             GestureSlider(title: "Crop Zoom", value: controller.layerBinding(id, name: "Change Crop", fallback: 1, get: { $0.image?.cropScale }, set: { $0.image?.cropScale = $1 }),
                           range: 1...4, display: String(format: "%.2f×", props.cropScale), controller: controller, undoName: "Change Crop")
@@ -191,6 +199,12 @@ struct ImageSections: View {
                 }
             }
         }
+    }
+
+    private func clipSummary(_ asset: MediaAsset) -> String {
+        let range = asset.playRange
+        guard asset.clip != nil else { return "Full video, \(ClipRange.format(range.length))" }
+        return "\(ClipRange.format(range.start)) – \(ClipRange.format(range.end)) (\(ClipRange.format(range.length)))"
     }
 
     private func assetDetail(_ asset: MediaAsset) -> String {

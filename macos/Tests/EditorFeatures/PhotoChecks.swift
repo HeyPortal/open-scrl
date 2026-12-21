@@ -114,6 +114,44 @@ func runPhotoChecks() -> Int {
     check(blended.project.layer(blendB.id)?.image?.seamBlend?.targetLayerID == blendA.id, "blend-member replacement keeps its incoming join")
     reversible(blended, blendedUndo, beforeBlend)
 
+    // MARK: Video trims
+    let cut = VideoTrim(start: 5, end: 15)
+    let whole = ClipRange(nil, duration: 30), clip = ClipRange(cut, duration: 30)
+    check(whole == ClipRange(start: 0, end: 30) && clip.length == 10, "a trim plays part of the file")
+    check(ClipRange(VideoTrim(start: 5, end: 99), duration: 30).end == 30, "a trim stops at the end of the file")
+    check(ClipRange(VideoTrim(start: 40, end: 50), duration: 30) == whole, "a trim outside the file plays all of it")
+    check(clip.sourceTime(at: 0) == 5 && clip.sourceTime(at: 12) == 7, "a trimmed clip loops between its ends")
+    let uneven = ClipRange(VideoTrim(start: 1.25, end: 1.85), duration: 30)
+    check((1...50).allSatisfy { abs(uneven.sourceTime(at: Double($0 * 6) / 10) - 1.25) < 0.001 }, "rounding never shows the frame after a clip's end")
+    check(clip.moving(.start, to: 20, duration: 30).length > 0.09 && clip.moving(.end, to: 99, duration: 30).end == 30, "handles stop at each other and the file")
+    check(clip.moving(.both, to: 25, duration: 30) == ClipRange(start: 20, end: 30), "sliding a clip keeps its length")
+    check(whole.trim(of: 30) == nil && clip.trim(of: 30) == cut, "a full-length clip stores no trim")
+    check(ClipRange.format(65.04) == "1:05.0" && ClipRange.format(9.96) == "0:10.0", "times show tenths")
+    check(ClipRange.parse("1:15.5") == 75.5 && ClipRange.parse("75") == 75 && ClipRange.parse("0:01:15") == 75, "times can be typed several ways")
+    check(ClipRange.parse("") == nil && ClipRange.parse("1:") == nil && ClipRange.parse("abc") == nil && ClipRange.parse("1.5:2") == nil, "other text isn't a time")
+
+    var video = asset("clip"); video.mediaKind = .video; video.duration = 30
+    var trimmed = photo("trimmed", "clip"); trimmed.image?.trim = cut
+    let (trims, trimsUndo) = fixture([trimmed, b, photo("full", "clip")])
+    trims.document.perform("Fixture", undoManager: nil) { $0.assets.append(video) }
+    check(trims.project.placedAssets.map(\.renderKey).sorted() == ["clip", "clip@5.0-15.0", "two"], "each trim of a video renders separately")
+    check(VideoSlideRenderer.duration(of: trims.project, slide: 0) == 30, "the longest clip sets the slide's length")
+    let beforeTrim = trims.project
+    action(trimsUndo) { trims.trimVideo("full", VideoTrim(start: 0, end: 8)) }
+    check(VideoSlideRenderer.duration(of: trims.project, slide: 0) == 10, "trimming shortens the slide")
+    reversible(trims, trimsUndo, beforeTrim)
+    trims.trimVideo("full", VideoTrim(start: 0, end: 8))
+    trimsUndo.undo()
+    check(!trimsUndo.canUndo, "setting the same trim isn't an edit")
+    action(trimsUndo) { trims.swapPhotos("trimmed", "b") }
+    check(trims.project.layer("b")?.image?.trim == cut && trims.project.layer("trimmed")?.image?.trim == nil, "a trim moves with its video")
+    action(trimsUndo) { trims.assign(asset("new"), to: "b") }
+    check(trims.project.layer("b")?.image?.trim == nil, "replacing a video clears its trim")
+    let coded = try! JSONDecoder().decode(Layer.self, from: JSONEncoder().encode(trimmed))
+    check(coded == trimmed, "a trim is saved with its layer")
+    let json = String(decoding: try! JSONEncoder().encode(ProjectFile(project: beforeTrim)), as: UTF8.self)
+    check(json.contains("\"trim\":{") && !json.contains("\"clip\":{"), "only the layer stores the trim")
+
     print("PASS \(checks) photo frame checks")
     return checks
 }

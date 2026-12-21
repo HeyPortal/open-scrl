@@ -5,10 +5,12 @@ enum PhotoFrames {
         layer.visible && layer.image != nil && layer.groupKind != .blend
     }
 
-    /// Contents change; geometry, locking and frame effects stay in place.
-    static func setPhoto(_ assetID: String?, in layer: inout Layer) {
+    /// Contents change; geometry, locking and frame effects stay in place. A video's trim
+    /// belongs to the contents, so it's set with them.
+    static func setPhoto(_ assetID: String?, trim: VideoTrim? = nil, in layer: inout Layer) {
         guard layer.image != nil else { return }
         layer.image?.assetID = assetID
+        layer.image?.trim = trim
         layer.image?.cropOffsetX = 0
         layer.image?.cropOffsetY = 0
         layer.image?.cropScale = 1

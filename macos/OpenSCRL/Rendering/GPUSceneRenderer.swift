@@ -118,7 +118,7 @@ final class GPUSceneRenderer {
                 local = photo(item, assets: assets, images: images, options: options, scale: scale)
                 var reference = hdrReferenceImages.flatMap { photo(item, assets: assets, images: $0, options: options, scale: scale) }
                 if var blend = props.seamBlend?.sanitized, let target = lower[blend.targetLayerID],
-                   let targetProps = target.layer.image, let targetAsset = assets[targetProps.assetID ?? ""],
+                   let targetProps = target.layer.image, let targetAsset = assets.placed(targetProps),
                    target.layer.opacity > 0, let source = local,
                    let partner = prepared[target.layer.id],
                    let bounds = overlap(foreground: item, target: target, targetAsset: targetAsset,
@@ -266,7 +266,7 @@ final class GPUSceneRenderer {
         let layer = item.layer, props = layer.image!
         let extent = CGRect(x: 0, y: 0, width: layer.width * scale, height: layer.height * scale)
         guard let id = props.assetID else { return options.editor ? staticContent(layer, options: options, scale: scale) : transparent(extent) }
-        guard let asset = assets[id] else { return options.editor ? staticContent(layer, options: options, scale: scale) : transparent(extent) }
+        guard let asset = assets[id]?.placed(with: props.trim) else { return options.editor ? staticContent(layer, options: options, scale: scale) : transparent(extent) }
         let media = Geometry.mediaRect(mediaSize: asset.pixelSize, box: layer.frame.size, image: props)
         guard let source = GPUImageSource.image(for: asset, pixelEdge: max(media.width, media.height) * scale, images: images) else {
             guard options.editor else { return transparent(extent) }

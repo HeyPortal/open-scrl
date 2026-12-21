@@ -11,9 +11,11 @@ extension EditorController {
         guard let slide = selectedSlide else { return false }
         let frames = slide.layers.filter { PhotoFrames.canRearrange($0) && $0.image?.assetID != nil }
         guard let shuffled = PhotoFrames.shuffledIDs(frames.compactMap { $0.image?.assetID }) else { return false }
+        var unplaced = frames
+        let trims = shuffled.map { id in unplaced.remove(at: unplaced.firstIndex { $0.image?.assetID == id }!).image?.trim }
         perform("Shuffle Photos") { p in
             for (index, frame) in frames.enumerated() {
-                p.updateLayer(frame.id) { PhotoFrames.setPhoto(shuffled[index], in: &$0) }
+                p.updateLayer(frame.id) { PhotoFrames.setPhoto(shuffled[index], trim: trims[index], in: &$0) }
             }
             PhotoFrames.updateBlends(in: &p, changedIDs: Set(frames.map(\.id)))
         }
@@ -31,8 +33,8 @@ extension EditorController {
         guard canSwapPhotos(sourceID, targetID), let source = project.layer(sourceID), let target = project.layer(targetID) else { return false }
         let sourceAsset = source.image?.assetID, targetAsset = target.image?.assetID
         perform(sourceAsset != nil && targetAsset != nil ? "Swap Photos" : "Move Photo") { p in
-            p.updateLayer(sourceID) { PhotoFrames.setPhoto(targetAsset, in: &$0) }
-            p.updateLayer(targetID) { PhotoFrames.setPhoto(sourceAsset, in: &$0) }
+            p.updateLayer(sourceID) { PhotoFrames.setPhoto(targetAsset, trim: target.image?.trim, in: &$0) }
+            p.updateLayer(targetID) { PhotoFrames.setPhoto(sourceAsset, trim: source.image?.trim, in: &$0) }
             PhotoFrames.updateBlends(in: &p, changedIDs: [sourceID, targetID])
         }
         return true
