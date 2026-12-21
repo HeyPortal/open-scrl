@@ -23,6 +23,7 @@ use std::{
 unsafe extern "C" {
     fn studio_prepare_window(id: u64, view: *mut c_void);
     fn studio_detach(id: u64);
+    fn studio_unfinished(id: u64, unfinished: bool);
     fn studio_thumbnails(id: u64, enabled: bool);
     fn studio_attach(id: u64, view: *mut c_void, callback: extern "C" fn(u64, *const c_char));
     fn studio_update(id: u64, json: *const u8, len: usize);
@@ -363,6 +364,12 @@ impl Panels {
     pub fn focus_canvas(&self) {
         // SAFETY: Called on the main thread.
         unsafe { studio_focus_canvas(self.id) }
+    }
+
+    /// Whether the app has to ask this window before quitting.
+    pub fn unfinished(&self, unfinished: bool) {
+        // SAFETY: Called on the main thread.
+        unsafe { studio_unfinished(self.id, unfinished) }
     }
 
     /// Whether keys are for the text on the canvas, and not for menus.

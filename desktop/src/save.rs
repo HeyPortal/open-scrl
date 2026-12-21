@@ -252,10 +252,11 @@ pub struct SaveState {
     pub last_updated_at: f64,
     undo_media_dir: Option<PathBuf>,
     pub allow_close: bool,
-    prompting: bool,
+    pub prompting: bool,
     last_edited: bool,
-    /// Which attempt to quit this window's project was let go for.
-    let_go: Option<usize>,
+    unfinished: bool,
+    /// The attempt to quit that this project was let go for, and its state and revision then.
+    let_go: Option<(usize, u64, u64)>,
     pub auto: Autosave,
 }
 
@@ -273,6 +274,7 @@ impl Default for SaveState {
             allow_close: false,
             prompting: false,
             last_edited: false,
+            unfinished: false,
             let_go: None,
             auto: Autosave::opened(),
         }
@@ -1571,6 +1573,15 @@ fn ensure_openscrl_extension(dest: &mut PathBuf) {
     }
 }
 
+/// Waits for an autosave that started while a panel was open.
+async fn autosaved(studio: &gpui::WeakEntity<Studio>, cx: &mut gpui::AsyncApp) {
+    while { studio.read_with(cx, |s, _| s.save.auto.writing) }.unwrap_or(false) {
+        cx.background_executor()
+            .timer(Duration::from_millis(50))
+            .await;
+    }
+}
+
 /// Counts attempts to quit, so an answer given for one that was cancelled doesn't count later.
 static QUITS: AtomicUsize = AtomicUsize::new(0);
 
@@ -1581,13 +1592,14 @@ pub(crate) fn quit(cx: &mut App) {
 }
 
 fn quit_next(cx: &mut App) {
-    let attempt = Some(QUITS.load(Ordering::Relaxed));
+    let attempt = QUITS.load(Ordering::Relaxed);
     let editors = crate::welcome::editors(cx);
     for editor in &editors {
         let waiting = editor.update(cx, |s, window, cx| {
             s.settle(cx);
-            let done = !s.is_edited() && !s.busy && !s.save.auto.writing;
-            if done || s.save.let_go == attempt {
+            // Edits made since it was let go are asked about too.
+            let let_go = s.save.let_go == Some((attempt, s.save.state_id, s.revision));
+            if (!s.is_edited() || let_go) && !s.busy && !s.save.auto.writing {
                 return false;
             }
             s.finish_first(PendingAction::Quit, window, cx);
@@ -1626,6 +1638,16 @@ impl Studio {
             self.save.last_edited = edited;
             window.set_window_edited(edited);
         }
+        // Whether quitting has to wait for this window, for when the system asks.
+        let unfinished = edited
+            || self.busy
+            || self.save.auto.writing
+            || self.drag.is_some()
+            || self.typing.is_some();
+        if std::mem::replace(&mut self.save.unfinished, unfinished) != unfinished {
+            #[cfg(target_os = "macos")]
+            self.panels.unfinished(unfinished);
+        }
     }
 
     pub(crate) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1643,7 +1665,8 @@ impl Studio {
         window: &mut Window,
     ) {
         if self.deck.project.as_ref() != Some(&outcome.target)
-            && let Err(e) = crate::backend::register_session(&outcome.target)
+            && let Err(e) =
+                crate::backend::register_session(&outcome.target, self.deck.project.as_deref())
         {
             eprintln!("Cannot register saved session: {e:#}");
         }
@@ -1691,7 +1714,6 @@ impl Studio {
                 window.remove_window();
             }
             PendingAction::Quit => {
-                self.save.let_go = Some(QUITS.load(Ordering::Relaxed));
                 cx.defer(quit_next);
             }
             PendingAction::Save => self.save(window, cx),
@@ -1791,7 +1813,10 @@ impl Studio {
                     }
                 }
                 // Asks if there's something that still isn't saved.
-                if let Some(action) = s.save.auto.next.take().or(after) {
+                if let Some(after) = after {
+                    s.save.auto.queue(after);
+                }
+                if let Some(action) = s.save.auto.next.take() {
                     s.finish_first(action, window, cx);
                 }
                 s.watch(window, cx);
@@ -1812,7 +1837,7 @@ impl Studio {
             return;
         }
         if self.save.auto.writing {
-            self.save.auto.next = Some(after.unwrap_or(PendingAction::Save));
+            self.save.auto.queue(after.unwrap_or(PendingAction::Save));
             return;
         }
         // Already saved on disk: save over it atomically.
@@ -1833,15 +1858,7 @@ impl Studio {
             ensure_openscrl_extension(&mut dest);
             // Another window would go on writing its own project there.
             let taken = cx.update(|_, cx| crate::welcome::showing(&dest, cx).is_some());
-            // An autosave may have started while the panel was open.
-            while this
-                .read_with(cx, |s, _| s.save.auto.writing)
-                .unwrap_or(false)
-            {
-                cx.background_executor()
-                    .timer(Duration::from_millis(50))
-                    .await;
-            }
+            autosaved(&this, cx).await;
             let Ok(Some((mut deck, folder, saved, min_ts))) = this.update(cx, |s, cx| {
                 if s.busy {
                     return None;
@@ -1900,11 +1917,14 @@ impl Studio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy || self.save.prompting {
-            return;
+        if self.save.prompting {
+            return window.activate_window();
         }
-        if self.save.auto.writing {
-            self.save.auto.next = Some(action);
+        let leaving = matches!(action, PendingAction::Close | PendingAction::Quit);
+        if self.save.auto.writing || self.busy && leaving {
+            return self.save.auto.queue(action);
+        }
+        if self.busy {
             return;
         }
         if !self.is_edited() || matches!(action, PendingAction::Save | PendingAction::SaveCopy) {
@@ -1938,7 +1958,11 @@ impl Studio {
                 s.save.prompting = false;
                 match answer {
                     Some(0) => s.save_and_then(Some(action), window, cx),
-                    Some(1) => s.run_pending(action, window, cx),
+                    Some(1) => {
+                        let attempt = QUITS.load(Ordering::Relaxed);
+                        s.save.let_go = Some((attempt, s.save.state_id, s.revision));
+                        s.run_pending(action, window, cx);
+                    }
                     _ => {}
                 }
             })
@@ -2015,7 +2039,7 @@ impl Studio {
         }
         // The files being copied mustn't be replaced meanwhile.
         if self.save.auto.writing {
-            self.save.auto.next = Some(PendingAction::SaveCopy);
+            self.save.auto.queue(PendingAction::SaveCopy);
             return;
         }
         let dir = { self.deck.project.as_ref() }
@@ -2034,6 +2058,7 @@ impl Studio {
                 return;
             };
             ensure_openscrl_extension(&mut dest);
+            autosaved(&this, cx).await;
             let Ok(Some((mut deck, folder))) = this.update(cx, |s, cx| {
                 if s.busy {
                     return None;

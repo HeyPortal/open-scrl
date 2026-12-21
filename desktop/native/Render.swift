@@ -53,6 +53,8 @@ private struct Session {
     var backgrounds: [String: Background] = [:]
     var assets: [String: MediaAsset] = [:]
     var media = URL(fileURLWithPath: "/")
+    /// Where media was before the project was saved somewhere else. What only undo needs is still there.
+    var before: [URL] = []
     /// Slide 1 media to pre-decode in parallel with window creation.
     var firstSlide: [(path: String, video: Bool, edge: Int, trim: VideoTrim?)] = []
 
@@ -60,8 +62,10 @@ private struct Session {
     /// `found` is where the editor got it since opening, such as from Photos.
     func url(_ asset: MediaAsset, found: String? = nil) -> URL {
         let stored = media.appending(path: asset.fileName)
-        guard let path = found ?? asset.origin?.path, !FileManager.default.fileExists(atPath: stored.path) else { return stored }
-        return URL(fileURLWithPath: path)
+        let exists = { (url: URL) in FileManager.default.fileExists(atPath: url.path) }
+        if exists(stored) { return stored }
+        if let old = before.lazy.map({ $0.appending(path: asset.fileName) }).first(where: exists) { return old }
+        return (found ?? asset.origin?.path).map { URL(fileURLWithPath: $0) } ?? stored
     }
 
     init() {}
@@ -319,7 +323,7 @@ enum StudioRenderer {
             state.withLock {
                 if sessions[path] == nil {
                     sessionOrder.append(path)
-                    while sessionOrder.count > 64 {
+                    while sessionOrder.count > 512 {
                         sessions.removeValue(forKey: sessionOrder.removeFirst())
                     }
                 }
@@ -363,13 +367,17 @@ enum StudioRenderer {
     }
 
     /// Registers a newly saved project's session without clearing caches or replacing existing sessions.
-    static func registerSession(_ path: String) -> Bool {
+    /// One that was open somewhere else keeps what it was opened with, which is what the editor's requests refer to.
+    static func registerSession(_ path: String, from old: String) -> Bool {
         do {
-            let session = try Session(path)
+            var session = try state.withLock { sessions[old] } ?? Session(path)
+            let media = URL(fileURLWithPath: path).appending(path: "Media")
+            if session.media != media { session.before.append(session.media) }
+            session.media = media
             state.withLock {
                 if sessions[path] == nil {
                     sessionOrder.append(path)
-                    while sessionOrder.count > 64 {
+                    while sessionOrder.count > 512 {
                         sessions.removeValue(forKey: sessionOrder.removeFirst())
                     }
                 }
@@ -1068,8 +1076,8 @@ public func studioTrimCache() { StudioRenderer.trimCaches() }
 public func studioOpen(_ path: UnsafePointer<CChar>) -> Bool { StudioRenderer.open(String(cString: path)) }
 
 @_cdecl("studio_register_session")
-public func studioRegisterSession(_ path: UnsafePointer<CChar>) -> Bool {
-    StudioRenderer.registerSession(String(cString: path))
+public func studioRegisterSession(_ path: UnsafePointer<CChar>, _ from: UnsafePointer<CChar>) -> Bool {
+    StudioRenderer.registerSession(String(cString: path), from: String(cString: from))
 }
 
 @_cdecl("studio_write_thumbnail")

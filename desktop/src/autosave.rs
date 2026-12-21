@@ -237,6 +237,13 @@ impl Autosave {
             self.retired.push(scratch);
         }
     }
+    /// Does something once what's going on is done. Closing and quitting come before the rest.
+    pub fn queue(&mut self, action: PendingAction) {
+        let leaving = |a: &PendingAction| matches!(a, PendingAction::Close | PendingAction::Quit);
+        if leaving(&action) || !self.next.as_ref().is_some_and(leaving) {
+            self.next = Some(action);
+        }
+    }
     /// Whether what's on disk should be kept as a version before it's written over.
     pub fn version_due(&mut self) -> bool {
         let due = self.version.is_none_or(|at| at.elapsed() > VERSIONS);
@@ -265,7 +272,9 @@ impl Studio {
             (Some(now), Some(then)) => !t.before.layers[then].same(&self.deck.layers[now]),
             _ => true,
         };
-        changed && self.save.auto.typed != Some(self.revision)
+        // Going back to the text there was before still leaves what was written out of date.
+        let typed = self.save.auto.typed;
+        (changed || typed.is_some()) && typed != Some(self.revision)
     }
 
     fn wants_writing(&self) -> bool {
@@ -282,6 +291,14 @@ impl Studio {
 
     /// Writes the project soon if there's something new. Called whenever the window draws.
     pub(crate) fn watch(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let idle = !self.busy && !self.save.auto.writing && !self.save.prompting;
+        if idle && self.save.auto.next.is_some() {
+            cx.defer_in(window, |s, window, cx| {
+                if let Some(action) = s.save.auto.next.take() {
+                    s.finish_first(action, window, cx);
+                }
+            });
+        }
         if !self.wants_writing() {
             return;
         }
@@ -304,12 +321,22 @@ impl Studio {
     }
 
     /// Writes the project, or says how long to wait first.
-    fn write_if_due(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Duration> {
+    pub(crate) fn write_if_due(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Duration> {
         if !self.wants_writing() {
             self.save.auto.watching = false;
             return None;
         }
-        if self.busy || self.drag.is_some() {
+        if self.save.auto.writing {
+            // This starts again once that's done.
+            self.save.auto.watching = false;
+            return None;
+        }
+        // Whatever is being asked decides what happens to the project.
+        if self.busy || self.save.prompting || self.drag.is_some() {
             return Some(RETRY);
         }
         let now = cx.background_executor().now();

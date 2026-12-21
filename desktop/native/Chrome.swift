@@ -239,6 +239,8 @@ enum StudioSidebarTab: String, CaseIterable, Identifiable {
     @ObservationIgnored private var closing: Any?
     /// Text on the canvas is being typed, so keys are for it.
     @ObservationIgnored var typing = false
+    /// Quitting has to wait for something in this window.
+    @ObservationIgnored var unfinished = false
     @ObservationIgnored weak var window: NSWindow?
     /// Watches keys for the window the panels are in.
     @ObservationIgnored var keys: Any?
@@ -565,9 +567,15 @@ public func studioThumbnails(_ id: UInt64, _ enabled: Bool) {
     ThumbnailStore.shared.setPaused(!enabled, for: id)
 }
 
+@MainActor @_cdecl("studio_unfinished")
+public func studioUnfinished(_ id: UInt64, _ unfinished: Bool) { StudioModel.open[id]?.unfinished = unfinished }
+
 /// The window closed, or never got as far as showing its panels.
 @MainActor @_cdecl("studio_detach")
-public func studioDetach(_ id: UInt64) { StudioModel.open[id]?.close() }
+public func studioDetach(_ id: UInt64) {
+    // Closing the phone preview calls back into GPUI, which is still closing the window.
+    DispatchQueue.main.async { StudioModel.open[id]?.close() }
+}
 
 /// Adds the panels to GPUI's window. `callback` receives the window and each command as JSON, on the main thread.
 @MainActor @_cdecl("studio_attach")

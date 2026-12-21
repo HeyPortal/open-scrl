@@ -287,7 +287,7 @@ mod platform {
             target: *mut c_void,
             receive: extern "C" fn(*mut c_void, *const u8, usize),
         ) -> i32;
-        fn studio_register_session(path: *const c_char) -> bool;
+        fn studio_register_session(path: *const c_char, from: *const c_char) -> bool;
         fn studio_write_thumbnail(json: *const u8, len: usize, path: *const c_char) -> bool;
         fn studio_frame(
             json: *const u8,
@@ -403,10 +403,14 @@ mod platform {
         );
         Ok(())
     }
-    pub fn register_session(project: &Path) -> Result<()> {
+    /// Notes where a project is now. `from` is where it was opened or first kept: what the editor
+    /// says it hasn't changed is still what was saved there.
+    pub fn register_session(project: &Path, from: Option<&Path>) -> Result<()> {
         let path = CString::new(project.as_os_str().as_bytes())?;
+        let from = from.map_or(&b""[..], |p| p.as_os_str().as_bytes());
+        let from = CString::new(from)?;
         ensure!(
-            unsafe { studio_register_session(path.as_ptr()) },
+            unsafe { studio_register_session(path.as_ptr(), from.as_ptr()) },
             "Cannot register saved project"
         );
         Ok(())
@@ -821,7 +825,7 @@ mod platform {
     pub fn photos_fetch(_: &str, _: &Path, _: &str) -> Result<PathBuf, Trouble> {
         Err(Trouble::NoAccess)
     }
-    pub fn register_session(_: &Path) -> Result<()> {
+    pub fn register_session(_: &Path, _: Option<&Path>) -> Result<()> {
         Ok(())
     }
     pub fn write_thumbnail(_: &Request, _: &Path) -> bool {

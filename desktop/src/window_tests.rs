@@ -137,12 +137,13 @@ fn text_is_kept_while_it_is_typed(cx: &mut TestAppContext) {
     assert!(text().contains("Hello there"), "{}", text());
     assert!(state(editor, cx).0, "it isn't an undo step yet");
     // Taking it back while typing goes back on disk too.
-    for _ in 0..30 {
+    // The first letter replaced the text, and the rest is undone a word at a time.
+    for _ in 0..3 {
         send(editor, json!({"command": "undo"}), cx);
-        if editor.read_with(cx, |s, _| s.typing.is_none()).unwrap() {
-            break;
-        }
     }
+    pass(6., cx);
+    let typing = editor.read_with(cx, |s, _| s.typing.is_some()).unwrap();
+    assert_eq!((typing, text()), (true, before.clone()));
     editor
         .update(cx, |s, _, cx| {
             s.stop_typing();
@@ -329,4 +330,100 @@ fn quitting_saves_every_window_and_asks_about_new_projects(cx: &mut TestAppConte
     }
     assert!(save::QUIT.get());
     assert!(folder.unsaved().is_empty(), "there's nothing to recover");
+}
+
+#[gpui::test]
+fn edits_made_while_another_window_asks_are_not_lost(cx: &mut TestAppContext) {
+    let folder = Folder::new(cx);
+    let path = folder.project("A");
+    let (saved, first, second) = (open(&path, cx), blank(cx), blank(cx));
+    for editor in [saved, first, second] {
+        add_shape(editor, cx);
+    }
+    cx.update(save::quit);
+    cx.run_until_parked();
+    assert_eq!(layers(&path), 1);
+    add_shape(saved, cx);
+    cx.simulate_prompt_answer("Don’t Save");
+    cx.run_until_parked();
+    // The first was let go, and then changed.
+    add_shape(first, cx);
+    cx.simulate_prompt_answer("Don’t Save");
+    cx.run_until_parked();
+    assert_eq!(layers(&path), 2);
+    assert!(cx.has_pending_prompt() && !save::QUIT.get());
+    cx.simulate_prompt_answer("Don’t Save");
+    cx.run_until_parked();
+    assert!(save::QUIT.get());
+}
+
+#[gpui::test]
+fn nothing_is_written_while_the_user_is_asked(cx: &mut TestAppContext) {
+    let folder = Folder::new(cx);
+    let editor = blank(cx);
+    add_shape(editor, cx);
+    send(editor, json!({"command": "close"}), cx);
+    pass(10., cx);
+    assert!(folder.unsaved().is_empty());
+    // Asking again brings up the same question.
+    send(editor, json!({"command": "close"}), cx);
+    cx.simulate_prompt_answer("Save");
+    cx.run_until_parked();
+    let path = folder.0.join("Mine.openscrl");
+    let chosen = path.clone();
+    cx.simulate_new_path_selection(move |_| Some(chosen));
+    cx.run_until_parked();
+    assert!(!is_open(editor, cx));
+    assert_eq!(layers(&path), 1);
+}
+
+#[gpui::test]
+fn only_one_save_runs_at_a_time(cx: &mut TestAppContext) {
+    let folder = Folder::new(cx);
+    let path = folder.project("A");
+    let editor = open(&path, cx);
+    add_shape(editor, cx);
+    pass(1.5, cx);
+    editor
+        .update(cx, |s, window, cx| {
+            // The timer goes off while this one is being written.
+            s.write(true, None, window, cx);
+            assert_eq!(s.write_if_due(window, cx), None);
+            assert!(s.save.auto.writing);
+            // Quitting isn't forgotten when the user also saves, and neither starts another write.
+            s.finish_first(save::PendingAction::Quit, window, cx);
+            s.save(window, cx);
+            let next = &s.save.auto.next;
+            assert!(matches!(next, Some(save::PendingAction::Quit)), "{next:?}");
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert!(save::QUIT.get());
+    assert_eq!(
+        (layers(&path), state(editor, cx)),
+        (1, (false, String::new()))
+    );
+}
+
+#[gpui::test]
+fn closing_waits_for_an_import(cx: &mut TestAppContext) {
+    let folder = Folder::new(cx);
+    let path = folder.project("A");
+    let editor = open(&path, cx);
+    editor
+        .update(cx, |s, window, cx| {
+            s.busy = true;
+            assert!(!s.request_close(window, cx));
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert!(is_open(editor, cx));
+    editor
+        .update(cx, |s, _, cx| {
+            s.busy = false;
+            cx.notify();
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert!(!is_open(editor, cx));
 }
