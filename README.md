@@ -103,6 +103,10 @@ and [HDR export](docs/mac.md#adaptive-hdr-still-export) to JPEG and HEIC.
 Apple silicon). Builds aren't notarized yet, so allow the first launch in
 **System Settings ▸ Privacy & Security**.
 
+[`desktop/`](./desktop) holds a prototype of the same app on [GPUI](https://www.gpui.rs/), with
+its canvas and editing in Rust. It opens and saves the same projects, but isn't released yet, so
+back up a project before trying it.
+
 ## Your data
 
 The web app saves everything in your browser. **Clearing the site's data deletes your

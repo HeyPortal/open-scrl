@@ -2,7 +2,7 @@
 
 Guidance for coding agents (and humans) working in this repository. `CLAUDE.md` just imports this file.
 
-Open-SCRL is a local-first photo grid / social carousel maker. The repo holds two independent codebases: a React PWA (repo root, `src/`) and a native SwiftUI Mac app (`macos/`). They share only the on-disk project JSON schema (`ProjectDocumentV2`); there is no shared code.
+Open-SCRL is a local-first photo grid / social carousel maker. The repo holds two independent codebases: a React PWA (repo root, `src/`) and a native SwiftUI Mac app (`macos/`). They share only the on-disk project JSON schema (`ProjectDocumentV2`); there is no shared code. `desktop/` is a prototype of the Mac app on GPUI (Rust), which compiles part of `macos/OpenSCRL`.
 
 ## Web app commands
 
@@ -37,6 +37,17 @@ macos/Scripts/make-dmg.sh   # package the Release build into macos/build/dmg/Ope
 ```
 
 Version lives in `MARKETING_VERSION` in `project.pbxproj` (release PRs are named `release/macos-vX.Y.Z`).
+
+## GPUI Mac prototype commands
+
+Requires Rust as well as Xcode 27 / macOS 27. The document, history and input code also builds and tests on Linux.
+
+```bash
+cd desktop
+cargo test --locked --release
+cargo clippy --locked --all-targets
+./package-mac.sh   # target/release/Open-SCRL GPUI.app
+```
 
 ## Web architecture
 
@@ -84,6 +95,10 @@ Under `macos/OpenSCRL/`: SwiftUI shell with AppKit for the canvas, menus, and te
 
 Web and Mac projects are stored separately and don't transfer between apps yet.
 
+## GPUI prototype architecture
+
+`desktop/src/` (Rust) owns the document, undo history, canvas and input; `desktop/native/` (Swift) holds the SwiftUI panels and calls the Mac app's renderer, exporter and media code. `native/build.sh` lists the files it compiles from `macos/OpenSCRL`. **When you change one of those files or the project schema, build `desktop/` too**: Rust reads and writes the same project JSON (`src/scene.rs`, `src/save.rs`), and nothing in CI builds it. `desktop/README.md` describes each file and the `--check` runs that compare its output with the Mac app's.
+
 ## Docs
 
 `PLAN.md` is the original plan with proposed features (not a list of what's implemented); `PERFORMANCE_REVIEW.md` records performance/reliability fixes and known limitations. `docs/design.md` describes the Studio shell and theme contract; `docs/mobile.md` describes phone workflows, `docs/web-updates.md` describes offline/update behavior, and `docs/web-stack-upgrade.md` records the runtime upgrade and mobile integration checks. Keep README screenshots and the mobile guide in step with user-visible changes.
@@ -109,7 +124,7 @@ Rebase on `main` before asking for review if it has moved, and say in the PR wha
 - Add a body when the why isn't obvious from the subject. Wrap it at 72 columns.
 - Keep each commit buildable. Split unrelated changes, and when a feature touches both apps it's fine to commit web and Mac separately (`… (web)` / `feat(mac): …`).
 - Agents end the message with a `Co-Authored-By:` trailer for the model that wrote it.
-- Don't commit build output (`dist/`, `macos/build/`, `test-results/`) or local media.
+- Don't commit build output (`dist/`, `macos/build/`, `desktop/target/`, `test-results/`) or local media.
 
 **Before opening a PR,** run what CI runs. If you skip a step, say so in the PR.
 
