@@ -50,6 +50,7 @@ export default defineConfig({
     },
   },
   server: {
+    watch: { ignored: ['**/desktop/target/**'] },
     port: 5173,
     host: '127.0.0.1',
   },
