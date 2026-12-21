@@ -21,6 +21,7 @@ export function validateProject(value: unknown): asserts value is ProjectDocumen
       if (layer.width <= 0 || layer.height <= 0 || layer.opacity < 0 || layer.opacity > 1) return fail();
       if (layer.kind === 'image' && [layer.cropScale, layer.cropOffsetX, layer.cropOffsetY, layer.cornerRadius].some((n) => !Number.isFinite(n))) return fail();
       if (layer.kind === 'image' && (layer.cropScale < 1 || Math.abs(layer.cropOffsetX) > 0.5 || Math.abs(layer.cropOffsetY) > 0.5)) return fail();
+      if (layer.kind === 'image' && layer.trim && !(layer.trim.start >= 0 && layer.trim.end > layer.trim.start)) return fail();
       if (layer.kind === 'text' && (typeof layer.text !== 'string' || typeof layer.fontFamily !== 'string')) return fail();
     }
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AssetMeta, ProjectDocumentV2 } from '@/types';
-import { getAnimatedAssetIdsForSlide, setVideoElementPlaying, slideHasAnimatedMedia } from './media';
+import type { AssetMeta, ImageLayer, ProjectDocumentV2 } from '@/types';
+import { getAnimatedAssetIdsForSlide, setVideoElementPlaying, slideHasAnimatedMedia, slideVideoDuration } from './media';
 
 const doc: ProjectDocumentV2 = {
   schemaVersion: 2,
@@ -63,5 +63,22 @@ describe('per-slide animated media selection', () => {
 
     await setVideoElementPlaying(video, false);
     expect(pause).toHaveBeenCalledOnce();
+  });
+});
+
+describe('slide video duration', () => {
+  const lasts = (seconds: number, trim?: { start: number; end: number }) => {
+    const trimmed = { ...doc, layers: { ...doc.layers, 'video-layer': { ...doc.layers['video-layer'], trim } as ImageLayer } };
+    return slideVideoDuration(trimmed, 'slide-two', (id) => id === 'video' ? { ...assets[1], duration: seconds } : assets.find((item) => item.id === id));
+  };
+  it('follows the trimmed clip, not the file', () => {
+    expect(lasts(30)).toBe(30);
+    expect(lasts(30, { start: 5, end: 15 })).toBe(10);
+    // Trimming is how a long video's later part gets under the limit.
+    expect(lasts(300)).toBe(60);
+    expect(lasts(300, { start: 200, end: 220 })).toBe(20);
+  });
+  it('never goes below the shortest slide', () => {
+    expect(lasts(30, { start: 5, end: 6 })).toBe(3);
   });
 });

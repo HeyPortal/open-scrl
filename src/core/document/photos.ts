@@ -1,4 +1,4 @@
-import type { ImageLayer, ProjectDocumentV2 } from '@/types';
+import type { ImageLayer, ProjectDocumentV2, VideoTrim } from '@/types';
 import { getSlideLayers } from './selectors';
 
 /** Filled, visible photo frames. Locks freeze geometry, not their contents. */
@@ -18,9 +18,11 @@ export function canSwapPhotoFrames(doc: ProjectDocumentV2, sourceId: string, tar
     && source.visible && target.visible && source.assetId !== target.assetId;
 }
 
-/** Assign content without changing the frame or its styling. */
-export function setFramePhoto(layer: ImageLayer, assetId: string | null): void {
+/** Assign content without changing the frame or its styling. A video's trim belongs to the content, so it's set with it. */
+export function setFramePhoto(layer: ImageLayer, assetId: string | null, trim?: VideoTrim | null): void {
   layer.assetId = assetId;
+  if (trim) layer.trim = { ...trim };
+  else delete layer.trim;
   layer.cropOffsetX = 0;
   layer.cropOffsetY = 0;
   layer.cropScale = 1;

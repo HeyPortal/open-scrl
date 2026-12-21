@@ -16,7 +16,8 @@ enum ExportError: LocalizedError {
     }
 }
 
-/// Decodes a video's frames in order (looping), oriented by the track's transform.
+/// Decodes a video's frames in order, oriented by the track's transform. Loops the whole file,
+/// or the trimmed part of it.
 private final class VideoFrameReader {
     private struct Frame {
         let time: Double
@@ -30,11 +31,11 @@ private final class VideoFrameReader {
     private var provider: AVAssetReaderOutput.Provider<CMReadySampleBuffer<CMSampleBuffer.DynamicContent>>?
     private var current: Frame?
     private var upcoming: Frame?
-    let duration: Double
+    private let range: ClipRange
 
-    init(url: URL) async throws {
+    init(url: URL, trim: VideoTrim?) async throws {
         asset = AVURLAsset(url: url)
-        duration = try await asset.load(.duration).seconds
+        range = ClipRange(trim, duration: try await asset.load(.duration).seconds)
         composition = try? await AVVideoComposition.videoComposition(withPropertiesOf: asset)
         try await restart()
     }
@@ -58,6 +59,11 @@ private final class VideoFrameReader {
         } else {
             throw ExportError.renderFailed
         }
+        if range.start > 0 {
+            // Reading starts a little early so the frame already on screen at the in point is found.
+            let start = CMTime(seconds: max(0, range.start - 1), preferredTimescale: 600)
+            reader.timeRange = CMTimeRange(start: start, duration: .positiveInfinity)
+        }
         let provider = reader.outputProvider(for: output)
         try reader.start()
         self.reader = reader
@@ -78,7 +84,7 @@ private final class VideoFrameReader {
     }
 
     func frame(at time: Double) async throws -> CIImage? {
-        let t = duration > 0 ? time.truncatingRemainder(dividingBy: duration) : 0
+        let t = range.sourceTime(at: time)
         if let current, t + 0.0005 < current.time { try await restart() }
         while true {
             if upcoming == nil { upcoming = try await readNext() }
@@ -107,8 +113,8 @@ enum VideoSlideRenderer {
         var duration = defaultDuration
         let assets = project.assetsByID
         for item in project.scene(intersecting: project.viewport(ofSlide: index)) {
-            guard let asset = assets[item.layer.image?.assetID ?? ""], asset.mediaKind.isAnimated else { continue }
-            duration = max(duration, asset.duration)
+            guard let asset = assets.placed(item.layer.image), asset.mediaKind.isAnimated else { continue }
+            duration = max(duration, asset.playRange.length)
         }
         return min(maxDuration, duration)
     }
@@ -117,7 +123,7 @@ enum VideoSlideRenderer {
         let assets = project.assetsByID
         var seen = Set<String>()
         return project.scene(intersecting: project.viewport(ofSlide: index)).compactMap { item in
-            guard let asset = assets[item.layer.image?.assetID ?? ""], asset.mediaKind.isAnimated, seen.insert(asset.id).inserted else { return nil }
+            guard let asset = assets.placed(item.layer.image), asset.mediaKind.isAnimated, seen.insert(asset.renderKey).inserted else { return nil }
             return asset
         }
     }
@@ -144,10 +150,10 @@ enum VideoSlideRenderer {
             case .gif:
                 if let data = media.data(for: asset), let source = CGImageSourceCreateWithData(data as CFData, nil),
                    let frames = AnimatedFrames(source: source, maxPixel: Int(max(width, height)) * 2) {
-                    gifs[asset.id] = frames
+                    gifs[asset.renderKey] = frames
                 }
             case .video:
-                if let file = media.fileURL(for: asset) { videos[asset.id] = try await VideoFrameReader(url: file) }
+                if let file = media.fileURL(for: asset) { videos[asset.renderKey] = try await VideoFrameReader(url: file, trim: asset.clip) }
             case .image:
                 break
             }

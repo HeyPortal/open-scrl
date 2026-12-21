@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState, useSyncExternalStore, type RefObject } from 'react';
-import { Copy, Ellipsis, ImagePlus, Lock, Trash2 } from 'lucide-react';
+import { Copy, Ellipsis, ImagePlus, Lock, Scissors, Trash2 } from 'lucide-react';
 import { useEditor } from '@/store/editor';
 import { useEditorSession } from '@/editor/sessionStore';
 import { editorActivity } from '@/editor/activity';
@@ -7,12 +7,16 @@ import { findLayerSlideId } from '@/core/document/selectors';
 import { rotatedBounds, unionBounds } from '@/core/document/geometry';
 import { DropdownMenu } from '@/components/Menu';
 import { layerMenu } from '@/app/menus';
+import { useAssets } from '@/store/assets';
+import { getMediaKind } from '@/lib/media';
 import { runStudioAction } from './StudioControls';
 
 /** The stage's public scroller plus document world coordinates keep seam selections anchored. */
 export function StudioSelectionToolbar({ frameRef, width, height }: { frameRef: RefObject<HTMLDivElement | null>; width: number; height: number }) {
   const doc = useEditor((s) => s.doc);
   const ids = useEditorSession((s) => s.selectedLayerIds);
+  const only = ids.length === 1 ? doc.layers[ids[0]] : undefined;
+  const video = useAssets((s) => only?.kind === 'image' && s.assets.some((asset) => asset.id === only.assetId && getMediaKind(asset) === 'video'));
   const zoom = useEditorSession((s) => s.zoom);
   const focus = useEditorSession((s) => s.slideFocusRequest);
   const activity = useSyncExternalStore(editorActivity.subscribe, editorActivity.getSnapshot);
@@ -45,7 +49,7 @@ export function StudioSelectionToolbar({ frameRef, width, height }: { frameRef: 
   if (y + 44 > height - 8) return null;
   const photo = layers.length === 1 && layers[0].kind === 'image';
   return <div className="studio-selection-toolbar studio-glass" role="toolbar" aria-label="Selection actions" style={{ left: x, top: y }}>
-    {photo && <><button className="icon-btn" aria-label="Replace photo…" title="Replace photo…" onClick={() => useEditorSession.getState().setLeftPanel('photos')}><ImagePlus size={16} aria-hidden /></button><span className="studio-divider" aria-hidden /></>}
+    {photo && <><button className="icon-btn" aria-label="Replace photo…" title="Replace photo…" onClick={() => useEditorSession.getState().setLeftPanel('photos')}><ImagePlus size={16} aria-hidden /></button>{video && <button className="icon-btn" aria-label="Trim video…" title="Trim video…" onClick={() => runStudioAction('trim-video')}><Scissors size={15} aria-hidden /></button>}<span className="studio-divider" aria-hidden /></>}
     <button className="icon-btn" aria-label="Duplicate" title="Duplicate" onClick={() => runStudioAction('duplicate-layer')}><Copy size={15} aria-hidden /></button>
     <button className="icon-btn" aria-label="Lock / unlock" title="Lock / unlock" onClick={() => runStudioAction('toggle-lock')}><Lock size={15} aria-hidden /></button>
     <button className="icon-btn danger-hover" aria-label="Delete" title="Delete" onClick={() => runStudioAction('delete-layer')}><Trash2 size={15} aria-hidden /></button>

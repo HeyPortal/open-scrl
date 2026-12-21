@@ -1,15 +1,17 @@
-import type { AssetMeta, Background, Layer, ProjectDocumentV2 } from '@/types';
+import type { AssetMeta, Background, Layer, ProjectDocumentV2, VideoTrim } from '@/types';
 import { compileScene } from '@/core/scene/compileScene';
 import { getSlideViewport } from '@/core/document/coordinates';
 import { getAssetThumbUrl } from '@/lib/assets';
 import { getMediaKind } from '@/lib/media';
+import { clipRange, mediaKey } from '@/core/document/trim';
+import { videoPosterAt } from '@/lib/videoFrames';
 import { imageResourceManager } from './resources/ImageResourceManager';
 import { paintBackground, paintCheckerboard, paintLayer, type Context2D, type PaintMedia } from './paint/layers';
 import { ensureLayerFonts } from './fonts/families';
 
 /**
  * Main-thread slide previews (filmstrip thumbnails, the phone preview) drawn with the same
- * painter as the canvas and export. Videos show their poster frame.
+ * painter as the canvas and export. Videos show the first frame of their clip.
  */
 
 export interface SlideScene {
@@ -49,9 +51,12 @@ function poster(assetId: string) {
 
 interface Loaded { media: PaintMedia; release: () => void }
 
-async function loadMedia(assetId: string, edge: number, meta: AssetMeta | undefined): Promise<Loaded | null> {
+async function loadMedia(assetId: string, edge: number, meta: AssetMeta | undefined, trim?: VideoTrim | null): Promise<Loaded | null> {
   try {
     if (meta && getMediaKind(meta) === 'video') {
+      const { start } = clipRange(trim, meta.duration);
+      const frame = start > 0 ? await videoPosterAt(assetId, start) : null;
+      if (frame) return { media: { source: frame, width: frame.width, height: frame.height }, release: () => undefined };
       const image = await poster(assetId);
       return image ? { media: { source: image, width: image.naturalWidth, height: image.naturalHeight }, release: () => undefined } : null;
     }
@@ -78,13 +83,14 @@ export async function paintSlidePreview(
   await ensureLayerFonts(scene.items.map((item) => item.layer)).catch(() => undefined);
   const scale = pixelWidth / format.width;
   const edge = Math.max(format.width, format.height) * scale * 1.5;
-  const ids = new Set<string>();
-  if (scene.background.kind === 'image' && scene.background.assetId) ids.add(scene.background.assetId);
-  for (const { layer } of scene.items) if (layer.kind === 'image' && layer.assetId) ids.add(layer.assetId);
+  // Keyed per clip: one video can open on different frames in different layers.
+  const wanted = new Map<string, { id: string; trim?: VideoTrim | null }>();
+  if (scene.background.kind === 'image' && scene.background.assetId) wanted.set(scene.background.assetId, { id: scene.background.assetId });
+  for (const { layer } of scene.items) if (layer.kind === 'image' && layer.assetId) wanted.set(mediaKey(layer), { id: layer.assetId, trim: layer.trim });
   const loaded = new Map<string, Loaded>();
-  await Promise.all([...ids].map(async (id) => {
-    const value = await loadMedia(id, edge, assets.get(id));
-    if (value) loaded.set(id, value);
+  await Promise.all([...wanted].map(async ([key, { id, trim }]) => {
+    const value = await loadMedia(id, edge, assets.get(id), trim);
+    if (value) loaded.set(key, value);
   }));
   try {
     if (options.isCurrent && !options.isCurrent()) return false;
@@ -98,7 +104,7 @@ export async function paintSlidePreview(
     paintBackground(ctx, bg, format.width, format.height, bgMedia && bg.kind === 'image' ? { ...bgMedia, key: `${bg.assetId}@${bgMedia.width}` } : null);
     for (const { layer, x } of scene.items) {
       if (layer.kind === 'image' && !layer.assetId) continue;
-      const media = layer.kind === 'image' && layer.assetId ? loaded.get(layer.assetId)?.media : undefined;
+      const media = layer.kind === 'image' && layer.assetId ? loaded.get(mediaKey(layer))?.media : undefined;
       if (layer.kind === 'image' && !media) continue;
       paintLayer(ctx, layer, x, media);
     }

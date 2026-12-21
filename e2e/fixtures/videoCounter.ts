@@ -2,7 +2,8 @@ import { Output, Mp4OutputFormat, BufferTarget, CanvasSource, Input, BlobSource,
 import { assetRepository } from '../../src/assets/indexeddb/IndexedDbAssetRepository';
 import { renderSlideAsVideo } from '../../src/export/video';
 
-export async function exportVideoCounter() {
+/** `trim` plays part of the three-second source; frame `index` of the export then shows source frame `trim.start * 30 + …`. */
+export async function exportVideoCounter(trim?: import('../../src/types').VideoTrim) {
   if (!('VideoEncoder' in window) || !('VideoDecoder' in window)) return null;
   const supported = await VideoEncoder.isConfigSupported({ codec: 'avc1.64002a', width: 320, height: 240 });
   if (!supported.supported) return null;
@@ -26,7 +27,7 @@ export async function exportVideoCounter() {
   source.close(); await output.finalize();
   const blob = new Blob([target.buffer!], { type: 'video/mp4' });
   const asset = await assetRepository.commit({ file: blob, thumbnail: new Blob(), hash: 'mp4-counter', width: 320, height: 240, mime: 'video/mp4', name: 'counter.mp4', mediaKind: 'video', duration: 3 }, 'mp4-export-test');
-  const layer: import('../../src/types').ImageLayer = { id: 'video', kind: 'image', name: 'Counter', x: 0, y: 0, width: 320, height: 240, rotation: 0, opacity: 1, visible: true, locked: false, assetId: asset.id, cornerRadius: 0, cropOffsetX: 0, cropOffsetY: 0, cropScale: 1 };
+  const layer: import('../../src/types').ImageLayer = { id: 'video', kind: 'image', name: 'Counter', x: 0, y: 0, width: 320, height: 240, rotation: 0, opacity: 1, visible: true, locked: false, assetId: asset.id, cornerRadius: 0, cropOffsetX: 0, cropOffsetY: 0, cropScale: 1, ...(trim && { trim }) };
   const doc: import('../../src/types').ProjectDocumentV2 = { schemaVersion: 2, revision: 0, id: 'mp4-export-test', name: 'Counter', format: { name: 'Test', width: 320, height: 240 }, slideOrder: ['slide'], slides: { slide: { id: 'slide', background: { kind: 'solid', color: '#ffffff' }, layerOrder: ['video', 'duplicate'] } }, layers: { video: layer, duplicate: { ...layer, id: 'duplicate', opacity: .5 } }, createdAt: 0, updatedAt: 0 };
   // The same clip appears twice; both placements must share one source timeline.
   const originalDecode = VideoDecoder.prototype.decode;
@@ -52,7 +53,8 @@ export async function exportVideoCounter() {
     sample.draw(ctx, 0, 0, 320, 240);
     let actual = 0;
     for (let bit = 0; bit < 8; bit++) if (ctx.getImageData(bit * 32 + 16, 120, 1, 1).data[0] > 128) actual |= 1 << bit;
-    const expected = Math.floor(index * 30 / fps + 1e-4);
+    const played = Math.floor(index * 30 / fps + 1e-4);
+    const expected = trim ? Math.round(trim.start * 30) + played % Math.round((trim.end - trim.start) * 30) : played;
     if (actual !== expected) mismatches.push({ index, expected, actual });
     timestamps.push(sample.timestamp); index++; sample.close();
   }

@@ -90,7 +90,7 @@ enum CarouselExporter {
             return HDRExportReport()
         }
         let images = ExportImageSource(media: media)
-        await images.preparePosters(for: project.usedAssets)
+        await images.preparePosters(for: project.placedAssets)
         let hdrImages = options.adaptiveHDR && options.supportsHDR ? HDRExportImageSource(media: media, sdr: images) : nil
         let sources = hdrImages.map { HDRStillExporter.sourceSlideIndices(project, slides: [index], images: $0, allowAnimated: true) } ?? []
         if hdrImages != nil && sources.isEmpty { throw HDRExportError.noHDRContent }

@@ -33,9 +33,12 @@ struct FilmstripView: View {
                                     .overlay { Image(systemName: "plus").font(.title3).foregroundStyle(.secondary) }
                                 Text(" ").font(.caption2)
                             }
+                            // Without this, only the plus and the dashed outline take clicks.
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .help("New Slide (⇧⌘N)")
+                        .accessibilityLabel("New Slide")
                     }
                     .reorderContainer(for: SlideDragItem.self) { difference in
                         var order = project.slides.map(\.id)

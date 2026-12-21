@@ -1,0 +1,60 @@
+/* Video trimmer. A native modal dialog that borrows the Studio dialog's surface. */
+.trim-dialog { max-width: 640px; max-height: calc(100dvh - 32px); margin: auto; padding: 0; color: rgb(var(--c-ink)); }
+.trim-dialog[open] { display: flex; flex-direction: column; }
+.trim-dialog:modal { overscroll-behavior: contain; }
+.trim-dialog::backdrop { background: rgb(var(--c-bg) / .6); backdrop-filter: blur(6px); overflow: hidden; overscroll-behavior: contain; }
+.trim-body { display: grid; grid-auto-rows: max-content; gap: 14px; min-height: 0; padding: 16px 20px; overflow-y: auto; }
+.trim-stage { --tallest: min(44dvh, 400px); justify-self: center; width: min(100%, var(--tallest) * var(--ratio)); aspect-ratio: var(--ratio); border-radius: var(--radius-control); overflow: hidden; background: #000; }
+.trim-stage video { display: block; width: 100%; height: 100%; object-fit: contain; cursor: pointer; }
+
+.trim-controls { display: flex; align-items: center; gap: 10px; }
+.trim-play { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 56px; border-radius: var(--radius-control); background: rgb(var(--c-bg-inset)); color: rgb(var(--c-ink)); transition: background-color .12s; }
+.trim-play:hover { background: rgb(var(--c-bg-hover)); }
+.trim-play:focus-visible { outline: 2px solid rgb(var(--c-accent)); outline-offset: 2px; }
+/* The side padding is where the handles sit when the clip reaches either end. */
+.trim-track { --handle: 16px; flex: 1; min-width: 0; padding: 0 var(--handle); border-radius: var(--radius-control); background: rgb(var(--c-bg-inset)); touch-action: none; user-select: none; -webkit-user-select: none; }
+.trim-rail { position: relative; height: 56px; }
+.trim-film { display: block; width: 100%; height: 100%; }
+.trim-shade { position: absolute; top: 0; bottom: 0; background: rgb(var(--c-bg) / .72); pointer-events: none; }
+.trim-clip { position: absolute; top: 0; bottom: 0; box-shadow: inset 0 3px rgb(var(--c-accent)), inset 0 -3px rgb(var(--c-accent)); }
+.trim-move { position: absolute; inset: 0; cursor: grab; }
+.trim-move:active { cursor: grabbing; }
+.trim-handle { position: absolute; top: 0; bottom: 0; width: var(--handle); background: rgb(var(--c-accent)); cursor: ew-resize; }
+.trim-handle::before { content: ''; position: absolute; inset: 0 -4px; }
+.trim-handle::after { content: ''; position: absolute; top: 50%; left: 50%; width: 3px; height: 18px; border-radius: 2px; background: rgb(var(--c-accent-ink)); transform: translate(-50%, -50%); }
+.trim-handle-start { right: 100%; border-radius: var(--radius-control) 0 0 var(--radius-control); }
+.trim-handle-end { left: 100%; border-radius: 0 var(--radius-control) var(--radius-control) 0; }
+.trim-handle:hover { background: rgb(var(--c-accent-hover)); }
+.trim-handle:focus-visible, .trim-move:focus-visible { outline: 2px solid rgb(var(--c-ink)); outline-offset: 2px; }
+.trim-playhead { position: absolute; top: 3px; bottom: 3px; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .4); pointer-events: none; }
+
+.trim-times { display: flex; align-items: flex-end; gap: 10px; }
+.trim-field { display: grid; gap: 5px; font-size: 11px; color: rgb(var(--c-ink-dim)); }
+.trim-field .input { width: 84px; font-variant-numeric: tabular-nums; }
+.trim-elapsed { margin-left: auto; padding-bottom: 8px; font-size: 12px; font-variant-numeric: tabular-nums; color: rgb(var(--c-ink-dim)); }
+.trim-hint { min-height: 2.9em; font-size: 12px; line-height: 1.45; color: rgb(var(--c-ink-dim)); }
+.trim-foot { display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid rgb(var(--c-line) / var(--c-line-alpha)); }
+
+@media (max-width: 767px), (pointer: coarse) {
+  .trim-dialog { width: calc(100% - 20px); max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  .trim-body { padding: 14px; }
+  .trim-track { --handle: 22px; }
+  .trim-handle::before { inset: 0 -11px 0 0; }
+  .trim-handle-start::before { inset: 0 0 0 -11px; }
+  .trim-field { flex: 1; min-width: 0; }
+  .trim-field .input { width: 100%; height: 44px; font-size: 16px; }
+  .trim-elapsed { display: none; }
+  .trim-foot { padding: 12px 14px; }
+  .trim-foot .btn, .trim-dialog .icon-btn { min-height: 44px; }
+  .trim-dialog .icon-btn { min-width: 44px; }
+}
+/* The header's close button does the same job where the row is too narrow for both. */
+@media (max-width: 400px) { .trim-cancel { display: none; } }
+@media (max-height: 560px) { .trim-stage { --tallest: 30dvh; } .trim-hint { min-height: 0; } }
+/* A phone on its side: the preview sits beside the controls so nothing needs scrolling. */
+@media (max-height: 560px) and (min-width: 600px) {
+  .trim-dialog { max-width: 780px; }
+  .trim-body { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .trim-body > * { grid-column: 2; }
+  .trim-stage { --tallest: max(120px, 100dvh - 190px); grid-area: 1 / 1 / span 4; align-self: start; }
+}

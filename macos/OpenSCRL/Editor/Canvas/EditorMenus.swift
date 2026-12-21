@@ -42,6 +42,9 @@ enum EditorMenus {
         case .image(let props):
             if props.assetID != nil {
                 menu.addItem(ActionMenuItem("Adjust Crop", symbol: "crop") { c.beginCropEditing(id) })
+                if c.canTrim(layer) {
+                    menu.addItem(ActionMenuItem("Trim Video…", symbol: "scissors") { c.beginTrimming(id) })
+                }
                 menu.addItem(ActionMenuItem("Blend Photos", symbol: "square.on.square", enabled: c.canBlendSelectedSeam) { c.blendSelectedSeam() })
                 menu.addItem(ActionMenuItem("Replace Photo…", symbol: "photo.badge.arrow.down") { c.replacePhoto(id) })
                 menu.addItem(ActionMenuItem("Reset Photo", symbol: "arrow.counterclockwise") { c.resetPhoto(id) })

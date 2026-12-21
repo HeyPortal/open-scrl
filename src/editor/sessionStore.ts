@@ -3,7 +3,7 @@ import { MEDIA_SHAPES, type MediaShape, type MediaSort } from '@/lib/mediaLibrar
 
 export type LeftPanel = 'templates' | 'photos' | 'text' | 'shapes' | 'background' | 'export';
 export type SaveStatus = 'saved' | 'pending' | 'saving';
-export type Overlay = 'palette' | 'shortcuts' | 'export' | 'fonts' | null;
+export type Overlay = 'palette' | 'shortcuts' | 'export' | 'fonts' | 'trim' | null;
 
 interface SessionState {
   selectedSlideId: string;

@@ -2,7 +2,7 @@ import type { MenuEntry } from '@/components/Menu';
 import { useEditorSession } from '@/editor/sessionStore';
 import { useEditor } from '@/store/editor';
 import { currentSelection } from '@/editor/selectionActions';
-import { buildActions, formatBinding, type Action } from './actions';
+import { buildActions, formatBinding, selectedVideo, type Action } from './actions';
 
 const SEP = { separator: true } as const;
 
@@ -46,7 +46,7 @@ export function layerMenu(options: { onRename?: () => void } = {}): MenuEntry[] 
   const tidy = items.filter((item, i) => !('separator' in item && (i === 0 || 'separator' in items[i - 1])));
   const layer = layers[0];
   if (!many && options.onRename) tidy.push({ label: 'Rename', onSelect: options.onRename });
-  if (!many && layer.kind === 'image') tidy.push(SEP, { label: layer.assetId ? 'Replace photo…' : 'Choose photo…', onSelect: () => useEditorSession.getState().setLeftPanel('photos') });
+  if (!many && layer.kind === 'image') tidy.push(SEP, ...(selectedVideo() ? fromActions(['trim-video']) : []), { label: layer.assetId ? 'Replace photo…' : 'Choose photo…', onSelect: () => useEditorSession.getState().setLeftPanel('photos') });
   return tidy;
 }
 

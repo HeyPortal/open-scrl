@@ -20,6 +20,7 @@ struct CanvasRepresentable: NSViewRepresentable {
         _ = controller.slideFocusRequest
         _ = controller.editingTextLayerID
         _ = controller.cropLayerID
+        _ = controller.trimmingLayerID
         _ = controller.selectedLayer?.image?.assetID
         _ = controller.project
         view.syncWithController()

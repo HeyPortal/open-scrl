@@ -273,7 +273,7 @@ enum Renderer {
             if options.editor { drawSlotPlaceholder(box: box, clip: clip, cg: cg, highlighted: options.highlightedSlotIDs.contains(layerID), accent: options.accent, missing: false) }
             return
         }
-        guard let asset = assets[assetID] else {
+        guard let asset = assets[assetID]?.placed(with: props.trim) else {
             if options.editor { drawSlotPlaceholder(box: box, clip: clip, cg: cg, highlighted: options.highlightedSlotIDs.contains(layerID), accent: options.accent, missing: true) }
             return
         }
@@ -285,7 +285,7 @@ enum Renderer {
         if let image = images?.image(for: asset, pixelEdge: edge) {
             cg.interpolationQuality = options.interpolation
             if let blend = props.seamBlend?.sanitized, let target = seamTarget,
-               let targetAsset = assets[target.layer.image?.assetID ?? ""], target.layer.opacity > 0,
+               let targetAsset = assets.placed(target.layer.image), target.layer.opacity > 0,
                let targetImage = images?.image(for: targetAsset, pixelEdge: edge),
                let blended = SeamRenderer.image(image, asset: asset,
                     foreground: SceneItem(layer: layer, slideIndex: target.slideIndex, origin: origin), target: target,

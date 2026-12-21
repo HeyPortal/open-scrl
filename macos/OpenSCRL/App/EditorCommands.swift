@@ -112,6 +112,8 @@ struct EditorCommands: Commands {
                 .disabled(layer?.text == nil || layers.count > 1)
             Button("Adjust Crop") { if let id { editor?.beginCropEditing(id) } }
                 .disabled(layer?.image?.assetID == nil || layers.count > 1)
+            Button("Trim Video…") { if let id { editor?.beginTrimming(id) } }
+                .disabled(editor?.canTrim(layer) != true || layers.count > 1)
             Button("Blend Photos") { editor?.blendSelectedSeam() }
                 .disabled(editor?.canBlendSelectedSeam != true)
             Button("Rename Layer") { if let id { editor?.requestRename(id) } }

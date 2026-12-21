@@ -132,6 +132,91 @@ enum ShapeKind: String, Codable, CaseIterable, Sendable {
     case rect, ellipse
 }
 
+/// The part of a layer's video that plays, in seconds of the original file.
+struct VideoTrim: Codable, Hashable, Sendable {
+    var start: Double
+    var end: Double
+}
+
+/// A playable stretch of a video. Same rules as the web app's `core/document/trim.ts`.
+struct ClipRange: Hashable, Sendable {
+    /// Shortest clip the trimmer allows, in seconds.
+    static let minimumLength = 0.1
+
+    var start: Double
+    var end: Double
+    var length: Double { end - start }
+
+    init(start: Double, end: Double) {
+        self.start = start
+        self.end = end
+    }
+
+    /// A missing or unusable trim plays the whole file, and a trim that outruns the file is
+    /// cut to fit.
+    init(_ trim: VideoTrim?, duration: Double) {
+        let full = duration.isFinite && duration > 0 ? duration : 0
+        self.init(start: 0, end: full)
+        guard let trim, trim.start.isFinite, trim.end.isFinite else { return }
+        let start = max(0, trim.start), end = full > 0 ? min(full, trim.end) : trim.end
+        // Allow for rounding in either the trim or the stored duration.
+        guard end - start >= Self.minimumLength / 2 else { return }
+        self.init(start: start, end: end)
+    }
+
+    /// What to store for this range: nothing when it covers the whole video.
+    func trim(of duration: Double) -> VideoTrim? {
+        if start < 0.001 && end > duration - 0.001 { return nil }
+        return VideoTrim(start: (start * 1000).rounded() / 1000, end: (end * 1000).rounded() / 1000)
+    }
+
+    enum Edge: Hashable, Sendable { case start, end, both }
+
+    /// Moves one end, or slides the whole range without changing its length.
+    func moving(_ edge: Edge, to time: Double, duration: Double) -> ClipRange {
+        let shortest = min(Self.minimumLength, duration)
+        var moved = self
+        switch edge {
+        case .start: moved.start = max(0, min(end - shortest, time))
+        case .end: moved.end = min(duration, max(start + shortest, time))
+        case .both:
+            moved.start = max(0, min(duration - length, time))
+            moved.end = min(duration, moved.start + length)
+        }
+        return moved
+    }
+
+    /// Where a looping clip is in its file after playing for `elapsed` seconds.
+    func sourceTime(at elapsed: Double) -> Double {
+        guard length > 0 else { return start }
+        let time = max(0, elapsed).truncatingRemainder(dividingBy: length)
+        // Subtracting the ends can leave the length a hair long, which would show the out point.
+        return length - time < 1e-6 ? start : start + time
+    }
+
+    /// `m:ss.s`, the precision the trimmer's arrow keys move by.
+    static func format(_ seconds: Double) -> String {
+        let tenths = max(0, Int((seconds * 10).rounded()))
+        let rest = tenths % 600
+        return "\(tenths / 600):\(rest < 100 ? "0" : "")\(rest / 10).\(rest % 10)"
+    }
+
+    /// Reads `75`, `1:15`, `1:15.5` or `0:01:15`; nil when it isn't a time.
+    static func parse(_ text: String) -> Double? {
+        let parts = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+            .split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count <= 3 else { return nil }
+        var total = 0.0
+        for (index, part) in parts.enumerated() {
+            let last = index == parts.count - 1
+            guard part.contains(where: \.isNumber), part.allSatisfy({ ("0"..."9").contains($0) || (last && $0 == ".") }),
+                  let value = Double(part) else { return nil }
+            total = total * 60 + value
+        }
+        return total
+    }
+}
+
 struct ImageProperties: Hashable, Sendable {
     var assetID: String?
     var cornerRadius: Double = 0
@@ -144,6 +229,8 @@ struct ImageProperties: Hashable, Sendable {
     /// Border width; 0 means no border.
     var strokeWidth: Double = 0
     var seamBlend: SeamBlend?
+    /// Plays part of a video; nil plays all of it. Ignored for photos and GIFs.
+    var trim: VideoTrim?
 }
 
 struct TextProperties: Hashable, Sendable {
@@ -286,6 +373,26 @@ struct MediaAsset: Codable, Hashable, Identifiable, Sendable {
     /// Where the media came from. `nil` for media copied in by older versions, which stays
     /// stored in the project until the user removes unused copies.
     var origin: MediaOrigin? = nil
+    /// The part of a video one layer plays, set by `placed(with:)`. Never saved: the same video
+    /// can be trimmed differently on each layer.
+    var clip: VideoTrim? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, fileName, mime, contentType, width, height, size, hash, mediaKind, duration, origin
+    }
+
+    /// The media as a layer with this trim shows it.
+    func placed(with trim: VideoTrim?) -> MediaAsset {
+        var placed = self
+        placed.clip = mediaKind == .video ? trim : nil
+        return placed
+    }
+
+    /// Identifies decoded frames. Differently trimmed copies of a video need their own.
+    var renderKey: String { clip.map { "\(id)@\($0.start)-\($0.end)" } ?? id }
+
+    /// What plays: the trimmed part of a video, or all of the media.
+    var playRange: ClipRange { ClipRange(clip, duration: duration) }
 
     var pixelSize: CGSize { CGSize(width: width, height: height) }
 
@@ -386,6 +493,11 @@ extension Project {
         return assets.first { $0.id == id }
     }
 
+    /// The media a photo layer shows, with the layer's trim.
+    func placedAsset(_ image: ImageProperties?) -> MediaAsset? {
+        asset(image?.assetID)?.placed(with: image?.trim)
+    }
+
     var assetsByID: [String: MediaAsset] {
         Dictionary(assets.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
@@ -413,6 +525,14 @@ extension Project {
     var usedAssets: [MediaAsset] {
         let used = usedAssetIDs
         return assets.filter { used.contains($0.id) }
+    }
+
+    /// `usedAssets` as they're placed: a video trimmed differently on two layers appears twice.
+    var placedAssets: [MediaAsset] {
+        let assets = assetsByID
+        var seen = Set<String>()
+        return (slides.compactMap { $0.background.imageAssetID.flatMap { assets[$0] } }
+            + slides.flatMap(\.layers).compactMap { assets.placed($0.image) }).filter { seen.insert($0.renderKey).inserted }
     }
 
     func references(toAsset id: String) -> Int {
@@ -461,5 +581,13 @@ extension Project {
         let first = max(0, Int(floor(bounds.minX / format.width)))
         let last = min(slides.count - 1, Int(floor((bounds.maxX - 0.0001) / format.width)))
         return first <= last ? Array(first...last) : []
+    }
+}
+
+extension [String: MediaAsset] {
+    /// The media a photo layer shows, with the layer's trim.
+    func placed(_ image: ImageProperties?) -> MediaAsset? {
+        guard let image, let id = image.assetID else { return nil }
+        return self[id]?.placed(with: image.trim)
     }
 }

@@ -36,6 +36,7 @@ Create a carousel or pick up a saved project from the [home screen](docs/images/
 - Text with outlines, shadows, gradients, and highlight boxes, in bundled,
   [imported, or Google fonts](docs/custom-fonts.md)
 - Photo masks, borders, and blurred-photo backgrounds
+- [Video trimming](docs/web-export.md#trimming-a-video) that keeps the original file whole
 - Alignment and equal-spacing snapping while you drag
 - [Media sorting and shape filters](docs/media-library.md) for finding photos in larger libraries
 - [Export settings](docs/web-export.md) for PNG/JPEG, resolution, slide selection, and MP4 animations

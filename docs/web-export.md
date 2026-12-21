@@ -22,9 +22,32 @@ share the same settings. All rendering and packaging happen on your device.
   repeat frames. Browser WebCodecs/H.264 support is required for MP4; a
   hardware encoder is used when available, otherwise the browser's software
   encoder. If neither is available, choose still frames.
+  A slide lasts as long as its longest clip, from 3 to 60 seconds; shorter
+  clips repeat. [Trim a video](#trimming-a-video) to choose what plays.
 - **File name** renames the download. ZIPs use
   `<name>_instagram.zip`; individual files use `<name>_01.png`, `.jpg`, or
   `.mp4`. Spaces and punctuation become underscores.
+
+## Trimming a video
+
+Select a video and choose **Trim video…** in its toolbar, right-click menu,
+the **Clip** section of Properties, or the command palette. On a phone it's
+under **More**, and in the **Crop** tab of **Edit**.
+
+![The Trim video window with a clip marked on the timeline](./images/web-trim.png)
+
+- Drag either handle to change where the clip starts or ends. The preview
+  shows the frame at that point.
+- Drag the middle to slide the clip along the video without changing its length.
+- Type exact times in **Start**, **End**, and **Length** (`12`, `0:12.5`), or
+  focus a handle and use the arrow keys: 0.1 seconds a press, 1 second with Shift.
+
+**Done** applies the trim as one undoable change. The original video isn't cut,
+so **Use full video** always brings the rest back. The trim belongs to the layer:
+the same video can play different parts on different slides. The canvas, slide
+thumbnails, and MP4 export all use it.
+
+## Preview and progress
 
 The whole carousel appears at the top as one continuous panorama, so
 photos spread across slides read across the seams. Slides left out of the

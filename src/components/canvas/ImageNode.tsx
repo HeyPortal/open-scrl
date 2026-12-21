@@ -7,7 +7,10 @@ import { getAsset, getAssetMetadata, getAssetThumbUrl, getAssetUrl } from '@/lib
 import { imageResourceManager, type ImageLease } from '@/render/resources/ImageResourceManager';
 import { maskPath } from '@/render/paint/masks';
 import { paintImageContent, paintLayerShadow, type PaintMedia } from '@/render/paint/layers';
-import { getMediaKind, setVideoElementPlaying } from '@/lib/media';
+import { getMediaKind, loopVideoClip, setVideoElementPlaying } from '@/lib/media';
+import { clipRange } from '@/core/document/trim';
+import { videoPosterAt } from '@/lib/videoFrames';
+import { useEditorSession } from '@/editor/sessionStore';
 import { useExport } from '@/editor/exportStore';
 import { SelectionOutline } from './SelectionOutline';
 import {
@@ -67,7 +70,9 @@ export function ImageNode({ layer, asset, activeSlide, selected, onSelect, onCli
   const [animated, setAnimated] = useState(false);
   const [missing, setMissing] = useState(false);
   const exporting = useExport((state) => state.exporting);
-  const playing = selected && !exporting;
+  // The trimmer plays the same video; one at a time is enough to decode.
+  const trimming = useEditorSession((state) => state.overlay === 'trim');
+  const playing = selected && !exporting && !trimming;
   const imageRef = useRef<Konva.Shape | null>(null);
   const idealEdge = chooseEditorImageTier(layer, renderScale);
   const requestedEdge = !activeSlide
@@ -77,6 +82,13 @@ export function ImageNode({ layer, asset, activeSlide, selected, onSelect, onCli
       : Math.min(1024, idealEdge);
   const knownKind = asset ? getMediaKind(asset) : undefined;
   const loadAnimatedOriginal = selected && knownKind !== 'image';
+  const clipStart = clipRange(layer.trim, asset?.duration).start;
+  const clipEnd = clipRange(layer.trim, asset?.duration).end;
+  const trimmed = !!layer.trim;
+  const openAt = useRef(clipStart);
+  useEffect(() => { openAt.current = clipStart; }, [clipStart]);
+  // A playing clip moves its own playhead; only a still needs reloading when the trim changes.
+  const posterStart = loadAnimatedOriginal ? 0 : clipStart;
 
   useEffect(() => {
     let cancelled = false;
@@ -92,6 +104,9 @@ export function ImageNode({ layer, asset, activeSlide, selected, onSelect, onCli
       const kind = getMediaKind(meta);
       setAnimated(kind !== 'image');
       if (kind !== 'image' && !loadAnimatedOriginal) {
+        const frame = kind === 'video' && posterStart > 0 ? await videoPosterAt(assetId, posterStart) : null;
+        if (cancelled) return;
+        if (frame) { setBaseImg(frame); return; }
         const url = await getAssetThumbUrl(assetId); if (cancelled || !url) return;
         const thumbnail = await loadImage(url); if (!cancelled) setBaseImg(thumbnail);
         return;
@@ -99,7 +114,7 @@ export function ImageNode({ layer, asset, activeSlide, selected, onSelect, onCli
       if (kind === 'video') {
         const url = await getAssetUrl(assetId); if (cancelled || !url) return;
         video = document.createElement('video'); video.muted = true; video.loop = true; video.playsInline = true; video.preload = 'auto'; video.src = url;
-        video.onloadeddata = () => { if (cancelled || !video) return; video.width = video.videoWidth; video.height = video.videoHeight; setBaseImg(video); };
+        video.onloadeddata = () => { if (cancelled || !video) return; video.width = video.videoWidth; video.height = video.videoHeight; if (!openAt.current) { setBaseImg(video); return; } const loaded = video; loaded.addEventListener('seeked', () => { if (!cancelled) setBaseImg(loaded); }, { once: true }); loaded.currentTime = openAt.current; };
         video.onerror = () => { if (!cancelled) setMissing(true); };
         return;
       }
@@ -117,19 +132,22 @@ export function ImageNode({ layer, asset, activeSlide, selected, onSelect, onCli
       cancelled = true; video?.pause(); if (gifCanvas) stopAnimatedGifCanvas(gifCanvas);
       baseLease?.release();
     };
-  }, [asset, layer.assetId, loadAnimatedOriginal]);
+  }, [asset, layer.assetId, loadAnimatedOriginal, posterStart]);
 
   useEffect(() => {
     if (!animated || !baseImg) return;
+    let stopLoop: (() => void) | undefined;
     if (baseImg instanceof HTMLVideoElement) {
-      void setVideoElementPlaying(baseImg, playing);
+      baseImg.loop = !trimmed;
+      void setVideoElementPlaying(baseImg, playing, clipStart);
+      if (playing && trimmed) stopLoop = loopVideoClip(baseImg, () => ({ start: clipStart, end: clipEnd }));
     } else if (baseImg instanceof HTMLCanvasElement) {
       setAnimatedGifCanvasPlaying(baseImg, playing, true);
     }
-    if (!playing || !imageRef.current) return;
+    if (!playing || !imageRef.current) return stopLoop;
     const animation = new Konva.Animation(() => undefined, imageRef.current.getLayer()); animation.start();
-    return () => { animation.stop(); };
-  }, [animated, baseImg, playing]);
+    return () => { animation.stop(); stopLoop?.(); };
+  }, [animated, baseImg, playing, trimmed, clipStart, clipEnd]);
 
   useEffect(() => {
     if (requestedEdge <= detailEdge) { setDetailEdge(requestedEdge); return; }
