@@ -1,8 +1,8 @@
 // Builds the Finder layout for the Open-SCRL installer disk image.
 //
-//   swift DMGLayout.swift background <output-dir>
+//   swift Layout.swift background <output-dir>
 //       Renders background.png (1x) and background@2x.png.
-//   swift DMGLayout.swift dsstore <mounted-volume> <app-name>
+//   swift Layout.swift dsstore <mounted-volume> <app-name>
 //       Writes <volume>/.DS_Store: window size, icon size and positions, and the
 //       background picture at <volume>/.background/background.tiff.
 //
@@ -280,6 +280,6 @@ case "background" where args.count == 3:
 case "dsstore" where args.count == 4:
     try writeDSStore(volume: URL(fileURLWithPath: args[2]), appName: args[3])
 default:
-    FileHandle.standardError.write(Data("usage: DMGLayout.swift background <dir> | dsstore <volume> <app-name>\n".utf8))
+    FileHandle.standardError.write(Data("usage: Layout.swift background <dir> | dsstore <volume> <app-name>\n".utf8))
     exit(64)
 }

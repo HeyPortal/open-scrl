@@ -100,6 +100,8 @@ public func studioSystem(_ what: UnsafePointer<CChar>) {
         case "zoom": window?.performZoom(nil)
         case "fullScreen": if window?.styleMask.contains(.resizable) == true { window?.toggleFullScreen(nil) }
         case "front": NSApp.arrangeInFront(nil)
+        case "licenses":
+            if let url = Bundle.main.url(forResource: "Third-Party Licenses", withExtension: "txt") { NSWorkspace.shared.open(url) }
         default: break
         }
     }

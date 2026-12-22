@@ -2630,16 +2630,16 @@ fn main() -> anyhow::Result<()> {
         ]);
         cx.bind_keys(typing_keys());
         cx.set_menus([
-            Menu::new("Open-SCRL GPUI").items([
-                MenuItem::action("About Open-SCRL GPUI", System("about")),
+            Menu::new("Open-SCRL").items([
+                MenuItem::action("About Open-SCRL", System("about")),
                 MenuItem::Separator,
                 MenuItem::action("Settings…", Settings),
                 MenuItem::Separator,
-                MenuItem::action("Hide Open-SCRL GPUI", System("hide")),
+                MenuItem::action("Hide Open-SCRL", System("hide")),
                 MenuItem::action("Hide Others", System("hideOthers")),
                 MenuItem::action("Show All", System("showAll")),
                 MenuItem::Separator,
-                MenuItem::action("Quit Open-SCRL GPUI", Quit),
+                MenuItem::action("Quit Open-SCRL", Quit),
             ]),
             Menu::new("File").items([
                 MenuItem::action("New Project…", NewProject),
@@ -2780,6 +2780,8 @@ fn main() -> anyhow::Result<()> {
             Menu::new("Help").items([
                 MenuItem::action("Keyboard Shortcuts", Shortcuts),
                 MenuItem::action("Welcome to Open-SCRL", Welcome),
+                MenuItem::Separator,
+                MenuItem::action("Third-Party Licenses", System("licenses")),
             ]),
         ]);
         welcome::recent_menu();

@@ -1,8 +1,12 @@
 [package]
 name = "scrl-studio"
-version = "0.1.0"
+version = "0.7.0"
 edition = "2024"
 publish = false
+
+# Goes up by one with every Mac release.
+[package.metadata.mac]
+build = 11
 
 [dependencies]
 async-channel = "2"

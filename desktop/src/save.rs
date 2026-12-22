@@ -1213,7 +1213,7 @@ fn write_package(
     doc.entry("createdAt").or_insert_with(|| json!(now));
     doc.insert("updatedAt".into(), json!(updated_at));
     doc.entry("generator")
-        .or_insert_with(|| json!("Open-SCRL GPUI"));
+        .or_insert_with(|| json!("Open-SCRL for Mac"));
 
     set_format(&mut doc, deck);
 
