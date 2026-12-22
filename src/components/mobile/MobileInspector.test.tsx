@@ -6,6 +6,7 @@ import { useAssets } from '@/store/assets';
 import type { AssetMeta, ImageLayer, Layer, ShapeLayer, TextLayer } from '@/types';
 import { GRID_TEMPLATES } from '@/lib/grids';
 import { Inspector } from '@/components/Inspector';
+import { BottomSheet } from './BottomSheet';
 import { MobileInspector } from './MobileInspector';
 
 // The export pipeline loads Konva's Node build; it is not exercised here.
@@ -67,6 +68,25 @@ describe('MobileInspector', () => {
     expect(container.firstElementChild).toHaveClass('mobile-inspector');
   });
 
+  it('puts its tabs in the sheet’s header, where they can be tapped or dragged', () => {
+    HTMLElement.prototype.setPointerCapture = vi.fn();
+    const onDetentChange = vi.fn();
+    render(<BottomSheet title="Text" detent="half" onDetentChange={onDetentChange} onClose={vi.fn()}><MobileInspector /></BottomSheet>);
+    const tab = screen.getByRole('tab', { name: 'Color' });
+    expect(screen.getByRole('heading', { name: 'Text' }).parentElement).toContainElement(tab);
+    // A tap picks the tab and leaves the sheet's height alone.
+    fireEvent.pointerDown(tab, { pointerId: 1, clientY: 300 });
+    fireEvent.pointerUp(tab, { pointerId: 1, clientY: 301 });
+    fireEvent.click(tab);
+    expect(tab).toHaveAttribute('aria-selected', 'true');
+    expect(headings()).toContain('Fill');
+    expect(onDetentChange).not.toHaveBeenCalled();
+    fireEvent.pointerDown(tab, { pointerId: 1, clientY: 300 });
+    fireEvent.pointerMove(tab, { pointerId: 1, clientY: 200 });
+    fireEvent.pointerUp(tab, { pointerId: 1, clientY: 200 });
+    expect(onDetentChange).toHaveBeenCalledExactlyOnceWith('full');
+  });
+
   it('splits each kind’s sections over its own tabs', () => {
     const tabs = () => screen.getAllByRole('tab').map((item) => item.textContent);
     const sections = (layer: Layer) => {
@@ -77,7 +97,7 @@ describe('MobileInspector', () => {
       return found;
     };
     expect(sections({ ...photo, assetId: 'filled' })).toEqual([['Crop', ['Crop']], ['Shape', ['Shape']], ['Effects', ['Border', 'Shadow']], ['Layout', ['Position & size', 'Arrange']]]);
-    expect(sections(title)).toEqual([['Text', ['Content', 'Typography', 'Spacing']], ['Color', ['Fill']], ['Effects', ['Outline', 'Highlight', 'Shadow']], ['Layout', ['Position & size', 'Arrange']]]);
+    expect(sections(title)).toEqual([['Text', ['Typography', 'Spacing', 'Content']], ['Color', ['Fill']], ['Effects', ['Outline', 'Highlight', 'Shadow']], ['Layout', ['Position & size', 'Arrange']]]);
     expect(sections(shape)).toEqual([['Style', ['Rectangle']], ['Effects', ['Shadow']], ['Layout', ['Position & size', 'Arrange']]]);
   });
 
@@ -110,8 +130,10 @@ describe('MobileInspector', () => {
     expect(screen.getAllByRole('tab').map((item) => item.textContent)).toEqual(['Arrange', 'Layout']);
   });
 
-  it('renames, locks and hides from the header, leaving duplicate and delete to the selection bar', () => {
+  it('renames, locks and hides from the Layout tab, leaving duplicate and delete to the selection bar', () => {
     render(<MobileInspector />);
+    expect(screen.queryByRole('textbox', { name: 'Layer name' })).toBeNull();
+    openTab('Layout');
     const layer = () => useDocumentStore.getState().doc.layers.t;
     const name = () => screen.getByRole('textbox', { name: 'Layer name' });
     fireEvent.change(name(), { target: { value: 'Discarded' } });
@@ -128,6 +150,7 @@ describe('MobileInspector', () => {
 
   it('keeps a typed name when the selection changes before the field blurs', () => {
     render(<MobileInspector />);
+    openTab('Layout');
     fireEvent.change(screen.getByRole('textbox', { name: 'Layer name' }), { target: { value: 'Kept' } });
     act(() => useEditorSession.getState().selectLayers([]));
     expect(useDocumentStore.getState().doc.layers.t.name).toBe('Kept');

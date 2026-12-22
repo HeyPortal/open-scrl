@@ -65,7 +65,8 @@ test('trims a video by dragging, typing and keyboard, as one undoable edit', asy
 
   expect(await trimOf(page, layerId)).toBeNull();
   await dialog.getByRole('button', { name: 'Done' }).click();
-  await expect(dialog).toBeHidden();
+  // The dialog hides before its close event ends the overlay, and shortcuts are off until then.
+  await expect(page.locator('.trim-dialog')).toHaveCount(0);
   expect(await trimOf(page, layerId)).toEqual({ start: 5, end: 8 });
   await expect(page.getByText(/Plays 0:05.0 – 0:08.0/)).toBeVisible();
 

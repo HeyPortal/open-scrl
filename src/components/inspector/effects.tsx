@@ -55,7 +55,7 @@ export function TextFillSection({ layer }: { layer: TextLayer }) {
   const updateLayer = useEditor((s) => s.updateLayer);
   const gesture = useLayerGesture(layer.id, 'Change text gradient');
   const gradient = layer.fillGradient && layer.fillGradient.stops.length >= 2 ? layer.fillGradient : null;
-  const startGradient = (): Gradient => ({ type: 'linear', angle: 90, stops: [{ offset: 0, color: layer.fill.slice(0, 7) }, { offset: 1, color: '#7c5cff' }] });
+  const startGradient = (): Gradient => ({ type: 'linear', angle: 90, stops: [{ offset: 0, color: layer.fill.slice(0, 7) }, { offset: 1, color: '#2b7fe0' }] });
   return (
     <Section title="Fill" action={<div className="w-[132px]"><Segmented label="Text fill" value={gradient ? 'gradient' : 'solid'} onChange={(mode) => updateLayer(layer.id, { fillGradient: mode === 'gradient' ? startGradient() : null })} options={[{ value: 'solid', label: 'Solid' }, { value: 'gradient', label: 'Gradient' }]} /></div>}>
       {gradient

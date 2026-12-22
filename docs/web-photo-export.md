@@ -10,4 +10,4 @@ Output contains single-channel XMP, MPF and ISO 21496-1 metadata rescaled to eac
 
 Known limitation: gain-map normalization, peak scanning and rescaling run on the main thread rather than in a worker. Synthetic JPEG and tiny Apple HEIC fixtures cover static Chromium export (including mixed HDR + text carousels). Chromium and Firefox pass the static HDR tests under the Pages path. macOS ImageIO recognizes the resulting ISO gain map and Core Image expands the browser JPEG above SDR white. Real iPhone captures, physical-phone playback, Safari execution and Instagram upload remain unverified.
 
-![Editor screenshot](images/web-photo-export.png)
+![The Export window with slide, format, size and file name settings](images/web-photo-export.webp)

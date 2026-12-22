@@ -27,33 +27,59 @@
 .mobile-inspector section > .space-y-2\.5 > :not([hidden]) ~ :not([hidden]) {
   margin-top: 14px;
 }
-/* Category tabs, pinned under the sheet title while the controls scroll. */
-.mobile-inspector-tabs {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  display: flex;
-  gap: 2px;
-  padding: 0 12px 6px;
-  border-bottom: 1px solid rgb(var(--c-line) / var(--c-line-alpha));
-  background: rgb(var(--c-bg-panel));
+/* Category tabs. They sit in the sheet's header where the title would be; the title stays for screen readers. */
+.mobile-sheet-tabs:empty {
+  display: none;
 }
-.mobile-inspector-tabs button {
+.mobile-sheet-tabs {
   flex: 1 1 0;
   min-width: 0;
+  margin-left: -8px;
+}
+.mobile-sheet-tabs:not(:empty) + h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+/* Above the handle, whose enlarged hit area reaches down into this row. */
+.mobile-inspector-tabs {
+  position: relative;
+  z-index: 1;
+  display: flex;
+}
+.mobile-inspector-tabs button {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
   height: 44px;
-  border-radius: var(--radius-control);
   color: rgb(var(--c-ink-dim));
   font-size: 14px;
   font-weight: 500;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: color 120ms ease;
 }
-.mobile-inspector-tabs button:active {
+/* The pill is shorter than the button, so the whole header row stays a 44px target. */
+.mobile-inspector-tabs button span {
+  flex: 1;
+  padding: 8px 4px;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  line-height: 20px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background-color 120ms ease;
+}
+.mobile-inspector-tabs button:active span {
   background: rgb(var(--c-bg-hover) / .6);
 }
 .mobile-inspector-tabs button[aria-selected='true'] {
-  background: rgb(var(--c-accent-soft) / var(--c-accent-soft-alpha));
   color: rgb(var(--c-accent));
+}
+.mobile-inspector-tabs button[aria-selected='true'] span {
+  background: rgb(var(--c-accent-soft) / var(--c-accent-soft-alpha));
 }
 .mobile-inspector-tabs button:focus-visible {
   outline-offset: -2px;
@@ -191,7 +217,7 @@
 
 /* Switches: grow the knob and extend the tap area without moving neighbours. */
 .mobile-inspector button[role='switch'] {
-  transform: scale(1.35);
+  transform: scale(1.2);
   transform-origin: right center;
 }
 .mobile-inspector button[role='switch']::after {

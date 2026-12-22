@@ -70,6 +70,17 @@ describe('BottomSheet', () => {
     expect(screen.getByText('Sheet body')).toBeInTheDocument();
   });
 
+  it('starts a different view at its top', () => {
+    const sheet = (view: string, detent: SheetDetent) => <BottomSheet title="Photos" view={view} detent={detent} onDetentChange={vi.fn()} onClose={vi.fn()}><p>Sheet body</p></BottomSheet>;
+    const { rerender } = render(sheet('grids', 'half'));
+    const body = screen.getByText('Sheet body').parentElement!;
+    body.scrollTop = 120;
+    rerender(sheet('grids', 'full'));
+    expect(body.scrollTop).toBe(120);
+    rerender(sheet('photos', 'full'));
+    expect(body.scrollTop).toBe(0);
+  });
+
   it('calls onClose from the close button', () => {
     const { onClose, onDetentChange } = renderSheet('half');
     fireEvent.click(screen.getByRole('button', { name: 'Close Photos' }));

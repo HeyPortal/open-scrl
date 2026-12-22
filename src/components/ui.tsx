@@ -69,6 +69,12 @@ export function fillPercent(value: number, min: number, max: number) {
   return `${Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100))}%`;
 }
 
+/** The colored part of a slider's track. A range around zero fills outward from zero, not from its left end. */
+export function sliderFill(value: number, min: number, max: number) {
+  const origin = min < 0 && max > 0 ? 0 : min;
+  return { '--from': fillPercent(Math.min(value, origin), min, max), '--fill': fillPercent(Math.max(value, origin), min, max) } as CSSProperties;
+}
+
 export interface Gesture {
   begin: () => void;
   end: () => void;
@@ -120,7 +126,7 @@ export function Slider({
         onPointerDown={gesture?.begin}
         onPointerUp={gesture?.end}
         onPointerCancel={gesture?.cancel}
-        style={{ '--fill': fillPercent(value, min, max) } as CSSProperties}
+        style={sliderFill(value, min, max)}
         aria-label={ariaLabel}
         aria-valuetext={valueText}
       />
@@ -241,7 +247,7 @@ export function ColorField({ value, onChange, label }: { value: string; onChange
           aria-label={label}
         />
       </span>
-      <span className="truncate font-mono text-[11px] uppercase text-ink-dim">{value}</span>
+      <span className="truncate text-[11px] uppercase tabular-nums text-ink-dim">{value}</span>
     </label>
   );
 }

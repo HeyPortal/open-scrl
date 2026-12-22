@@ -16,9 +16,13 @@ export interface CanvasTheme {
   placeholder: { fill: string; selectedFill: string; stroke: string; icon: string; selectedIcon: string; label: string; selectedLabel: string };
 }
 
-/** Keep the Konva palette aligned with styles/studio/tokens.css. */
+/**
+ * Keep the Konva palette aligned with styles/studio/tokens.css. Selection uses --c-accent-strong, which shows up
+ * on white slides and on the dark stage; guides and gap markers use the brand coral and sun so they never read as
+ * part of the selection.
+ */
 export const canvasTheme: CanvasTheme = {
-  selection: '#ae99ff', selectionFill: 'rgba(174,153,255,0.12)', dropFill: 'rgba(174,153,255,0.22)', slideDropFill: 'rgba(174,153,255,0.06)',
-  slideOutline: '#2c2c33', slideShadow: '#000000', transformerAnchorFill: '#18181c', guide: '#7dbbff', gap: '#f29bcb', gapInk: '#1b1333', seam: '#f4f4f6', workspace: '#0a0a0c', inkDim: '#a1a1ad',
-  placeholder: { fill: '#232329', selectedFill: '#2c283f', stroke: '#34343c', icon: '#6b6b78', selectedIcon: '#ae99ff', label: '#a1a1ad', selectedLabel: '#c4b5ff' },
+  selection: '#0ea597', selectionFill: 'rgba(14,165,151,0.14)', dropFill: 'rgba(14,165,151,0.28)', slideDropFill: 'rgba(14,165,151,0.08)',
+  slideOutline: '#2c2c33', slideShadow: '#000000', transformerAnchorFill: '#ffffff', guide: '#ff8064', gap: '#ffc65c', gapInk: '#3a2408', seam: '#f4f4f6', workspace: '#0a0a0c', inkDim: '#a1a1ad',
+  placeholder: { fill: '#232329', selectedFill: '#17302f', stroke: '#34343c', icon: '#6b6b78', selectedIcon: '#4fd6c4', label: '#a1a1ad', selectedLabel: '#74e6d6' },
 };

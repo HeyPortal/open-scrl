@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { UnfoldHorizontal } from 'lucide-react';
 import { useEditor } from '@/store/editor';
 import { useEditorSession } from '@/editor/sessionStore';
@@ -6,6 +7,7 @@ import { useEditorView } from '@/editor/viewStore';
 import { Inspector } from '@/components/Inspector';
 import { TOUCH_TABS, type TouchSubject, type TouchTab } from '@/components/inspector/touch';
 import { mobileHaptic } from '@/lib/mobileHaptics';
+import { useSheetHeader } from './BottomSheet';
 import './selection/inspector.css';
 
 /**
@@ -13,7 +15,7 @@ import './selection/inspector.css';
  *
  * It is the desktop `Inspector` (so every control and edit behaves identically) wrapped in a
  * `.mobile-inspector` container whose CSS enlarges inputs, sliders and buttons for touch. Its sections are
- * split over category tabs that stay pinned while the sheet scrolls.
+ * split over category tabs, which replace the title in the sheet's header.
  * `onReplacePhoto` lets the shell open its photo picker from the Crop tab's Replace link;
  * without it the link is hidden (the selection bar has its own Replace button).
  */
@@ -27,6 +29,7 @@ export function MobileInspector({ onReplacePhoto, onChooseGrid }: { onReplacePho
   const tab = tabs.some((item) => item.id === picked) ? picked! : tabs[0]?.id;
   const panelId = useId();
   const root = useRef<HTMLDivElement>(null);
+  const header = useSheetHeader();
 
   // A new category starts at its top, not wherever the last one was scrolled to.
   useEffect(() => { root.current?.closest('.mobile-sheet-body')?.scrollTo?.({ top: 0 }); }, [tab]);
@@ -48,15 +51,18 @@ export function MobileInspector({ onReplacePhoto, onChooseGrid }: { onReplacePho
   if (!subject) {
     return <div ref={root} className="mobile-inspector"><WideViewRow /><Inspector onShowLayers={() => undefined} touch={{ onReplacePhoto, onChooseGrid }} /></div>;
   }
+  const tablist = (
+    <div role="tablist" aria-label="Properties" className="mobile-inspector-tabs" onKeyDown={onKeyDown} {...header?.drag}>
+      {tabs.map(({ id, label }) => (
+        <button key={id} id={`${panelId}-${id}`} type="button" role="tab" aria-selected={id === tab} aria-controls={panelId} tabIndex={id === tab ? 0 : -1} onClick={() => choose(id)}>
+          <span>{label}</span>
+        </button>
+      ))}
+    </div>
+  );
   return (
     <div ref={root} className="mobile-inspector">
-      <div role="tablist" aria-label="Properties" className="mobile-inspector-tabs" onKeyDown={onKeyDown}>
-        {tabs.map(({ id, label }) => (
-          <button key={id} id={`${panelId}-${id}`} type="button" role="tab" aria-selected={id === tab} aria-controls={panelId} tabIndex={id === tab ? 0 : -1} onClick={() => choose(id)}>
-            {label}
-          </button>
-        ))}
-      </div>
+      {header?.host ? createPortal(tablist, header.host) : tablist}
       <div id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${tab}`}>
         <Inspector onShowLayers={() => undefined} touch={{ onReplacePhoto, tab }} />
       </div>

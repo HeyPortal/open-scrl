@@ -93,7 +93,7 @@ for (const mobile of [false, true]) {
       if (mobile) {
         await page.getByRole('tab', { name: 'Text', exact: true }).click();
         await page.getByRole('button', { name: 'Add text box' }).click();
-        await page.getByRole('button', { name: 'Close Text', exact: true }).click();
+        await page.getByRole('button', { name: 'Done editing text', exact: true }).click();
         await page.getByRole('button', { name: 'Style', exact: true }).click();
       } else {
         await page.getByRole('button', { name: 'Text', exact: true }).click();

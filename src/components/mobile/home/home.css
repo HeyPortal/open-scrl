@@ -17,9 +17,9 @@
 .home-phone .home-glow {
   position: absolute; inset: 0 0 auto; height: 420px; pointer-events: none;
   background:
-    radial-gradient(70% 60% at 10% -10%, rgb(var(--c-brand-lilac) / .22), transparent 72%),
-    radial-gradient(60% 50% at 60% -16%, rgb(var(--c-brand-blue) / .13), transparent 72%),
-    radial-gradient(50% 50% at 100% -6%, rgb(var(--c-brand-teal) / .12), transparent 72%);
+    radial-gradient(70% 60% at 10% -10%, rgb(var(--c-brand-teal) / .2), transparent 72%),
+    radial-gradient(60% 50% at 60% -16%, rgb(var(--c-brand-blue) / .14), transparent 72%),
+    radial-gradient(50% 50% at 100% -6%, rgb(var(--c-brand-coral) / .085), transparent 72%);
 }
 .home-phone-content { position: relative;
   width: 100%; max-width: 560px; margin: 0 auto;
@@ -63,12 +63,7 @@
 .home-name:focus-within { border-color: rgb(var(--c-accent)); }
 .home-name input { flex: 1; min-width: 0; height: 100%; background: transparent; color: rgb(var(--c-ink)); font-size: 16px; outline: none; }
 .home-name input::placeholder { color: rgb(var(--c-ink-faint)); }
-.home-phone .home-create-button {
-  width: 100%; height: 52px; margin-top: 10px; border-radius: 15px; font-size: 16px;
-  background: linear-gradient(120deg, rgb(var(--c-brand-lilac)), rgb(var(--c-brand-blue)) 72%, rgb(var(--c-brand-teal)));
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), 0 14px 30px -16px rgb(var(--c-brand-lilac) / .9);
-}
-.home-phone .home-create-button:active:not(:disabled) { background: linear-gradient(120deg, rgb(var(--c-brand-lilac)), rgb(var(--c-brand-blue)) 72%, rgb(var(--c-brand-teal))); filter: brightness(1.06); }
+.home-phone .home-create-button { width: 100%; height: 52px; margin-top: 10px; border-radius: 15px; font-size: 16px; }
 /* Returning visitors: name and Create share a row, so recent projects start higher. */
 .home-create-row { display: flex; gap: 8px; margin-top: 10px; }
 .home-create-row .home-name { flex: 1; min-width: 0; margin-top: 0; }
@@ -79,7 +74,7 @@
 .home-phone .home-section-head { align-items: center; min-height: 44px; }
 .home-psort {
   height: 44px; max-width: 160px; margin-right: -6px; padding: 0 28px 0 10px; border-radius: var(--radius-control); appearance: none; text-overflow: ellipsis;
-  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a1a1ad' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center;
+  background: transparent var(--chevron) no-repeat right 8px center;
   /* 16px keeps iOS from zooming the page when the list opens. */
   color: rgb(var(--c-ink-dim)); font-size: 16px; font-weight: 500;
 }
@@ -145,10 +140,10 @@
   background: rgb(var(--c-bg-panel) / .5); box-shadow: inset 0 0 0 1px rgb(var(--c-line) / var(--c-line-alpha));
 }
 .home-phone-empty-strip { display: flex; gap: 3px; margin-bottom: 14px; opacity: .55; }
-.home-phone-empty-strip span { width: 44px; height: 55px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgb(var(--c-ink) / .12); background: linear-gradient(120deg, rgb(var(--c-brand-lilac) / .75), rgb(var(--c-brand-blue) / .55)); }
+.home-phone-empty-strip span { width: 44px; height: 55px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgb(var(--c-ink) / .12); background: linear-gradient(120deg, rgb(var(--c-brand-teal) / .75), rgb(var(--c-brand-blue) / .55)); }
 .home-phone-empty-strip span:first-child { border-radius: 8px 3px 3px 8px; }
-.home-phone-empty-strip span:nth-child(2) { background: linear-gradient(120deg, rgb(var(--c-brand-blue) / .55), rgb(var(--c-brand-teal) / .6)); }
-.home-phone-empty-strip span:nth-child(3) { border-radius: 3px 8px 8px 3px; background: linear-gradient(120deg, rgb(var(--c-brand-teal) / .6), rgb(var(--c-brand-pink) / .65)); }
+.home-phone-empty-strip span:nth-child(2) { background: linear-gradient(120deg, rgb(var(--c-brand-blue) / .55), rgb(var(--c-brand-coral) / .6)); }
+.home-phone-empty-strip span:nth-child(3) { border-radius: 3px 8px 8px 3px; background: linear-gradient(120deg, rgb(var(--c-brand-coral) / .6), rgb(var(--c-brand-sun) / .65)); }
 .home-phone-empty .home-empty-title { font-size: 17px; font-weight: 600; }
 .home-phone-empty p { margin: 4px 0 14px; font-size: 14px; line-height: 1.45; color: rgb(var(--c-ink-dim)); }
 .home-phone-empty .home-link { height: 44px; padding: 0 16px; border-radius: 12px; font-size: 14px; }
@@ -181,7 +176,8 @@
 }
 .home-dialog-button:active { background: rgb(var(--c-bg-hover)); }
 .home-dialog-button:disabled { opacity: .5; }
-.home-dialog-primary, .home-dialog-primary:active { background: rgb(var(--c-accent)); color: rgb(var(--c-accent-ink)); }
+.home-dialog-primary { background: rgb(var(--c-accent)) var(--sheen-accent); color: rgb(var(--c-accent-ink)); box-shadow: var(--shadow-accent); }
+.home-dialog-primary:active { background-color: rgb(var(--c-accent-hover)); }
 .home-dialog-danger, .home-dialog-danger:active { background: rgb(var(--c-danger)); color: rgb(var(--c-danger-bg)); }
 .home-dialog-backup { box-shadow: inset 0 0 0 1px rgb(var(--c-line-strong) / var(--c-line-strong-alpha)); }
 /* Room is kept for the result so Delete doesn't move under the thumb when it appears. */
@@ -196,14 +192,14 @@
 .home-fab {
   position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 18px); z-index: 30;
   display: inline-flex; align-items: center; gap: 8px; height: 52px; padding: 0 24px 0 18px; border-radius: 999px;
-  background: linear-gradient(120deg, rgb(var(--c-brand-lilac)), rgb(var(--c-brand-blue)) 72%, rgb(var(--c-brand-teal)));
+  background: rgb(var(--c-accent)) var(--sheen-accent);
   color: rgb(var(--c-accent-ink)); font-size: 15px; font-weight: 600; white-space: nowrap;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), 0 16px 32px -10px rgb(var(--c-brand-lilac) / .65), 0 4px 12px rgba(0, 0, 0, .5);
+  box-shadow: var(--shadow-accent), 0 12px 28px -8px rgba(0, 0, 0, .8);
   opacity: 0; visibility: hidden; transform: translate(-50%, 18px) scale(.96);
   transition: opacity 200ms ease-out, transform 220ms cubic-bezier(.22, 1, .36, 1), visibility 0s linear 220ms;
 }
 .home-fab[data-visible='true'] { opacity: 1; visibility: visible; transform: translate(-50%, 0) scale(1); transition-delay: 0s; }
-.home-fab:active { filter: brightness(1.06); }
+.home-fab:active { background-color: rgb(var(--c-accent-hover)); }
 .home-fab[data-visible='true']:active { transform: translate(-50%, 0) scale(.97); }
 
 @media (prefers-reduced-motion: reduce) {

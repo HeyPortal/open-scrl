@@ -134,7 +134,7 @@
   height: 100%;
   border-radius: 999px;
   border: 2px solid var(--mprev-bg);
-  background: linear-gradient(145deg, #a78bfa, #ec4899);
+  background: linear-gradient(145deg, #1fb0a2, #2b7fe0);
 }
 .mprev-avatar-story .mprev-avatar-inner {
   border-color: rgba(0, 0, 0, 0.75);

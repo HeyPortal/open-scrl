@@ -27,7 +27,7 @@ const GRADIENT_PRESETS: Gradient[] = [
 function SolidSwatch({ color, active, onClick }: { color: string; active: boolean; onClick: () => void }) {
   return (
     <button
-      className={`relative flex aspect-square items-center justify-center rounded-lg ring-1 ring-inset ring-surface-ring/10 transition-transform hover:scale-105 motion-reduce:transition-none motion-reduce:hover:scale-100 ${active ? 'outline outline-2 outline-offset-2 outline-accent' : ''}`}
+      className={`relative flex aspect-square items-center justify-center rounded-lg ring-1 ring-inset ring-surface-ring/10 transition-transform hover:scale-105 motion-reduce:transition-none motion-reduce:hover:scale-100 ${active ? 'outline outline-2 outline-offset-2 outline-accent focus-visible:outline-ink' : ''}`}
       style={{ background: color }} onClick={onClick} aria-label={`Solid ${color}`} aria-pressed={active} title={color}
     >
       {active && <span className="flex h-4 w-4 items-center justify-center rounded-full bg-accent text-accent-ink shadow"><Check size={10} strokeWidth={3} aria-hidden /></span>}
@@ -41,7 +41,7 @@ function AssetTile({ asset, active, onClick }: { asset: AssetMeta; active: boole
   useEffect(() => { if (!url) void ensureThumb(asset.id); }, [asset.id, ensureThumb, url]);
   return (
     <button type="button" onClick={onClick} aria-pressed={active} title={asset.name}
-      className={`relative aspect-square overflow-hidden rounded-lg bg-bg-inset ring-1 ring-inset transition-transform hover:scale-[1.03] motion-reduce:transition-none motion-reduce:hover:scale-100 ${active ? 'outline outline-2 outline-offset-2 outline-accent ring-transparent' : 'ring-surface-ring/10'}`}>
+      className={`relative aspect-square overflow-hidden rounded-lg bg-bg-inset ring-1 ring-inset transition-transform hover:scale-[1.03] motion-reduce:transition-none motion-reduce:hover:scale-100 ${active ? 'outline outline-2 outline-offset-2 outline-accent focus-visible:outline-ink ring-transparent' : 'ring-surface-ring/10'}`}>
       {url && <img src={url} alt="" className="h-full w-full object-cover" draggable={false} />}
       {active && <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-accent text-accent-ink shadow"><Check size={10} strokeWidth={3} aria-hidden /></span>}
     </button>

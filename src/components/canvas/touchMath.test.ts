@@ -3,6 +3,7 @@ import {
   contentPointAt, layerTwoFinger, normalizeDegrees, originXFor, originYFor, pickSettleSlide, pinchView, pointInLayer, sampleVelocity,
   scaleLimits, scrollForAnchor, shortestTurn, slideAppendPull, slideIndexAtCentre, slideScrollLeft, snapRotation, snapZoom, zoomLimits,
   type LayerFrame, type Point, type ViewGeometry,
+  rotationHandleOffset,
 } from './touchMath';
 
 // A 393x650 viewport over a deck of three 1080x1350 slides, with 16px padding.
@@ -235,5 +236,27 @@ describe('pulling to append a slide', () => {
     for (let index = 1; index < distances.length; index++) expect(distances[index]).toBeGreaterThan(distances[index - 1]);
     expect(distances[2]).toBeLessThan(80);
     expect(distances.at(-1)).toBeLessThanOrEqual(360 * .65);
+  });
+});
+
+describe('rotationHandleOffset', () => {
+  const viewport = { width: 390, height: 400 };
+  const box = { x: 40, y: 100, width: 300, height: 200, rotation: 0 };
+
+  it('stays above the layer while there is room', () => {
+    expect(rotationHandleOffset(box, viewport, 32)).toBe(32);
+  });
+  it('moves inside a photo that fills the canvas, whichever way it is turned', () => {
+    for (const rotation of [0, 90, 180, -90]) {
+      const offset = rotationHandleOffset({ x: 10, y: 10, width: 370, height: 380, rotation }, viewport, 32);
+      expect(offset).toBeLessThan(0);
+      expect(offset).toBeGreaterThan(-190);
+    }
+  });
+  it('goes as far in as it must when the top of the layer is scrolled away', () => {
+    expect(rotationHandleOffset({ ...box, y: -60, height: 400 }, viewport, 32)).toBeLessThanOrEqual(-80);
+  });
+  it('leaves a layer too short to hold it alone', () => {
+    expect(rotationHandleOffset({ ...box, y: 0, height: 60 }, viewport, 32)).toBe(32);
   });
 });

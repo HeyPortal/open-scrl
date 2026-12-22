@@ -36,9 +36,7 @@ button.menu-item { border-radius: var(--radius-control); }
 .input.studio-project-name:hover:not(:focus) { background: rgb(var(--c-bg-hover) / .5); }
 .input.studio-project-name:focus { background: rgb(var(--c-bg-inset)); }
 .input.studio-format-chip {
-  width: auto; min-width: 150px; max-width: 200px; height: 30px; padding-right: 26px; font-size: 11px; background-color: rgb(var(--c-bg-inset)); appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a1a1ad' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat; background-position: right 9px center;
+  width: auto; min-width: 150px; max-width: 200px; height: 30px; font-size: 11px;
 }
 .studio-search { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 6px 0 10px; color: rgb(var(--c-ink-dim)); border-radius: var(--radius-control); transition: background-color .12s, color .12s; }
 .studio-search > span { margin-right: 14px; }
@@ -47,10 +45,6 @@ button.menu-item { border-radius: var(--radius-control); }
 .studio-search:hover { color: rgb(var(--c-ink)); }
 .studio-menu-button[aria-expanded='true'] { background: rgb(var(--c-accent-soft) / var(--c-accent-soft-alpha)); }
 .studio-save { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 6px; font-size: 11px; white-space: nowrap; }
-.studio-split { display: flex; align-items: center; gap: 1px; }
-.studio-split > .btn-primary { border-top-right-radius: 3px; border-bottom-right-radius: 3px; }
-button.studio-split-caret { width: 28px; height: 32px; background: rgb(var(--c-accent)); color: rgb(var(--c-accent-ink)); border-radius: 3px var(--radius-control) var(--radius-control) 3px; }
-button.studio-split-caret:hover, button.studio-split-caret[aria-expanded='true'] { background: rgb(var(--c-accent-hover)); color: rgb(var(--c-accent-ink)); }
 .studio-workspace { position: relative; display: flex; flex: 1; min-height: 0; gap: 10px; }
 .studio-dock { position: relative; z-index: 25; width: 48px; align-self: flex-start; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; padding: 5px 1px; border-radius: 24px; gap: 3px; }
 .studio-tool { position: relative; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; color: rgb(var(--c-ink-dim)); border-radius: 50%; transition: background-color .12s, color .12s, transform .12s; }
@@ -83,7 +77,7 @@ button.studio-split-caret:hover, button.studio-split-caret[aria-expanded='true']
 .studio-inspector-tabs { display: flex; align-items: center; gap: 2px; padding: 6px 8px; min-height: 44px; border-bottom: 1px solid rgb(var(--c-line) / var(--c-line-alpha)); }
 .studio-inspector-tabs > [role='tab'] { height: 30px; padding: 0 14px; border-radius: var(--radius-control); color: rgb(var(--c-ink-dim)); font-weight: 500; transition: background-color .12s, color .12s; }
 .studio-inspector-tabs > [role='tab']:hover { color: rgb(var(--c-ink)); background: rgb(var(--c-bg-hover) / .6); }
-.studio-inspector-tabs > [aria-selected='true'], .studio-inspector-tabs > [aria-selected='true']:hover { background: rgb(var(--c-bg-inset)); color: rgb(var(--c-ink)); box-shadow: inset 0 0 0 1px rgb(var(--c-line) / var(--c-line-alpha)); }
+.studio-inspector-tabs > [aria-selected='true'], .studio-inspector-tabs > [aria-selected='true']:hover { background: rgb(var(--c-bg-raised)); color: rgb(var(--c-ink)); box-shadow: var(--shadow-soft); }
 .studio-inspector-content { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 14px; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); }
 .studio-properties-pill { position: absolute; right: 0; top: 0; display: flex; align-items: center; gap: 2px; padding: 4px; z-index: 20; box-shadow: 0 0 0 1px rgba(255,255,255,.05), 0 6px 14px -6px rgba(0,0,0,.65); animation: studio-fade-in 140ms ease-out; }
 .studio-properties-pill .btn { height: 30px; }

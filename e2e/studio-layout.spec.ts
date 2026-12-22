@@ -193,7 +193,7 @@ test.describe('Studio phone', () => {
     await selection.getByRole('button', { name: 'Done', exact: true }).tap();
     await tools.getByRole('tab', { name: 'Text', exact: true }).tap();
     await page.getByRole('button', { name: 'Add text box' }).tap();
-    await page.getByRole('button', { name: 'Close Text', exact: true }).tap();
+    await page.getByRole('button', { name: 'Done editing text', exact: true }).tap();
     await selection.getByRole('button', { name: 'Style', exact: true }).tap();
     await page.getByLabel('Text content').fill('Studio on the go');
     await page.getByRole('button', { name: 'Close Text', exact: true }).tap();
@@ -201,7 +201,6 @@ test.describe('Studio phone', () => {
     await selection.getByRole('button', { name: 'Done', exact: true }).tap();
     await tools.getByRole('tab', { name: 'Shapes', exact: true }).tap();
     await page.getByRole('region', { name: 'Shapes', exact: true }).getByRole('button', { name: 'Rectangle', exact: true }).tap();
-    await page.getByRole('button', { name: 'Close Shapes', exact: true }).tap();
     await selection.getByRole('button', { name: 'Done', exact: true }).tap();
     await page.getByRole('button', { name: 'Add slide', exact: true }).tap();
     await tools.getByRole('tab', { name: 'Grids', exact: true }).tap();

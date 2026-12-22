@@ -6,6 +6,7 @@ import { resolveFontFamily } from '@/render/fonts/families';
 import { listFonts, type FontFamily } from '@/render/fonts/library';
 import { loadCustomFont } from '@/render/fonts/custom';
 import { editorActivity } from '@/editor/activity';
+import { useTouchInspector } from '../inspector/touch';
 
 const BUILTIN_FONTS = ['Inter', 'Helvetica', 'Arial', 'Georgia', 'Times New Roman', 'Courier New', 'system-ui'];
 
@@ -25,6 +26,7 @@ export function FontSelector({ layer }: { layer: TextLayer }) {
   const [fonts, setFonts] = useState<FontFamily[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const touch = !!useTouchInspector();
   useEffect(() => {
     let current = true;
     void listFonts().then((value) => { if (current) setFonts(value); }).catch(() => { if (current) setError('Your font library could not be read. Try reopening the editor.'); });
@@ -45,12 +47,14 @@ export function FontSelector({ layer }: { layer: TextLayer }) {
   };
   const known = BUILTIN_FONTS.includes(layer.fontFamily) || fonts.some((font) => font.family === layer.fontFamily);
   return <>
-    <select className="input" value={layer.fontFamily} disabled={busy} onChange={(e) => void choose(e.target.value)} aria-label="Font" style={{ fontFamily: resolveFontFamily(layer.fontFamily) }}>
+    <div className={touch ? 'flex gap-2' : 'contents'}>
+    <select className={`input ${touch ? 'min-w-0 flex-1' : ''}`} value={layer.fontFamily} disabled={busy} onChange={(e) => void choose(e.target.value)} aria-label="Font" style={{ fontFamily: resolveFontFamily(layer.fontFamily) }}>
       {!known && <option value={layer.fontFamily}>Current font (unavailable on this device)</option>}
       {BUILTIN_FONTS.map((family) => <option key={family} value={family} style={{ fontFamily: resolveFontFamily(family) }}>{family}</option>)}
       {fonts.length > 0 && <optgroup label="Your fonts">{fonts.map((font) => <option key={font.family} value={font.family}>{font.name}{font.source === 'file' ? ` (${font.variants[0].weight}${font.variants[0].style === 'italic' ? ' italic' : ''})` : ''}</option>)}</optgroup>}
     </select>
-    <button type="button" className="btn w-full" onClick={() => useEditorSession.getState().setOverlay('fonts')}>Manage fonts</button>
+    <button type="button" className={`btn btn-secondary ${touch ? 'shrink-0' : 'w-full'}`} aria-label="Manage fonts" onClick={() => useEditorSession.getState().setOverlay('fonts')}>{touch ? 'Manage' : 'Manage fonts'}</button>
+    </div>
     {error && <p role="alert" className="text-xs text-danger">{error}</p>}
   </>;
 }

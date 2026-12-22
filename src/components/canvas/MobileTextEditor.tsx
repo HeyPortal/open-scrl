@@ -3,6 +3,7 @@ import type Konva from 'konva';
 import type { TextLayer } from '@/types';
 import { useEditor } from '@/store/editor';
 import { editorActivity } from '@/editor/activity';
+import { useBackLayer } from '@/lib/backStack';
 import { resolveFontFamily } from '@/render/fonts/families';
 
 /** iOS Safari zooms the whole page when a field with a smaller font gets focus. */
@@ -65,6 +66,8 @@ export function MobileTextEditor({ layer, stage, offsetX = 0, scale: scaleProp, 
   const [projectId] = useState(() => useEditor.getState().doc.id);
   const closeActivity = () => { closed.current = true; releaseActivity.current?.(); releaseActivity.current = null; };
   const viewport = useVisibleViewport();
+  // Same as Done: keep what was typed.
+  useBackLayer(true, () => ref.current?.blur());
   const [contentHeight, setContentHeight] = useState(0);
 
   const scale = scaleProp ?? stage.scaleX();
@@ -185,7 +188,7 @@ export function MobileTextEditor({ layer, stage, offsetX = 0, scale: scaleProp, 
         // Keep focus in the field until the click, so the keyboard doesn't flicker.
         onPointerDown={(e) => e.preventDefault()}
         onClick={() => ref.current?.blur()}
-        className="flex items-center justify-center rounded-full bg-accent text-[14px] font-semibold text-accent-ink shadow-lift active:bg-accent-hover"
+        className="flex items-center justify-center rounded-full bg-accent text-[14px] font-semibold text-accent-ink shadow-lift transition-[background-color,scale] active:scale-95 active:bg-accent-hover"
         style={{ position: 'fixed', left: left + width - DONE_WIDTH, top: top - DONE_HEIGHT - DONE_GAP, width: DONE_WIDTH, height: DONE_HEIGHT, zIndex: 101, touchAction: 'manipulation' }}
       >
         Done

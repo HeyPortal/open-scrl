@@ -12,39 +12,45 @@ const PRESETS = [
 ];
 
 /** `sheet` is the touch layout used inside the mobile bottom sheet; `sidebar` is the desktop panel. */
-export function TextPanel({ layout = 'sidebar' }: { layout?: 'sidebar' | 'sheet' }) {
+export function TextPanel({ layout = 'sidebar', onAdded }: { layout?: 'sidebar' | 'sheet'; /** Called once a text box is on the slide and open for typing (sheet only). */ onAdded?: () => void }) {
   const sheet = layout === 'sheet';
   const addText = useEditor((s) => s.addTextLayer);
   const updateLayer = useEditor((s) => s.updateLayer);
   const selectedLayerId = useEditorSession((s) => s.selectedLayerId);
   const selectedLayer = useEditor((s) => selectedLayerId ? s.doc.layers[selectedLayerId] : undefined);
 
+  /** On a phone a new box opens for typing at once; the request has to come from the tap for the keyboard to open. */
+  const startTyping = (id: string) => {
+    if (!sheet) return;
+    useEditorSession.getState().requestTextEdit(id, useEditor.getState().doc.id);
+    onAdded?.();
+  };
+
   const apply = (preset: (typeof PRESETS)[number]) => {
-    const sel = (() => {
-      return selectedLayerId && selectedLayer?.kind === 'text' ? selectedLayer : null;
-    })();
-    if (sel) {
-      updateLayer(sel.id, { text: preset.text, fontSize: preset.size, fontWeight: preset.weight });
-    } else {
-      const editor = useEditor.getState();
-      if (editor.transaction || editor.readOnlyError) return;
-      const tx = editor.beginTransaction('Add text');
-      try {
-        const id = addText(preset.text);
-        updateLayer(id, { fontSize: preset.size, fontWeight: preset.weight });
-        editor.commitTransaction(tx);
-      } catch (error) {
-        editor.cancelTransaction(tx);
-        throw error;
-      }
+    const style = { fontSize: preset.size, fontWeight: preset.weight };
+    if (selectedLayerId && selectedLayer?.kind === 'text') {
+      // Only the look: the words are the user's.
+      updateLayer(selectedLayerId, style);
+      return;
     }
+    const editor = useEditor.getState();
+    if (editor.transaction || editor.readOnlyError) return;
+    const tx = editor.beginTransaction('Add text');
+    let id: string;
+    try {
+      id = addText(preset.text);
+      updateLayer(id, style);
+      editor.commitTransaction(tx);
+    } catch (error) {
+      editor.cancelTransaction(tx);
+      throw error;
+    }
+    startTyping(id);
   };
 
   const insert = () => {
-    const editor = useEditor.getState();
-    if (editor.readOnlyError) return;
-    const id = addText(sheet ? 'Double-tap to edit' : undefined);
-    if (sheet) useEditorSession.getState().requestTextEdit(id, editor.doc.id);
+    if (useEditor.getState().readOnlyError) return;
+    startTyping(addText(sheet ? 'Double-tap to edit' : undefined));
   };
 
   const editing = selectedLayerId && selectedLayer?.kind === 'text';
@@ -53,7 +59,7 @@ export function TextPanel({ layout = 'sidebar' }: { layout?: 'sidebar' | 'sheet'
     <div className={sheet ? 'lib-panel flex flex-col' : 'lib-panel flex h-full flex-col'}>
       {!sheet && <PanelHeader title="Text" />}
       <div className={sheet ? 'px-4 pb-4 pt-1' : 'px-3 pb-3'}>
-        <button className={sheet ? 'flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent text-[15px] font-semibold text-accent-ink transition-colors active:bg-accent-hover' : 'btn btn-primary w-full'} onClick={insert}>
+        <button className={sheet ? 'btn btn-primary h-12 w-full gap-2 !rounded-xl text-[15px]' : 'btn btn-primary w-full'} onClick={insert}>
           <Plus size={sheet ? 18 : 16} aria-hidden /> Add text box
         </button>
       </div>

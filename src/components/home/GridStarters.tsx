@@ -10,7 +10,7 @@ const STARTER_IDS = ['two-v', 'three-h', 'one-plus-two', 'four-grid', 'l-shape',
 export const STARTER_TEMPLATES: GridTemplate[] = STARTER_IDS.flatMap((id) => GRID_TEMPLATES.find((template) => template.id === id) ?? []);
 
 const THUMB_BOX = { width: 52, height: 68 };
-const CELL_COLORS = ['--c-brand-lilac', '--c-brand-blue', '--c-brand-teal', '--c-brand-pink'];
+const CELL_COLORS = ['--c-brand-teal', '--c-brand-blue', '--c-brand-sun', '--c-brand-coral'];
 
 /** Cell diagram drawn in a 100-unit tall space so the gap reads at thumbnail size. */
 function GridThumb({ template, format, index }: { template: GridTemplate; format: Format; index: number }) {

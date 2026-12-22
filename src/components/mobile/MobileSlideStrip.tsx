@@ -9,6 +9,8 @@ import { slideScene, type SlideScene } from '@/render/preview';
 import type { Slide } from '@/types';
 import { SlidePreviewImage } from '../SlidePreviewCanvas';
 import { mobileHaptic } from '@/lib/mobileHaptics';
+import { useBackLayer } from '@/lib/backStack';
+import { useSlideDrag } from './useSlideDrag';
 
 /** Tiles never shrink below a comfortable touch target, whatever the format's shape. */
 const MIN_TILE = 44;
@@ -33,6 +35,7 @@ interface SlideTileProps {
   scene: SlideScene;
   index: number;
   active: boolean;
+  lifted: boolean;
   animated: boolean;
   thumbW: number;
   thumbH: number;
@@ -40,7 +43,7 @@ interface SlideTileProps {
   onSelect: (slideId: string) => void;
 }
 
-const SlideTile = memo(function SlideTile({ slide, scene, index, active, animated, thumbW, thumbH, format, onSelect }: SlideTileProps) {
+const SlideTile = memo(function SlideTile({ slide, scene, index, active, lifted, animated, thumbW, thumbH, format, onSelect }: SlideTileProps) {
   return (
     <button
       type="button"
@@ -48,7 +51,7 @@ const SlideTile = memo(function SlideTile({ slide, scene, index, active, animate
       onClick={() => onSelect(slide.id)}
       aria-label={`Slide ${index + 1}${animated ? ', animated' : ''}${active ? ', selected. Tap for slide actions' : ''}`}
       aria-current={active ? 'true' : undefined}
-      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg transition-shadow duration-150 ${
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg transition-shadow duration-150 ${lifted ? 'opacity-35' : ''} ${
         active ? 'shadow-[0_0_0_2px_rgb(var(--c-accent))]' : 'shadow-[0_0_0_1px_rgb(var(--c-line-strong)/var(--c-line-strong-alpha))]'
       }`}
       style={{ width: Math.max(thumbW, MIN_TILE), height: Math.max(thumbH, MIN_TILE) }}
@@ -78,7 +81,10 @@ function ActionButton({ label, Icon, onClick, disabled, danger }: { label: strin
   );
 }
 
-/** Slide thumbnails: a row under the canvas, or a column beside it in landscape. Tapping the selected one opens its actions. */
+/**
+ * Slide thumbnails: a row under the canvas, or a column beside it in landscape. Tapping the selected one opens its
+ * actions, and holding any of them picks it up to be dragged to a new place.
+ */
 export function MobileSlideStrip({ visible = true, onDesign }: { visible?: boolean; onDesign?: () => void }) {
   const liveDoc = useEditor((s) => s.doc);
   // While a sheet hides the strip, keep the last document so thumbnails aren't repainted for nothing.
@@ -179,7 +185,18 @@ export function MobileSlideStrip({ visible = true, onDesign }: { visible?: boole
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [menuOpen, selectedId]);
 
+  useBackLayer(menuOpen, () => setMenuOpen(false));
+
+  const { drag, onPointerDown, wasDropped } = useSlideDrag(scrollerRef, vertical, (slideId, to) => {
+    moveSlide(useEditor.getState().doc.slideOrder.indexOf(slideId), to);
+    focusSlide(slideId);
+  });
+  const dragging = drag !== null;
+  const liftedScene = drag ? scenes.get(drag.slideId) : undefined;
+  useEffect(() => { if (dragging) setMenuOpen(false); }, [dragging]);
+
   const onSelect = (slideId: string) => {
+    if (wasDropped()) return;
     if (slideId === selectedId) { mobileHaptic('selection'); setMenuOpen((open) => !open); }
     else focusSlide(slideId);
   };
@@ -211,7 +228,19 @@ export function MobileSlideStrip({ visible = true, onDesign }: { visible?: boole
           />
         </div>
       )}
-      <div ref={scrollerRef} className="mobile-strip-scroller no-scrollbar relative flex items-center gap-2.5 overflow-x-auto px-3">
+      {drag && liftedScene && (
+        // Beside the strip, not under the finger, so it's clear which slide is moving and where the marker is.
+        <div aria-hidden className="mobile-slide-lifted">
+          <SlidePreviewImage scene={liftedScene} format={format} width={thumbW} height={thumbH} />
+        </div>
+      )}
+      <div
+        ref={scrollerRef}
+        className="mobile-strip-scroller no-scrollbar relative flex items-center gap-2.5 overflow-x-auto px-3"
+        onPointerDown={onPointerDown}
+        onContextMenu={(event) => event.preventDefault()}
+      >
+        {drag?.marker != null && <span aria-hidden className="mobile-slide-drop" data-testid="slide-drop-marker" style={vertical ? { top: drag.marker } : { left: drag.marker }} />}
         {slides.map((slide, i) => (
           <SlideTile
             key={slide.id}
@@ -219,6 +248,7 @@ export function MobileSlideStrip({ visible = true, onDesign }: { visible?: boole
             scene={scenes.get(slide.id)!}
             index={i}
             active={slide.id === selectedId}
+            lifted={drag?.slideId === slide.id}
             animated={animated.has(slide.id)}
             thumbW={thumbW}
             thumbH={thumbH}

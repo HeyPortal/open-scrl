@@ -14,7 +14,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'prompt',
       injectRegister: null,
-      includeAssets: ['favicon.png', 'app-icon.png', 'apple-touch-icon.png'],
+      includeAssets: ['favicon-teal.png', 'app-icon.png', 'apple-touch-icon-teal.png'],
       manifest: {
         name: 'Open-SCRL',
         short_name: 'Open-SCRL',
@@ -25,9 +25,9 @@ export default defineConfig({
         start_url: base,
         scope: base,
         icons: [
-          { src: 'pwa-192.png', sizes: '192x192', type: 'image/png' },
-          { src: 'pwa-512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'pwa-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: 'pwa-teal-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'pwa-teal-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'pwa-teal-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {

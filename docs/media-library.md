@@ -35,6 +35,6 @@ metadata alongside the editing JPEG. Older converted imports keep their availabl
 JPEG metadata. This does not retain the original HEIC bytes or recover metadata
 already discarded by previous imports. Native Mac media keeps its source format.
 
-![Media sorting and combined shape filters on desktop](./images/media-library-desktop.png)
+<img src="./images/media-library-desktop.webp" alt="Media sorting and combined shape filters on desktop." width="300" />
 
-<img src="./images/media-library-mobile.png" alt="The phone Photos sheet with sorting and Square and Vertical selected." width="320" />
+<img src="./images/media-library-mobile.webp" alt="The phone Photos sheet with sorting and Vertical and Horizontal selected." width="320" />

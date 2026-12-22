@@ -10,6 +10,7 @@ export const SOLID_SWATCHES = [
   '#a78bfa',
   '#7c5cff',
   '#60a5fa',
+  '#14b8a6',
   '#34d399',
   '#111827',
   '#000000',

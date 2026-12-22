@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Check, Film, GalleryHorizontal, GalleryHorizontalEnd, ImagePlus, Loader2, MoreHorizontal, Trash2, Upload, X } from 'lucide-react';
-import type { AssetMeta } from '@/types';
+import type { AssetMeta, ProjectDocumentV2 } from '@/types';
 import { useAssets } from '@/store/assets';
 import { useEditor } from '@/store/editor';
 import { useToasts } from '@/store/toasts';
@@ -124,7 +124,7 @@ function MediaDropZone({ sheet, compact, dragging, busy, onBrowse, onBrowseSlide
   const title = busy ? 'Importing…' : dragging ? (compact && !sheet ? 'Drop files' : 'Drop to import') : 'Import media';
   const icon = busy ? <Loader2 size={compact ? 15 : 20} className="animate-spin" aria-hidden /> : <Upload size={compact ? 15 : 20} aria-hidden />;
   const slidesTitle = 'Import photos and give each one its own slide. Panoramas span as many slides as they need.';
-  const slidesLabel = sheet ? 'As slides' : 'Import as new slides';
+  const slidesLabel = sheet ? 'One per slide' : 'Import as new slides';
   if (compact) {
     return (
       <div className={`media-dropzone media-dropzone-compact ${sheet ? 'media-dropzone-sheet' : ''}`} data-dragging={dragging || undefined}>
@@ -159,8 +159,18 @@ function MediaDropZone({ sheet, compact, dragging, busy, onBrowse, onBrowseSlide
 /** How long a plain "Imported 3 media files." stays. Messages about skipped or failed files wait to be dismissed. */
 const IMPORT_MESSAGE_MS = 3000;
 
-/** `showFilters` is for the phone sheet, whose header button keeps sort and shape filters out of the way of the photos. */
-export function PhotosPanel({ layout = 'sidebar', showFilters = true }: { layout?: 'sidebar' | 'sheet'; showFilters?: boolean }) {
+/** Photo frames on a slide that still need a photo, in fill order. */
+const emptyFramesOn = (doc: ProjectDocumentV2, slideId: string) => (doc.slides[slideId]?.layerOrder ?? []).filter((id) => {
+  const layer = doc.layers[id];
+  return layer?.kind === 'image' && layer.visible && layer.assetId === null;
+});
+
+/**
+ * `showFilters` is for the phone sheet, whose header button keeps sort and shape filters out of the way of the photos.
+ * On a phone, taps add photos or fill empty frames one after another. They replace a photo only when the sheet was opened
+ * for that (`replacing`) or the photo is picked on the canvas while the sheet is open.
+ */
+export function PhotosPanel({ layout = 'sidebar', showFilters = true, replacing = true }: { layout?: 'sidebar' | 'sheet'; showFilters?: boolean; replacing?: boolean }) {
   const sheet = layout === 'sheet';
   const activeProjectId = useEditor((s) => s.activeProjectId);
   const assetProjectId = useAssets((s) => s.projectId);
@@ -178,11 +188,12 @@ export function PhotosPanel({ layout = 'sidebar', showFilters = true }: { layout
   const importMessage = useAssets((s) => s.importMessage);
   const clearImportMessage = useAssets((s) => s.clearImportMessage);
 
+  const plainImport = sheet && !!importMessage && /^Imported \d+ media files?\.$/.test(importMessage);
   useEffect(() => {
-    if (!sheet || !importMessage || !/^Imported \d+ media files?\.$/.test(importMessage)) return;
+    if (!plainImport) return;
     const timer = window.setTimeout(clearImportMessage, IMPORT_MESSAGE_MS);
     return () => window.clearTimeout(timer);
-  }, [sheet, importMessage, clearImportMessage]);
+  }, [plainImport, importMessage, clearImportMessage]);
 
   const [busy, setBusy] = useState(false);
   // A file drag over anywhere on the panel lights up the import zone; the depth counter ignores child enter/leave pairs.
@@ -212,6 +223,7 @@ export function PhotosPanel({ layout = 'sidebar', showFilters = true }: { layout
   const addImageLayer = useEditor((s) => s.addImageLayer);
   const duplicateLayer = useEditor((s) => s.duplicateLayer);
   const assignPhoto = useEditor((s) => s.assignPhoto);
+  const assignPhotos = useEditor((s) => s.assignPhotos);
   const selectedLayerId = useEditorSession((s) => s.selectedLayerId);
   const selectLayer = useEditorSession((s) => s.selectLayer);
   const selectedLayer = useEditor((s) => selectedLayerId ? s.doc.layers[selectedLayerId] : undefined);
@@ -228,10 +240,23 @@ export function PhotosPanel({ layout = 'sidebar', showFilters = true }: { layout
     addToast(`Spread across ${span} slides. Drag it to choose what lands on each one.`, 'success');
   };
 
+  /** Phone: photos picked for the frame that is selected go straight into it, and into the slide's other empty frames. */
+  const fillFromImport = (imported: AssetMeta[], id: string | null) => {
+    const frame = id ? useEditor.getState().doc.layers[id] : undefined;
+    // A long import leaves time to pick something else on the canvas.
+    if (!id || frame?.kind !== 'image' || useEditorSession.getState().selectedLayerId !== id) return false;
+    // A photo that is already there is only replaced when it's clear which one to use.
+    if (frame.assetId && (imported.length > 1 || id === placedId)) return false;
+    if (!assignPhotos(id, imported.map((asset) => asset.id))) return false;
+    if (!frame.assetId) nextFrame(id);
+    return true;
+  };
+
   /** Imports files; `asSlides` gives each one its own full-bleed slide (panoramas span several). */
   const handleFiles = async (files: FileList | null, asSlides = false) => {
     if (!files || files.length === 0) return;
     const importingProjectId = useEditor.getState().activeProjectId;
+    const importingFor = useEditorSession.getState().selectedLayerId;
     setBusy(true);
     try {
       const imported = await importFiles(files);
@@ -248,6 +273,7 @@ export function PhotosPanel({ layout = 'sidebar', showFilters = true }: { layout
         addToast(`Created ${count} slide${count === 1 ? '' : 's'} from ${imported.length} item${imported.length === 1 ? '' : 's'}.`, 'success');
         return;
       }
+      if (sheet && imported.length && fillFromImport(imported, importingFor)) return;
       const panorama = imported.find((a) => spanOf(a) > 1);
       if (panorama) {
         addToast(`“${panorama.name}” is a panorama.`, 'info', { label: `Spread across ${spanOf(panorama)} slides`, run: () => { if (useEditor.getState().activeProjectId === importingProjectId) spread(panorama); } });
@@ -273,7 +299,34 @@ export function PhotosPanel({ layout = 'sidebar', showFilters = true }: { layout
     return selectedLayerId && selectedLayer?.kind === 'image' ? selectedLayer : null;
   };
 
+  const slideId = useEditorSession((s) => s.selectedSlideId);
+  /** The filled photo that taps leave alone: the last one added here, or whatever was selected when the sheet opened to add. */
+  const [placedId, setPlacedId] = useState(() => (sheet && !replacing ? selectedLayerId : null));
+  useEffect(() => {
+    if (!sheet || replacing || useEditorSession.getState().selectedLayerIds.length) return;
+    // A grid is waiting for photos, so start with its first empty frame instead of laying photos over it.
+    const [first] = emptyFramesOn(useEditor.getState().doc, slideId);
+    if (first) selectLayer(first);
+  }, [sheet, replacing, slideId, selectLayer]);
+  /** After a frame is filled: move to the next empty one after it, or stay when the slide is full. */
+  const nextFrame = (from: string) => {
+    const { doc } = useEditor.getState();
+    const { selectedSlideId } = useEditorSession.getState();
+    const empty = emptyFramesOn(doc, selectedSlideId);
+    const order = doc.slides[selectedSlideId]?.layerOrder ?? [];
+    const next = empty.find((id) => order.indexOf(id) > order.indexOf(from)) ?? empty[0];
+    if (next) selectLayer(next);
+  };
+
+  const handleTap = (asset: AssetMeta) => {
+    if (!targetSlot) {
+      addImageLayer(asset.id, { width: asset.width, height: asset.height });
+      setPlacedId(useEditorSession.getState().selectedLayerId);
+    } else if (targetSlot.assetId !== asset.id && assignPhoto(targetSlot.id, asset.id) && !targetSlot.assetId) nextFrame(targetSlot.id);
+  };
+
   const handleAssetClick = (asset: AssetMeta) => {
+    if (sheet) { handleTap(asset); return; }
     const sel = findSelectedImageLayer();
     if (sel?.assetId === asset.id) {
       duplicateLayer(sel.id);
@@ -286,12 +339,11 @@ export function PhotosPanel({ layout = 'sidebar', showFilters = true }: { layout
     }
   };
 
-  const targetSlot = findSelectedImageLayer();
-  const slideId = useEditorSession((s) => s.selectedSlideId);
-  const emptyFrames = sheet ? slides[slideId]?.layerOrder.filter((id) => {
-    const layer = layers[id];
-    return layer?.kind === 'image' && layer.visible && layer.assetId === null;
-  }) ?? [] : [];
+  const selectedPhoto = findSelectedImageLayer();
+  const targetSlot = selectedPhoto?.assetId && selectedPhoto.id === placedId ? null : selectedPhoto;
+  const doc = useEditor((s) => s.doc);
+  const emptyFrames = sheet ? emptyFramesOn(doc, slideId) : [];
+  const fillCount = Math.min(emptyFrames.length, visibleAssets.length);
   const fillEmpty = () => {
     const editor = useEditor.getState();
     if (!activeProjectId || editor.activeProjectId !== activeProjectId || useAssets.getState().projectId !== activeProjectId
@@ -343,7 +395,7 @@ export function PhotosPanel({ layout = 'sidebar', showFilters = true }: { layout
             e.target.value = '';
           }}
         />
-        {importMessage && (
+        {importMessage && !plainImport && (
           <div role="status" className={`flex items-center gap-1 rounded-lg bg-bg-inset text-ink-dim ${sheet ? 'min-h-11 pl-3.5 pr-1 text-[13px]' : 'min-h-8 pl-3 pr-0.5 text-xs'}`}>
             <div className="min-w-0 flex-1 py-1.5 leading-snug">{importMessage}</div>
             <button className={`flex shrink-0 items-center justify-center rounded-md text-ink-dim transition-colors hover:bg-bg-hover hover:text-ink ${sheet ? 'h-11 w-11' : 'h-7 w-7'}`} onClick={clearImportMessage} title="Dismiss" aria-label="Dismiss import message">
@@ -351,22 +403,26 @@ export function PhotosPanel({ layout = 'sidebar', showFilters = true }: { layout
             </button>
           </div>
         )}
-        {emptyFrames.length > 0 && visibleAssets.length > 0 && (
-          <button type="button" className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent-soft px-3 text-[14px] font-semibold text-accent ring-1 ring-inset ring-accent/40 transition-colors active:bg-accent/25 disabled:opacity-40" disabled={busy} onClick={fillEmpty}>
-            <ImagePlus size={17} className="shrink-0" aria-hidden /> Fill empty frames with first {Math.min(emptyFrames.length, visibleAssets.length)} shown
-          </button>
-        )}
         {assets.length > 0 && (sheet ? (
-          <p className={`flex min-h-9 items-center gap-2 rounded-lg text-[12px] leading-snug ${targetSlot ? 'bg-accent-soft px-3 py-1.5 text-accent' : 'px-0.5 text-ink-dim'}`}>
-            <span className="min-w-0 flex-1">
-              {targetSlot
-                ? targetSlot.assetId
-                  ? <>Tap a photo to replace <strong>{targetSlot.name}</strong>, or its current photo to duplicate it.</>
-                  : <>Tap a photo to fill <strong>{targetSlot.name}</strong>.</>
-                : 'Tap a photo to add it to the slide.'}
-            </span>
-            {targetSlot && <button className="-my-1.5 flex min-h-11 shrink-0 items-center rounded-md px-2 font-semibold underline underline-offset-2 active:bg-accent-soft" onClick={() => selectLayer(null)}>Add new instead</button>}
-          </p>
+          // One row says what a tap does. It briefly makes way for "Imported 3 media files." instead of pushing the photos down.
+          <div className={`flex min-h-11 items-center gap-2 rounded-lg text-[13px] leading-snug ${targetSlot ? 'bg-accent-soft pl-3 text-accent' : 'pl-0.5 text-ink-dim'}`}>
+            <p role={plainImport ? 'status' : undefined} className="min-w-0 flex-1 py-1.5">
+              {plainImport
+                ? importMessage
+                : !targetSlot
+                  ? 'Tap photos to add them to the slide.'
+                  : targetSlot.assetId
+                    ? <>Tap a photo to replace <strong>{targetSlot.name}</strong>.</>
+                    : <>Tap a photo to fill <strong>{targetSlot.name}</strong>.</>}
+            </p>
+            {plainImport ? null : fillCount > 1 ? (
+              <button type="button" className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-3 font-semibold text-accent transition-colors active:bg-accent-soft disabled:opacity-40" disabled={busy} aria-label={`Fill ${fillCount === emptyFrames.length ? 'all ' : ''}${fillCount} empty frames`} onClick={fillEmpty}>
+                <ImagePlus size={16} className="shrink-0" aria-hidden /> Fill {fillCount === emptyFrames.length ? 'all ' : ''}{fillCount}
+              </button>
+            ) : targetSlot && (
+              <button type="button" className="flex min-h-11 shrink-0 items-center rounded-lg px-3 font-semibold active:bg-accent-soft" onClick={() => selectLayer(null)}>Add new instead</button>
+            )}
+          </div>
         ) : (
           <p className={`rounded-lg text-[11px] leading-relaxed ${targetSlot ? 'bg-accent-soft px-3 py-2 text-accent' : 'px-0.5 text-ink-dim'}`}>
             {targetSlot
@@ -402,7 +458,7 @@ export function PhotosPanel({ layout = 'sidebar', showFilters = true }: { layout
           return (
             <div key={a.id} className="group relative" onContextMenu={(e) => { e.preventDefault(); assetMenu(a, e.clientX, e.clientY); }}>
               <button
-                className={`block aspect-square w-full overflow-hidden bg-bg-inset transition-shadow hover:ring-2 hover:ring-accent/60 ${sheet ? 'rounded-xl' : 'rounded-lg'} ${current ? 'ring-2 ring-accent ring-offset-1 ring-offset-bg-panel' : ''}`}
+                className={`block aspect-square w-full overflow-hidden bg-bg-inset transition-shadow hover:ring-2 hover:ring-accent ${sheet ? 'rounded-xl' : 'rounded-lg'} ${current ? 'ring-2 ring-accent ring-offset-1 ring-offset-bg-panel' : ''}`}
                 onClick={() => handleAssetClick(a)}
                 draggable
                 onDragStart={(e) => {
@@ -454,7 +510,7 @@ export function PhotosPanel({ layout = 'sidebar', showFilters = true }: { layout
                 </button>
               ) : (
                 <button
-                  className="absolute right-1 top-1 rounded-md bg-black/70 p-1.5 text-white/80 opacity-0 transition-opacity hover:text-red-300 group-hover:opacity-100 focus-visible:opacity-100"
+                  className="absolute right-1 top-1 rounded-md bg-black/70 p-1.5 text-white/80 opacity-0 transition-opacity hover:text-red-300 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                   onClick={() => remove(a.id)}
                   title="Delete"
                   aria-label={`Remove ${a.name} from this project`}

@@ -128,9 +128,13 @@ body:has(:is(.mobile-root, .home-phone)) .menu-item:active { background: rgb(var
   transition: background-color 120ms, color 120ms;
 }
 .studio-toast-close:hover { background: rgb(var(--c-bg-hover)); color: rgb(var(--c-ink)); }
-.studio-toast-touch { padding: 12px 6px 12px 14px; border-radius: var(--radius-panel); font-size: 14px; }
-.studio-toast-touch .studio-toast-action { display: flex; align-items: center; min-height: 44px; margin: 0 0 -10px; }
-.studio-toast-touch .studio-toast-close { width: 44px; height: 44px; margin: -14px -6px -14px 0; }
+.studio-toast-touch { align-items: center; padding: 0 4px 0 14px; border-radius: var(--radius-panel); font-size: 14px; line-height: 1.35; }
+.studio-toast-touch .studio-toast-icon { margin-top: 0; }
+/* A long action (“Spread across 3 slides”) wraps under the message; a short one stays beside it. */
+.studio-toast-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; min-height: 48px; }
+.studio-toast-text { flex: 1 1 60%; min-width: 0; padding: 8px 0; }
+.studio-toast-touch .studio-toast-action { display: flex; align-items: center; min-height: 44px; margin: 0; padding: 0 6px; }
+.studio-toast-touch .studio-toast-close { width: 44px; height: 44px; margin: 0; }
 
 /* Status banners (save and media errors). Phones stack them with toasts under the top bar. */
 .studio-notices {

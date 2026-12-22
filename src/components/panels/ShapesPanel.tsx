@@ -1,6 +1,5 @@
 import type { CSSProperties } from 'react';
 import { useEditor } from '@/store/editor';
-import { useEditorSession } from '@/editor/sessionStore';
 import type { Format, ShapeLayer } from '@/types';
 import { PanelHeader } from '../ui';
 
@@ -42,37 +41,27 @@ const PRESETS: ShapePreset[] = [
 ];
 
 /** `sheet` is the touch layout used inside the mobile bottom sheet; `sidebar` is the desktop panel. */
-export function ShapesPanel({ layout = 'sidebar' }: { layout?: 'sidebar' | 'sheet' }) {
+export function ShapesPanel({ layout = 'sidebar', onAdded }: { layout?: 'sidebar' | 'sheet'; /** Called once a shape is on the slide and selected. */ onAdded?: () => void }) {
   const sheet = layout === 'sheet';
   const add = useEditor((s) => s.addShapeLayer);
-  const updateLayer = useEditor((s) => s.updateLayer);
-  const beginTransaction = useEditor((s) => s.beginTransaction);
-  const commitTransaction = useEditor((s) => s.commitTransaction);
   const format = useEditor((s) => s.doc.format);
 
   const insert = (preset: ShapePreset) => {
-    if (!preset.patch) {
-      add(preset.shape);
-      return;
-    }
-    const tx = beginTransaction(`Add ${preset.name.toLowerCase()}`);
-    add(preset.shape);
-    const id = useEditorSession.getState().selectedLayerId;
-    if (id) updateLayer(id, preset.patch(format));
-    commitTransaction(tx);
+    add(preset.shape, preset.patch?.(format));
+    onAdded?.();
   };
 
   return (
     <div className={sheet ? 'lib-panel flex flex-col' : 'lib-panel flex h-full flex-col'}>
       {sheet
-        ? <p className="lib-hint px-4 pb-3">Use shapes as color blocks, frames, and text backgrounds.</p>
+        ? <p className="lib-hint px-4 pb-3">For color blocks, frames, and text backgrounds.</p>
         : <PanelHeader title="Shapes" hint="Use shapes as color blocks, frames, and text backgrounds." />}
       <div className={sheet ? 'lib-grid grid-cols-3 gap-2 px-4 pb-4' : 'lib-card-grid gap-2 px-3 pb-4'}>
         {PRESETS.map((preset) => (
           <button key={preset.name} className={`lib-tile group flex flex-col items-center gap-2 rounded-lg bg-bg-inset px-1.5 pb-2.5 pt-3.5 ${sheet ? 'min-h-[104px] active:bg-bg-hover' : ''}`} onClick={() => insert(preset)}>
             <span className="flex h-12 items-center justify-center">
               <span
-                className={`block transition-transform group-hover:scale-110 ${preset.patch?.(format).fill ? 'bg-ink-dim' : 'bg-accent'}`}
+                className={`block transition-transform group-hover:scale-110 ${preset.patch?.(format).fill ? 'bg-ink-dim' : 'bg-brand-blue'}`}
                 style={preset.preview}
                 aria-hidden
               />
