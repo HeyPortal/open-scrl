@@ -4,7 +4,7 @@ Click **Export** in the desktop toolbar, or tap it in the phone top bar.
 Desktop also supports **Ctrl/Cmd + Shift + E**. The dialog and phone sheet
 share the same settings. All rendering and packaging happen on your device.
 
-![Desktop export settings](./images/web-export.png)
+![Desktop export settings](./images/web-export.webp)
 
 - **All slides** downloads a ZIP in posting order. **This slide** downloads
   the selected slide directly. **Choose slides** lets you tap slides in the
