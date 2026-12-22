@@ -1591,17 +1591,20 @@ async fn autosaved(studio: &gpui::WeakEntity<Studio>, cx: &mut gpui::AsyncApp) {
     }
 }
 
-/// Counts attempts to quit, so an answer given for one that was cancelled doesn't count later.
-static QUITS: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    /// Counts attempts to quit, so an answer given for one that was cancelled doesn't count later.
+    /// Only the main thread quits, and each test has a thread of its own.
+    static QUITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 /// Quits once every window's project is saved or let go. Each window asks for itself.
 pub(crate) fn quit(cx: &mut App) {
-    QUITS.fetch_add(1, Ordering::Relaxed);
+    QUITS.set(QUITS.get() + 1);
     quit_next(cx);
 }
 
 fn quit_next(cx: &mut App) {
-    let attempt = QUITS.load(Ordering::Relaxed);
+    let attempt = QUITS.get();
     let editors = crate::welcome::editors(cx);
     for editor in &editors {
         let waiting = editor.update(cx, |s, window, cx| {
@@ -1983,7 +1986,7 @@ impl Studio {
                 match answer {
                     Some(0) => s.save_and_then(Some(action), window, cx),
                     Some(1) => {
-                        let attempt = QUITS.load(Ordering::Relaxed);
+                        let attempt = QUITS.get();
                         s.save.let_go = Some((attempt, s.save.state_id, s.revision));
                         s.run_pending(action, window, cx);
                     }
