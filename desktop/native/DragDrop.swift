@@ -6,7 +6,6 @@ import UniformTypeIdentifiers
 
 extension UTType {
     static let studioMediaReference = UTType("com.heyportal.openscrl.media-reference") ?? .data
-    static let studioSlideReference = UTType("com.heyportal.openscrl.slide") ?? .data
 }
 
 extension NSPasteboard.PasteboardType {
@@ -26,16 +25,25 @@ struct StudioMediaDragItem: Transferable {
     }
 }
 
-/// Drag payload for reordering slides in the filmstrip.
+/// A slide dragged from the filmstrip: moving it along the strip reorders the slides, and other
+/// apps get it as a full-size PNG. Moving slides show their first frame.
 struct StudioSlideDragItem: Identifiable, Transferable {
     var id: String
+    /// Describes the slide's pixels, as `StudioState.SlideInfo` does.
+    var request: String
+    /// The file's name without its extension, such as `Trip-03`. The system adds `.png`.
+    var fileName: String
 
     static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(contentType: .studioSlideReference) { item in
-            Data(item.id.utf8)
-        } importing: { data in
-            StudioSlideDragItem(id: String(decoding: data, as: UTF8.self))
+        // Nothing else belongs here: Finder and others would save it as the slide's file.
+        FileRepresentation(exportedContentType: .png) { item in
+            let folder = FileManager.default.temporaryDirectory.appending(path: "OpenSCRL-Drag-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appending(path: item.fileName + ".png")
+            try await StudioRenderer.png(item.request, to: url)
+            return SentTransferredFile(url)
         }
+        .suggestedFileName { $0.fileName }
     }
 }
 
@@ -93,7 +101,10 @@ private extension StudioModel {
 
     func hover(_ sender: NSDraggingInfo, in view: NSView) -> NSDragOperation {
         let p = point(sender, in: view)
-        guard overCanvas(p) else {
+        // From this app only the library's media goes on the canvas. The picture a slide brings
+        // along is for other apps.
+        let slide = sender.draggingSource != nil && sender.draggingPasteboard.availableType(from: [.studioMedia]) == nil
+        guard overCanvas(p), !slide else {
             endHover()
             return []
         }

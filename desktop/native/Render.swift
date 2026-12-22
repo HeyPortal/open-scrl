@@ -666,6 +666,17 @@ enum StudioRenderer {
         return succeeded
     }
 
+    /// Saves a slide as a full-size PNG with the app's own exporter. Moving slides show their first frame.
+    static func png(_ request: String, to url: URL) async throws {
+        guard let request = try? JSONDecoder().decode(SlideRequest.self, from: Data(request.utf8)),
+              let (project, urls) = project(request) else { throw ExportError.renderFailed }
+        let store = MediaStore()
+        for (id, url) in urls { store.register(id, workingCopy: url) }
+        let options = ExportOptions(stillFormat: .png, jpegQuality: 1, scale: 1, frameRate: 30)
+        _ = try await CarouselExporter.exportSlide(project, slide: request.slide, media: store, options: options,
+                                                   to: url, allowVideo: false) { _ in }
+    }
+
     /// Renders a slide's still first frame with the original Mac app's exporter, so checks can
     /// verify trimmed video first frames match pixel-for-pixel.
     static func originalStill(_ json: Data, width: Int, height: Int, output: UnsafeMutableRawPointer) -> Bool {

@@ -1,6 +1,6 @@
 //! Copy, cut and paste for layers, media files, images and text, matching
 //! `EditorController+Clipboard.swift` and sharing the `com.heyportal.openscrl.layer` pasteboard
-//! format so the prototype and the original Mac app can paste into each other.
+//! format so this app and the original Mac app can paste into each other.
 use crate::{
     Studio, backend, drop, edit, save,
     scene::{Deck, Kind, Layer, Media, Origin, is_video, uid},

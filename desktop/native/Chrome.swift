@@ -478,7 +478,7 @@ private struct StudioFilmstripContainer: View {
     var body: some View {
         let state = model.state
         let ratio = state.height > 0 ? state.width / state.height : 0.8
-        StudioFilmstrip(slides: model.slides, active: state.active, aspectRatio: ratio) { cmd, args in
+        StudioFilmstrip(slides: model.slides, active: state.active, name: state.name, aspectRatio: ratio) { cmd, args in
             model.send(cmd, args)
         }
     }

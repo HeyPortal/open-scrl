@@ -340,6 +340,8 @@ private struct StudioGridPreview: View {
 struct StudioFilmstrip: View {
     var slides: [StudioState.SlideInfo]
     var active: Int
+    /// The project's name, for slides dragged to other apps.
+    var name: String
     var aspectRatio: Double
     var send: (String, [String: Any]) -> Void
     private let thumbHeight: CGFloat = 62
@@ -399,7 +401,11 @@ struct StudioFilmstrip: View {
                         send("reorderSlides", ["order": order])
                     }
                     .dragContainer(for: StudioSlideDragItem.self) { (ids: [String]) in
-                        ids.filter { id in slides.contains { $0.id == id } }.map { StudioSlideDragItem(id: $0) }
+                        ids.compactMap { id in
+                            slides.firstIndex { $0.id == id }.map {
+                                StudioSlideDragItem(id: id, request: slides[$0].request, fileName: "\(CarouselExporter.safeFileName(name))-\(String(format: "%02d", $0 + 1))")
+                            }
+                        }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)

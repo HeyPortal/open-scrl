@@ -18,7 +18,7 @@ private struct LayerClipboard: Codable {
     var asset: MediaAsset?
 }
 
-/// Matches `SelectionClipboard` in `EditorController+Clipboard.swift` verbatim so the prototype
+/// Matches `SelectionClipboard` in `EditorController+Clipboard.swift` verbatim so this app
 /// and the original Mac app can paste layers and groups into each other.
 private struct SelectionClipboard: Codable {
     var projectID: String
