@@ -16,102 +16,119 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-8b5cf6.svg" alt="MIT license" /></a>
 </p>
 
-![The Open-SCRL web editor with a Florida carousel open.](docs/images/web-editor.webp)
+![Two photos blended across a pair of slides in Open-SCRL for Mac.](docs/images/mac-editor.webp)
 
-A free, open-source alternative to [SCRL](https://scrl.com), available as a web app for
-desktop and phones and a native Mac app.
-Lay your photos out across a row of slides, then export one file per slide in posting order.
-The web editor uses Studio’s dark stage, floating tool and Properties cards,
-lilac selection controls, and slide timeline on desktop, with touch sheets
-on phones. It's early, so expect rough edges.
-Create a carousel or pick up a saved project from the [home screen](docs/images/web-home.webp).
+A free, open-source alternative to [SCRL](https://scrl.com). Lay your photos out across a
+row of slides, then export one file per slide in posting order. There's a Mac app, and a
+web app for everything else, phones included. It's early, so expect rough edges.
 
-[Open the web app](https://heyportal.github.io/open-scrl/).
+| | |
+| --- | --- |
+| **Mac** | [Download Open-SCRL for Mac](https://github.com/HeyPortal/open-scrl/releases/tag/macos-v0.7.0). Needs macOS 27 and Apple silicon. |
+| **Web and phones** | [Open the web app](https://heyportal.github.io/open-scrl/). Nothing to install, and it works offline after the first visit. |
 
-![The six slides exported from the sample project.](docs/images/export-strip.webp)
+![Seven slides exported from the sample project.](docs/images/export-strip.webp)
 
-<sub>Slides 4 and 5 are one photo. Wide shots can span slides and line up at the seams.</sub>
+<sub>Slides 2 and 3 are one photo. Wide shots can span slides and line up at the seams.</sub>
 
 - 25 grid layouts, with gap and margin you can change after the photos are in
-- Text with outlines, shadows, gradients, and highlight boxes, in bundled,
-  [imported, or Google fonts](docs/custom-fonts.md)
+- Text with outlines, shadows, gradients, and highlight boxes
 - Photo masks, borders, and blurred-photo backgrounds
-- [Video trimming](docs/web-export.md#trimming-a-video) that keeps the original file whole
+- Video trimming that keeps the original file whole
 - Alignment and equal-spacing snapping while you drag
-- [Media sorting and shape filters](docs/media-library.md) for finding photos in larger libraries
-- [Export settings](docs/web-export.md) for PNG/JPEG, resolution, slide selection, and MP4 animations
-- [HDR export](docs/web-photo-export.md) that keeps the bright highlights of iPhone and other HDR photos
-- [Project backups](docs/web-photo-export.md) you can restore on another browser or device
+- PNG, JPEG, and HDR photos, and MP4 for slides that move
 - A phone preview of the feed, story, and profile grid crop
+
+## Mac app
+
+Version 0.7 is a new app. The canvas is rebuilt in Rust on [GPUI](https://www.gpui.rs/),
+under the same Liquid Glass panels, and it opens the projects you already have.
+
+- **A faster canvas.** On a 20-slide test project, resizing a photo runs at 120 frames a second
+  instead of about 60, and moving one takes about a sixth of the processor time.
+- **It saves as you go.** Every project has its own window, **File ▸ Revert To…** goes back
+  to an earlier version, and unsaved work comes back after a crash.
+- **Blend Photos** joins pictures across slides, matching their light and color and keeping
+  people whole.
+- **At home on a Mac.** Import from Photos, share with AirDrop, and export
+  [HDR](docs/mac.md#adaptive-hdr-still-export) JPEG and HEIC.
 
 <table>
   <tr>
-    <td width="62%"><img src="docs/images/web-grids.webp" alt="The photo grids panel." /></td>
-    <td width="38%"><img src="docs/images/web-preview.webp" alt="The phone preview." /></td>
+    <td width="50%"><img src="docs/images/mac-text.webp" alt="The Text panel beside a slide with a large title over palm trees." /></td>
+    <td width="50%"><img src="docs/images/mac-grids.webp" alt="The Photo Grids panel beside a three-photo grid of Miami Beach hotels." /></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/mac-welcome.webp" alt="The welcome window with canvas sizes and recent projects." /></td>
+    <td width="50%" align="center"><img src="docs/images/mac-preview.webp" alt="A slide in the phone preview." width="300" /></td>
   </tr>
 </table>
 
-## What's new
+Builds aren't notarized yet, so allow the first launch in
+**System Settings ▸ Privacy & Security**. The [Mac guide](docs/mac.md) covers installing,
+blending, and where your media is kept.
 
-[Open-SCRL 2.1 for Web](https://github.com/HeyPortal/open-scrl/releases/tag/web-v2.1.0):
+## Web app
 
-- **HDR export.** Choose **HDR** in Export to keep the highlights of iPhone HEIC and
-  HDR JPEG photos. It runs in the browser, including on GitHub Pages; nothing is
-  uploaded. Slides without HDR photos save as standard JPEGs and animations as MP4.
-- **Project backups.** **Backup project** saves an editable `.openscrl` file with
-  your original photos; **Restore backup** on the home screen (in its ⋯ menu on a phone) opens it as a new project.
-- **Fonts.** Import your own font files or download Google Fonts.
-- **Faster MP4 export**, equal-spacing snapping, media sorting and filters, and
-  haptics and swipe-to-add slides on phones.
+![The web editor with one photo spanning two slides.](docs/images/web-editor.webp)
 
-[Open-SCRL for Mac 0.6.0](https://github.com/HeyPortal/open-scrl/releases/tag/macos-v0.6.0)
-adds HDR export, links imported media instead of copying it, and brings shaped,
-photo-aware seam blends, equal-spacing snapping, and media sorting. The
-[2.0 release](https://github.com/HeyPortal/open-scrl/releases/tag/web-v2.0.0) was the
-web redesign.
+The [web app](https://heyportal.github.io/open-scrl/) runs entirely in your browser. It has the
+same grids, text, masks, and video trimming, plus
+[imported and Google fonts](docs/custom-fonts.md), [HDR export](docs/web-photo-export.md),
+and [backups](docs/web-photo-export.md) you can restore in another browser.
 
-## On your phone
+<table>
+  <tr>
+    <td width="68%"><img src="docs/images/web-grids.webp" alt="The photo grids panel." /></td>
+    <td width="32%"><img src="docs/images/web-preview.webp" alt="The phone preview." /></td>
+  </tr>
+</table>
 
-The web app has its own phone home screen and editor, with photo and grid tools in
-bottom sheets. Drag layers to arrange them, pinch to zoom, use two fingers to scale
-and rotate a selected layer, and double-tap text to type in place. Turn the phone
+### On your phone
+
+Phones get their own home screen and editor. Drag layers to arrange them, pinch to zoom, use
+two fingers to scale and rotate, and double-tap text to type in place. Turn the phone
 sideways to put the tools beside the canvas.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/mobile-home.png" alt="Phone home screen with carousel creation and saved projects." width="300" /></td>
-    <td width="50%"><img src="docs/images/mobile-editor.png" alt="Phone editor with photo layers, text, and touch controls." width="300" /></td>
+    <td width="25%"><img src="docs/images/mobile-home.webp" alt="Phone home screen with saved projects." /></td>
+    <td width="25%"><img src="docs/images/mobile-editor.webp" alt="Phone editor with the slide strip and tools." /></td>
+    <td width="25%"><img src="docs/images/mobile-grid.webp" alt="Choosing a photo grid on a phone." /></td>
+    <td width="25%"><img src="docs/images/mobile-export.webp" alt="The phone export page." /></td>
   </tr>
 </table>
 
-Export one slide or a whole carousel as downloaded files, or share them straight
-from the export sheet where the browser supports it. Pull past the last slide to
-add a new one, and feel light haptics as layers snap and select. The app saves
-projects in the browser and waits for unfinished edits before offering an update.
-[Mobile controls and limitations](./docs/mobile.md).
+Export downloads your slides, or shares them straight to another app where the browser
+supports it. [Mobile controls and limitations](docs/mobile.md).
 
-## Mac app
+## What's new
 
-![A Florida carousel in Open-SCRL for Mac.](docs/images/mac-editor.webp)
+**[Open-SCRL for Mac 0.7.0](https://github.com/HeyPortal/open-scrl/releases/tag/macos-v0.7.0)**
+is the rebuilt app described above, with better text boxes, more in the Shapes and Background
+panels, and video trimming. Every Mac release is in the [changelog](./CHANGELOG.md).
 
-A separate SwiftUI app in [`macos/`](./macos). Projects are `.openscrl` files, and it adds
-Photos import, AirDrop sharing, Blend Photos for shaped, photo-aware joins between pictures,
-and [HDR export](docs/mac.md#adaptive-hdr-still-export) to JPEG and HEIC.
-[More details](./docs/mac.md).
-
-[Download the latest DMG](https://github.com/HeyPortal/open-scrl/releases/latest) (macOS 27,
-Apple silicon). Builds aren't notarized yet, so allow the first launch in
-**System Settings ▸ Privacy & Security**.
+**[Open-SCRL 2.2 for Web](https://github.com/HeyPortal/open-scrl/releases/tag/web-v2.2.0)**
+trims videos and overhauls the phone editor: a full-screen export page, an edge-to-edge
+preview, slide design with live grid spacing, and renaming, duplicating, and backing up
+projects from the home screen. Older notes are on the
+[Releases page](https://github.com/HeyPortal/open-scrl/releases).
 
 ## Your data
 
-The web app saves everything in your browser. **Clearing the site's data deletes your
-projects**, so use **Backup project** in Export to keep a copy. The Mac app saves each
-project in an `.openscrl` file with the photos and videos on its slides; the rest of its media library links to your original files
-([media storage](docs/mac.md#media-storage)). Web backups and Mac projects both use
-`.openscrl`, but the two apps can't open each other's files yet.
+Nothing is uploaded, so your projects are only where you made them.
+
+- **Mac:** each project is an `.openscrl` file with the photos and videos on its slides. The
+  rest of its library [links to your original files](docs/mac.md#media-storage).
+- **Web:** projects live in your browser. **Clearing the site's data deletes them**, so use
+  **Backup project** in Export to keep a copy.
+
+Web backups and Mac projects both end in `.openscrl`, but the two apps can't open each
+other's files yet.
 
 ## Development
+
+[AGENTS.md](./AGENTS.md) has a tour of the code.
 
 ### Web app
 
@@ -153,45 +170,36 @@ HDR export works entirely in the browser. On macOS, `bun run dev` also mounts an
 optional Swift helper for the few HDR formats the browser can't read; check it with
 `bun run test:hdr`. Hosted builds never call it. See [Photo export](docs/web-photo-export.md).
 
-### Mac app
-
-Open `macos/OpenSCRL.xcodeproj` in Xcode 27 on macOS 27 and run it, or build from the
-command line:
-
-```bash
-cd macos
-xcodebuild -project OpenSCRL.xcodeproj -scheme OpenSCRL -configuration Release -derivedDataPath build build
-Scripts/make-dmg.sh   # package the build as macos/build/dmg/Open-SCRL-<version>.dmg
-```
-
 For a phone preview on the same network, open the Network URL printed by Vite.
 Image imports and project storage also work at this HTTP preview address.
-
 See [web updates and offline tools](docs/web-updates.md) for reload and caching behavior.
-[AGENTS.md](./AGENTS.md) has a tour of the code. The [changelog](./CHANGELOG.md) lists
-every Mac release, and web release notes are on the
-[Releases page](https://github.com/HeyPortal/open-scrl/releases).
+
+### Mac app
+
+You need macOS 27, Xcode 27 with its Metal toolchain, and [Rust](https://rustup.rs).
+
+```bash
+cd desktop
+cargo test --release
+./package-mac.sh dev   # target/release/Open-SCRL Dev.app, with its own settings
+```
+
+[`desktop/`](./desktop) holds the app. It also compiles Swift files from
+[`macos/`](./macos), the earlier SwiftUI app, for drawing, exporting, and reading projects.
+[How it fits together](desktop/README.md).
 
 ## Credits
 
-The web screenshots use Florida photos from Wikimedia Commons, with
-[photographer credits, source links, and licenses](docs/screenshot-credits.md).
+The Mac app's canvas runs on [GPUI](https://www.gpui.rs/) by Zed Industries.
 
-The Mac screenshot uses Florida photos from Unsplash by
-[John Maldonado](https://unsplash.com/photos/cATp9I27xsU),
-[Jota](https://unsplash.com/photos/q5kqK2HHdfw),
-[PhotoHound](https://unsplash.com/photos/zNR0WdLZ6vU),
-[eileen byrne](https://unsplash.com/photos/fO6XJydV_tU),
-[Edgar Serrano](https://unsplash.com/photos/DOqtBkdGCxg),
-[Mark Jacquez](https://unsplash.com/photos/H9Tfe4uNJC8),
-[Tom Forrest](https://unsplash.com/photos/cACNO2_m_ao),
-[Younho Choo](https://unsplash.com/photos/dd7wQyXMKfo),
-[Alexander Raissis](https://unsplash.com/photos/wVc2MReIMoU), and
-[London Bridges](https://unsplash.com/photos/u4eO1h-n_TY).
+The screenshots use Florida photos by the National Park Service, the U.S. Fish and Wildlife
+Service, the USDA, Carol M. Highsmith, Diana Feil, and Elbert Hampton, all in the public domain or
+CC0. [Each photo and its source](docs/screenshot-credits.md).
 
 ## License
 
-[MIT](./LICENSE); [screenshot imagery has separate licenses](docs/screenshot-credits.md).
-The web app's HDR export loads libheif and libde265 (LGPL-3.0) on demand; their notices
-ship in [`public/licenses/hdr-codecs.txt`](public/licenses/hdr-codecs.txt).
+[MIT](./LICENSE). The Mac app includes the licenses of the Rust packages it's built with, under
+**Help ▸ Third-Party Licenses**. The web app's HDR export loads libheif and libde265 (LGPL-3.0)
+on demand; their notices ship in
+[`public/licenses/hdr-codecs.txt`](public/licenses/hdr-codecs.txt).
 Not affiliated with SCRL or Instagram.

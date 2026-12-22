@@ -1,8 +1,8 @@
 // Builds the Finder layout for the Open-SCRL installer disk image.
 //
-//   swift DMGLayout.swift background <output-dir>
+//   swift Layout.swift background <output-dir>
 //       Renders background.png (1x) and background@2x.png.
-//   swift DMGLayout.swift dsstore <mounted-volume> <app-name>
+//   swift Layout.swift dsstore <mounted-volume> <app-name>
 //       Writes <volume>/.DS_Store: window size, icon size and positions, and the
 //       background picture at <volume>/.background/background.tiff.
 //
@@ -39,29 +39,34 @@ func renderBackground(scale: CGFloat) -> Data {
     NSGraphicsContext.current = flipped
     let bounds = CGRect(origin: .zero, size: windowSize)
 
-    // Pale lavender field. Finder draws icon labels in black on picture backgrounds, even in
+    // Pale sea-green field. Finder draws icon labels in black on picture backgrounds, even in
     // Dark Mode, so the artwork stays light enough for them to read.
-    NSGradient(colors: [color(0xFAF9FF), color(0xEAE5FF)])!.draw(in: bounds, angle: -90)
-    let glow = NSGradient(colors: [color(0x7C5CFF, 0.16), color(0x7C5CFF, 0)])!
+    NSGradient(colors: [color(0xFFFDF7), color(0xDDF1EC)])!.draw(in: bounds, angle: -90)
+    let glow = NSGradient(colors: [color(0x1FA79F, 0.16), color(0x1FA79F, 0)])!
     glow.draw(fromCenter: CGPoint(x: windowSize.width / 2, y: 215), radius: 0,
               toCenter: CGPoint(x: windowSize.width / 2, y: 215), radius: 340, options: [])
 
-    // The app's 2×2 tile mark in the corner.
-    for (i, origin) in [CGPoint(x: 552, y: 30), CGPoint(x: 592, y: 30), CGPoint(x: 552, y: 70), CGPoint(x: 592, y: 70)].enumerated() {
-        let tile = NSBezierPath(roundedRect: CGRect(origin: origin, size: CGSize(width: 34, height: 34)), xRadius: 9, yRadius: 9)
-        (i == 0 || i == 3 ? color(0x7C5CFF, 0.30) : color(0x7C5CFF, 0.12)).setFill()
-        tile.fill()
+    // The icon's picture in the corner: a sun across the seam between two slides.
+    for x in [554.0, 592] {
+        let slide = NSBezierPath(roundedRect: CGRect(x: x, y: 28, width: 34, height: 68), xRadius: 9, yRadius: 9)
+        color(0x12948C, 0.14).setFill()
+        slide.fill()
+        NSGraphicsContext.saveGraphicsState()
+        slide.addClip()
+        color(0xFF6A4E, 0.45).setFill()
+        NSBezierPath(ovalIn: CGRect(x: 573, y: 39, width: 34, height: 34)).fill()
+        NSGraphicsContext.restoreGraphicsState()
     }
 
     // Title.
     let title = NSAttributedString(string: "Open-SCRL", attributes: [
         .font: NSFont.systemFont(ofSize: 26, weight: .bold),
-        .foregroundColor: color(0x221A4F),
+        .foregroundColor: color(0x07383D),
     ])
     title.draw(at: CGPoint(x: 36, y: 30))
     let subtitle = NSAttributedString(string: "Photo grids and seamless carousels", attributes: [
         .font: NSFont.systemFont(ofSize: 13, weight: .medium),
-        .foregroundColor: color(0x6A5EB0),
+        .foregroundColor: color(0x2F7F7C),
     ])
     subtitle.draw(at: CGPoint(x: 37, y: 64))
 
@@ -71,14 +76,14 @@ func renderBackground(scale: CGFloat) -> Data {
         let plate = NSBezierPath(roundedRect: rect, xRadius: 40, yRadius: 40)
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
-        shadow.shadowColor = color(0x2B1F78, 0.14)
+        shadow.shadowColor = color(0x07494F, 0.14)
         shadow.shadowBlurRadius = 18
         shadow.shadowOffset = NSSize(width: 0, height: -6)
         shadow.set()
         color(0xFFFFFF, 0.88).setFill()
         plate.fill()
         NSGraphicsContext.restoreGraphicsState()
-        color(0x7C5CFF, 0.16).setStroke()
+        color(0x12948C, 0.18).setStroke()
         plate.lineWidth = 1
         plate.stroke()
     }
@@ -91,7 +96,7 @@ func renderBackground(scale: CGFloat) -> Data {
     arrow.curve(to: end, controlPoint1: CGPoint(x: start.x + 30, y: start.y - 28), controlPoint2: CGPoint(x: end.x - 30, y: end.y - 28))
     arrow.lineWidth = 5
     arrow.lineCapStyle = .round
-    color(0x7C5CFF).setStroke()
+    color(0xF26A4B).setStroke()
     arrow.stroke()
     let head = NSBezierPath()
     head.move(to: CGPoint(x: end.x - 14, y: end.y - 13))
@@ -107,7 +112,7 @@ func renderBackground(scale: CGFloat) -> Data {
     paragraph.alignment = .center
     let hint = NSAttributedString(string: "Drag Open-SCRL into the Applications folder to install it.", attributes: [
         .font: NSFont.systemFont(ofSize: 13, weight: .medium),
-        .foregroundColor: color(0x5A5290),
+        .foregroundColor: color(0x2C6B69),
         .paragraphStyle: paragraph,
     ])
     hint.draw(in: CGRect(x: 0, y: 360, width: windowSize.width, height: 20))
@@ -280,6 +285,6 @@ case "background" where args.count == 3:
 case "dsstore" where args.count == 4:
     try writeDSStore(volume: URL(fileURLWithPath: args[2]), appName: args[3])
 default:
-    FileHandle.standardError.write(Data("usage: DMGLayout.swift background <dir> | dsstore <volume> <app-name>\n".utf8))
+    FileHandle.standardError.write(Data("usage: Layout.swift background <dir> | dsstore <volume> <app-name>\n".utf8))
     exit(64)
 }

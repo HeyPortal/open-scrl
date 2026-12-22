@@ -4,7 +4,7 @@ The web app uses the dark Studio design with a touch-first layout for phones: it
 
 | Home screen | Editor |
 | --- | --- |
-| ![Phone home screen with carousel creation and saved projects](./images/mobile-home.png) | ![Phone editor with photos, text, and touch controls](./images/mobile-editor.png) |
+| ![Phone home screen with carousel creation and saved projects](./images/mobile-home.webp) | ![Phone editor with photos, text, and touch controls](./images/mobile-editor.webp) |
 
 ## When the mobile layout is used
 
@@ -53,7 +53,7 @@ selected shows everything. **Clear filters** keeps the chosen sort. These choice
 last for the current app session and do not change your slides or undo history.
 See [media sorting and filtering](media-library.md) for details.
 
-<img src="./images/mobile-grid.png" alt="A phone carousel with a filled two-by-two photo grid and slide thumbnails." width="320" />
+<img src="./images/mobile-grid.webp" alt="The Grids sheet below a slide with a three-photo grid." width="320" />
 
 ## Selecting and editing
 
@@ -162,7 +162,7 @@ The **Layers** sheet lists the current slide's layers, top layer first. Tap a ro
 - The sticky footer shows a one-line output summary and the primary export button. While running, it shows progress and **Cancel export**.
 - After export completes, the file downloads and the footer switches to a result card with **Share images** (**Share image** for a single file) when the browser supports file sharing, so you can save to Photos or share straight to Instagram, alongside **Done** to close the page.
 
-<img src="./images/mobile-export.png" alt="The phone export page with panorama preview, slide scope, format tiles, and resolution controls." width="320" />
+<img src="./images/mobile-export.webp" alt="The phone export page with panorama preview, slide scope, format tiles, and resolution controls." width="320" />
 
 ### Phone preview
 

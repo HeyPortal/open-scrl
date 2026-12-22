@@ -4,6 +4,50 @@ Every release of Open-SCRL for Mac, newest first. Each version is published on t
 [Releases page](https://github.com/HeyPortal/open-scrl/releases) with its disk image,
 checksums, and a copy of this changelog.
 
+## 0.7.0 — 2026-12-22 (build 11)
+
+Open-SCRL for Mac is rebuilt on a new, much faster canvas. It saves as you go, opens each project in its own window, trims videos, and goes further with text, shapes, and backgrounds.
+
+### A new canvas
+
+- Moving and resizing stay smooth in large projects. On a 20-slide test project, resizing a photo runs at 120 frames a second instead of about 60, and the app uses about half the memory.
+- Photos appear right away and sharpen when their full size is ready.
+- Blends update live while you move or resize a photo inside them, or play a video in one.
+- The panels, exports, and shortcuts follow 0.6.0, and the app opens the same `.openscrl` projects.
+- A new icon: one picture across two slides.
+
+### Saving and projects
+
+- Edits are saved about two seconds after you make them. **File ▸ Revert To…** lists earlier versions and goes back to one.
+- A new project you haven't saved yet is kept too, and opens again if the app or the Mac stops unexpectedly.
+- **File ▸ Save a Copy…** writes a copy somewhere else and keeps you in the original.
+- If a project changes on disk while it's open, Open-SCRL tells you and never writes over it without asking.
+- **⌘K** opens a command palette that searches every command, grid layout, and canvas size.
+
+### Video trimming
+
+- Choose **Trim Video…** in the inspector, the **Arrange** menu, or a video's right-click menu to pick the part that plays. Drag the handles, slide the whole clip, or type exact times.
+- The original is never cut. **Use Full Video** brings the rest back, and each layer keeps its own trim.
+
+### Text boxes
+
+- A new box fits its words as you type, then wraps before it runs off the slide. Drag a side to set its width, or a corner to scale the letters.
+- Switch a box between **Fits Text**, **Fixed**, and **Shrinks** in the sidebar or inspector.
+- The **Text** panel adds one-click effects, colors from your slides, nine places to put a box, and **Use on All Text**. **Make Readable** picks the text color that shows up best on what's behind it.
+
+### Shapes and backgrounds
+
+- **Shapes** adds blocks that sit behind a slide's text, shapes across the edge between two slides, and page numbers, dots, a progress bar, or a swipe arrow on every slide at once.
+- **Background** suggests colors and gradients from the slide's photo, and **Continue Across Slides** runs one gradient through the whole carousel.
+
+### Before you update
+
+- Save any untitled project in 0.6.0 first. The new app doesn't pick up projects that were never saved.
+- macOS asks for access to your Photos library again if a project links to it.
+- On a disk that isn't in a Mac format, such as ExFAT, projects save normally but keep no earlier versions.
+
+[Changes since 0.6.0](https://github.com/HeyPortal/open-scrl/compare/macos-v0.6.0...macos-v0.7.0)
+
 ## 0.6.0 — 2026-12-07 (build 10)
 
 Export HDR photos with their highlights intact, keep projects small with linked media, shape photo-aware seam blends, and arrange slides faster with equal-spacing snapping and library filters.

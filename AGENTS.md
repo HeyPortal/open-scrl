@@ -2,7 +2,7 @@
 
 Guidance for coding agents (and humans) working in this repository. `CLAUDE.md` just imports this file.
 
-Open-SCRL is a local-first photo grid / social carousel maker. The repo holds two independent codebases: a React PWA (repo root, `src/`) and a native SwiftUI Mac app (`macos/`). They share only the on-disk project JSON schema (`ProjectDocumentV2`); there is no shared code.
+Open-SCRL is a local-first photo grid / social carousel maker. The repo holds two independent codebases: a React PWA (repo root, `src/`) and the Mac app (`desktop/`), whose canvas and document are Rust on GPUI and whose panels are SwiftUI. They share only the on-disk project JSON schema (`ProjectDocumentV2`); there is no shared code. `macos/` is the earlier SwiftUI Mac app. It's no longer released, but `desktop/` compiles part of `macos/OpenSCRL` for drawing, exporting and reading projects, so keep it building.
 
 ## Web app commands
 
@@ -28,15 +28,25 @@ bunx playwright test e2e/smoke.spec.ts
 
 ## Mac app commands
 
-Requires Xcode 27 / macOS 27. No test target exists.
+Requires Rust and Xcode 27 with its Metal toolchain on macOS 27. The document, history and input code also builds and tests on Linux.
+
+```bash
+cd desktop
+cargo test --locked --release
+cargo clippy --locked --all-targets
+./package-mac.sh dev   # target/release/Open-SCRL Dev.app, with settings and projects of its own
+./package-mac.sh       # target/release/Open-SCRL.app, the app that's released
+./make-dmg.sh          # package that as target/dmg/Open-SCRL-<version>.dmg
+```
+
+Use the `dev` app for testing, so checks never touch the settings, recent projects or unsaved projects of an installed Open-SCRL. The version and build number live in `desktop/Cargo.toml`.
+
+The earlier SwiftUI app has no test target. Build it when you change `macos/`:
 
 ```bash
 cd macos
 xcodebuild -project OpenSCRL.xcodeproj -scheme OpenSCRL -configuration Release -derivedDataPath build build
-macos/Scripts/make-dmg.sh   # package the Release build into macos/build/dmg/Open-SCRL-<version>.dmg
 ```
-
-Version lives in `MARKETING_VERSION` in `project.pbxproj` (release PRs are named `release/macos-vX.Y.Z`).
 
 ## Web architecture
 
@@ -74,15 +84,19 @@ Mobile regression coverage lives in `e2e/mobile.spec.ts`, `e2e/mobile-activity.s
 
 ## Mac architecture
 
-Under `macos/OpenSCRL/`: SwiftUI shell with AppKit for the canvas, menus, and text editing.
+`desktop/src/` (Rust) owns the document, undo history, canvas and input; `desktop/native/` (Swift) holds the SwiftUI panels and calls the shared renderer, exporter and media code. `native/build.sh` lists the files it compiles from `macos/OpenSCRL`. **When you change one of those files or the project schema, build `desktop/` too**: Rust reads and writes the same project JSON (`src/scene.rs`, `src/save.rs`), and nothing in CI builds it. `desktop/README.md` describes each file and the `--check` runs that compare its output with the earlier app's.
+
+Web and Mac projects are stored separately and don't transfer between apps yet.
+
+### Shared Swift sources
+
+Under `macos/OpenSCRL/`: the earlier app, a SwiftUI shell with AppKit for the canvas, menus, and text editing. `desktop/` uses `Model/`, `Rendering/`, `Export/` and a few files from the rest.
 
 - `Model/` — `Project` model; `ProjectFile.swift` encodes/decodes the web-compatible flat JSON and rejects unknown `schemaVersion`s. **Changing the schema requires updating both `src/core/document` (+ migrations) and `ProjectFile.swift`.** `SlideRecord.grid` (template id, gap, margin, ordered slot layer ids) is an optional field on both sides; grid layout math lives in `src/lib/grids.ts` (`layoutGrid`) and `Model/Grids.swift` (`layout`), and the two must stay in step.
 - `Document/` — each project is an `.openscrl` file-wrapper package (`project.json` + media) via the macOS 27 SwiftUI `Document` API; `MediaStore`/`MediaImporter` handle media.
 - `Rendering/` — a single Core Graphics/Core Text renderer shared by the canvas, thumbnails, and export (`Renderer.swift`, `TextLayout.swift`).
 - `Editor/` — `EditorController` (split across `+Carousel/+Clipboard/+Export` extensions) is the central state/command object; `Canvas/CanvasView` is split into `+Interaction/+TextEditing/+DragAndDrop/+SlideHeaders` extensions.
 - `Export/` — `CarouselExporter` (PNG/JPEG/HEIC, ZIP) and `VideoSlideRenderer` (AVFoundation MP4).
-
-Web and Mac projects are stored separately and don't transfer between apps yet.
 
 ## Docs
 
@@ -109,7 +123,7 @@ Rebase on `main` before asking for review if it has moved, and say in the PR wha
 - Add a body when the why isn't obvious from the subject. Wrap it at 72 columns.
 - Keep each commit buildable. Split unrelated changes, and when a feature touches both apps it's fine to commit web and Mac separately (`… (web)` / `feat(mac): …`).
 - Agents end the message with a `Co-Authored-By:` trailer for the model that wrote it.
-- Don't commit build output (`dist/`, `macos/build/`, `test-results/`) or local media.
+- Don't commit build output (`dist/`, `macos/build/`, `desktop/target/`, `test-results/`) or local media.
 
 **Before opening a PR,** run what CI runs. If you skip a step, say so in the PR.
 
@@ -119,7 +133,7 @@ bun run test:e2e
 bun run test:pwa
 ```
 
-If you touched `macos/`, also build it in Xcode 27 and run the scripts in `macos/Scripts/` that cover your change (`test-gpu-rendering.sh`, `test-canvas-rendering.sh`, `test-seam-blend.sh`, `check-features.sh`; see `docs/mac.md`). If you changed the project schema, update both `src/core/document` (plus a migration) and `ProjectFile.swift` in the same PR.
+If you touched `desktop/`, run its tests and clippy, and build `./package-mac.sh dev` on a Mac. If you touched `macos/`, also build it in Xcode 27 and run the scripts in `macos/Scripts/` that cover your change (`test-gpu-rendering.sh`, `test-canvas-rendering.sh`, `test-seam-blend.sh`, `check-features.sh`; see `docs/mac.md`). If you changed the project schema, update `src/core/document` (plus a migration), `ProjectFile.swift` and `desktop/src/scene.rs` in the same PR.
 
 **Opening the PR.** Use `gh pr create --repo HeyPortal/open-scrl --base main`. The title has the same style as a commit subject. In the body:
 
@@ -135,18 +149,22 @@ Update the README or `docs/` when user-visible behavior changes. Keep the README
 ## Mac releases
 
 1. Branch `release/macos-vX.Y.Z` from `main`.
-2. In `macos/OpenSCRL.xcodeproj/project.pbxproj`, bump `MARKETING_VERSION` to `X.Y.Z` and `CURRENT_PROJECT_VERSION` by one. Each appears twice (Debug and Release).
+2. In `desktop/Cargo.toml`, set `version` to `X.Y.Z` and raise `build` by one. Run `cargo check` so `Cargo.lock` follows.
 3. Add an entry at the top of `CHANGELOG.md`: `## X.Y.Z — YYYY-MM-DD (build N)`, a one-line summary, user-facing bullets (no internals), and a `[Changes since <prev>](https://github.com/HeyPortal/open-scrl/compare/macos-v<prev>...macos-vX.Y.Z)` link.
-4. Commit as `Prepare Mac X.Y.Z release and changelog` and open the PR. Releases may be bundled with the feature PR they ship.
-5. After merging, from the merge commit on `main`: build Release, run `macos/Scripts/make-dmg.sh`, then `shasum -a 256 Open-SCRL-X.Y.Z.dmg > SHA256SUMS.txt`.
+4. Point the download link in `README.md` at the new tag. Commit as `Prepare Mac X.Y.Z release and changelog` and open the PR. Releases may be bundled with the feature PR they ship.
+5. After merging, from the merge commit on `main`: run `./package-mac.sh` and `./make-dmg.sh` in `desktop/`, then `shasum -a 256 Open-SCRL-X.Y.Z.dmg > SHA256SUMS.txt` in `desktop/target/dmg/`. The package script builds from scratch in a neutral folder and refuses an app that names the account it was built in.
 6. Publish:
 
    ```bash
    gh release create macos-vX.Y.Z --repo HeyPortal/open-scrl --target main \
      --title "Open-SCRL for Mac X.Y.Z" --notes-file <notes.md> \
-     macos/build/dmg/Open-SCRL-X.Y.Z.dmg SHA256SUMS.txt CHANGELOG.md
+     desktop/target/dmg/Open-SCRL-X.Y.Z.dmg desktop/target/dmg/SHA256SUMS.txt CHANGELOG.md
    ```
 
    The notes start with `## What's new` and follow the changelog entry. Builds are ad-hoc signed and not notarized.
+
+## Web releases
+
+The web app is live as soon as `main` passes CI, so a web release is a tag and notes. Raise `version` in `package.json` in the PR, then publish `web-vX.Y.Z` with `--title "Open-SCRL X.Y for Web"` and notes that start with `## What's new`. Point the web link under **What's new** in `README.md` at it.
 
 Tags, releases, and pushes to `origin` are public. Agents should confirm with the user before creating or publishing any of them.

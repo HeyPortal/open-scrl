@@ -6,7 +6,7 @@ how seam blending and rendering work, and the scripts that check both.
 ## Installing
 
 Download `Open-SCRL-<version>.dmg` from [Releases](https://github.com/HeyPortal/open-scrl/releases)
-and drag the app to Applications. It needs macOS 27 on Apple silicon. Preview builds are
+and drag the app to Applications. It needs macOS 27 on Apple silicon. Builds are
 ad-hoc signed and not notarized, so macOS blocks the first launch: click **Open Anyway** in
 **System Settings ▸ Privacy & Security**, or run:
 
@@ -14,21 +14,37 @@ ad-hoc signed and not notarized, so macOS blocks the first launch: click **Open 
 xattr -dr com.apple.quarantine /Applications/Open-SCRL.app
 ```
 
+### Coming from 0.6 or earlier
+
+Version 0.7 replaces the earlier app and keeps its settings. Save any untitled project before
+you update, because projects that were never saved aren't carried over. macOS asks for access
+to your Photos library again the first time a project needs it.
+
 ## Building
 
-Requires Xcode 27 and its Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`).
+Requires macOS 27, Xcode 27 with its Metal toolchain
+(`xcodebuild -downloadComponent MetalToolchain`), and [Rust](https://rustup.rs).
 
 ```bash
-cd macos
-xcodebuild -project OpenSCRL.xcodeproj -scheme OpenSCRL -configuration Release -derivedDataPath build build
-open build/Build/Products/Release/Open-SCRL.app
+cd desktop
+./package-mac.sh dev   # target/release/Open-SCRL Dev.app
+./package-mac.sh       # target/release/Open-SCRL.app, built from scratch for a release
+./make-dmg.sh          # target/dmg/Open-SCRL-<version>.dmg
 ```
+
+**Open-SCRL Dev** keeps its settings, recent projects, and unsaved projects apart from an
+installed Open-SCRL, so use it while you work on the code.
+[`desktop/README.md`](../desktop/README.md) describes the code.
 
 ## Working in the app
 
-- Each project is an `.openscrl` package you can rename, move, back up, or share. Autosave,
-  **File ▸ Revert To**, **Open Recent**, and Finder previews come from macOS. The
+- Each project is an `.openscrl` package you can rename, move, back up, or share, even while
+  it's open. **Rename…**, **Move To…**, and **Duplicate** are in the **File** menu. The
   `project.json` inside uses the same schema as the web app.
+- Each project opens in its own window, and edits are saved about two seconds after you make
+  them. **File ▸ Revert To…** lists earlier versions, which macOS keeps on Mac-format disks.
+  A project you haven't saved yet opens again if the app stops unexpectedly.
+- `⌘ K` opens the command palette, which searches every command, grid layout, and canvas size.
 - Move, resize, and rotate with smart guides. Option-drag duplicates. Double-click text to
   type in place, or a photo to reposition its crop. Pinch or `⌘`-scroll to zoom, Space-drag
   to pan. Copy and paste layers and images, and drag photos in from Finder.
@@ -150,24 +166,30 @@ Seam feathering, regional alignment, color correction, and edge effects run thro
 Metal-backed Core Image kernels. Cached source pixels and partner coverage are reused
 during slider changes. The original CPU renderer remains a fallback.
 
+## Text boxes
+
+A new box fits its words as you type and wraps before it runs off the slide. Drag a side to set a
+fixed width, or a corner to scale the letters. **Fits Text**, **Fixed**, and **Shrinks** in the
+**Text** panel switch between the three ways a box gets its size.
+
+The panel's styles and effects apply to the selected text. **Place on Slide** moves a box to one of
+nine places with a margin, **Make Readable** picks white or black from what's behind the box, and
+**Use on All Text** copies a box's look to the rest of the slide or carousel.
+
 ## GPU rendering
 
-The canvas presents through Metal. A shared Core Image graph handles photo fitting,
-cropping, masks, rotation, opacity, seam correction, shadows, and blurred photo backgrounds.
-Video preview and MP4 export keep decoded frames in pixel buffers; export renders directly
-into the encoder's IOSurface-backed buffers. Still exports use the same composition.
-Embedded image color profiles, video orientation, and white compositing for MP4 are preserved.
+[GPUI](https://www.gpui.rs/) draws the canvas with Metal. It places plain photos itself, so moving
+or resizing one costs no rendering. A shared Core Image graph draws the rest: photo fitting,
+cropping, masks, rotation, opacity, seam correction, shadows, and blurred photo backgrounds. Text,
+shapes, and styled photos are drawn once and then moved as pictures. Blends that are changing, or
+that contain a playing video, are drawn live by a small Metal shader that repeats the same math.
+Video preview and MP4 export keep decoded frames in pixel buffers, and export renders directly into
+the encoder's IOSurface-backed buffers. Still exports use the same composition. Embedded image
+color profiles, video orientation, and white compositing for MP4 are preserved.
 
-Rectangle and ellipse masks and rectangle borders are generated per pixel on the GPU;
-static text, shape, and other outline geometry is cached. Canvas drag, resize, rotation,
-and crop gestures keep a live preview for rendering and project snapshots, while the
-inspector and filmstrip refresh on release. Each gesture remains one undo step.
-The canvas renders on changes, limits queued work, and caps viewport textures; exports
-retain full-resolution geometry. Each canvas frame also paints the workspace around the
-slides and is presented in the same Core Animation transaction as the selection chrome, so
-the two can't drift apart while you scroll or zoom. The canvas uses half-float
-intermediates; exports keep full precision. Core Graphics remains available when Metal is
-unavailable or rendering fails.
+The canvas draws only when something changes and limits how much memory its pictures use. Each
+gesture is one undo step. Core Graphics remains available when Metal is unavailable or rendering
+fails.
 
 On an M5 Pro, a six-photo scene with masks, crop, rotation, borders, and shadows rendered
 in 5.9 ms versus 56.2 ms at 1080 × 1350, and 16.8 ms versus 325.6 ms at 2160 × 2700.
@@ -195,18 +217,18 @@ and headroom before it replaces the destination. No project schema change is inv
 These files have not been tested through Instagram.
 
 A **Keep HDR highlights** toggle is available in the carousel export sheet and in
-**Settings ▸ Export** when **Still slides** is JPEG or HEIC; both bind to
-`Preferences.Key.adaptiveHDR` (`exportAdaptiveHDR`, default `false`). `ExportOptions.current`
-reads it; `ExportOptions.supportsHDR` is true for JPEG and HEIC.
-`await controller.hdrSlideIndices(selectionOnly:)` provides zero-based still slide indices,
-fetching linked Photos originals if needed and sharing cached inspection results across the
-sheet count, preflight check, and export. `controller.lastHDRExportReport` holds
-`sourceSlideIndices`, `hdrSlideIndices`, and a user-facing `summary` after export. All values
-are export/session state, not project JSON.
+**Settings ▸ Export** when **Still slides** is JPEG or HEIC. It's off by default.
+The export sheet counts the slides that contain HDR photos, and the message after an export says
+which slides kept their highlights. The setting isn't part of the project.
 
 ## Checks and benchmarks
 
-There's no Xcode test target. These scripts cover the native code instead:
+`cargo test --release` in `desktop/` tests the document, history, saving, and input code, and the
+app's `--check` runs compare what it draws and exports with the shared renderer. See
+[`desktop/README.md`](../desktop/README.md#checks).
+
+These scripts cover the Swift code in `macos/`, which the app shares for drawing, exporting, and
+reading projects. Some build the earlier SwiftUI app to do it:
 
 | Script | What it does |
 | --- | --- |
@@ -219,14 +241,15 @@ There's no Xcode test target. These scripts cover the native code instead:
 | `zsh macos/Scripts/test-canvas-rendering.sh` | Canvas rendering checks against a Debug build (`macos/Tests/CanvasRenderingChecks.swift`) |
 | `zsh macos/Scripts/benchmark-canvas-interaction.sh` | Run after a Debug build. Measures native drag and resize work in the full SwiftUI editor and checks that geometry changes and GPU frames keep completing during each gesture. Loop timings include a fixed 8 ms event-processing wait, so they aren't display FPS. |
 | `bash macos/Scripts/check-features.sh` | Native selection, equal-spacing snapping, the New Slide box, the video trimmer, PNG drag delivery, Dock lifecycle, and offscreen preview renders |
-| `macos/Scripts/make-dmg.sh` | Packages a Release build as `macos/build/dmg/Open-SCRL-<version>.dmg` with a branded install window |
+| `desktop/make-dmg.sh` | Packages the app as `desktop/target/dmg/Open-SCRL-<version>.dmg` with a branded install window |
 
 ## Under the hood
 
 | Area | Implementation |
 | --- | --- |
-| App | SwiftUI with AppKit for the canvas, menus, and text editing |
-| Documents | macOS 27 SwiftUI `Document` API with file-wrapper packages and Quick Look thumbnails |
+| Canvas and document | Rust on GPUI: the document, undo history, input, and what's on screen |
+| Panels | SwiftUI in the same window: the toolbar, sidebar, inspector, filmstrip, and settings |
+| Projects | `.openscrl` packages, saved whole and swapped into place, with macOS file versions and Quick Look thumbnails |
 | Rendering | Metal-backed Core Image composition, with Core Graphics and Core Text as the fallback and for text layout |
 | Media | ImageIO (including HEIC and animated GIF, PNG, and WebP) and AVFoundation |
 | Export | AVFoundation H.264 MP4, ImageIO PNG, JPEG, and HEIC, and system ZIP archives |

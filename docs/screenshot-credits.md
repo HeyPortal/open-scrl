@@ -1,46 +1,40 @@
 # Screenshot photo credits
 
-The Studio web screenshots and export strip were captured from the running app
-with a six-slide sample project, **Florida field notes**, on 2026-10-10.
-The desktop captures use a 1600 × 1000 Chromium viewport; the phone layout uses
-390 × 844. These are browser captures, not physical-phone verification.
-The export strip contains PNG slides rendered by the app's export worker;
-slides 4 and 5 share one beach panorama across their seam.
+The screenshots show **Sunshine State** and a few smaller sample carousels, made of Florida
+photos from Wikimedia Commons. Every photo is in the public domain or released under CC0,
+so none needs a credit. These are here so you can find the originals.
 
-The export-menu captures (`web-export.png` and `mobile-export.png`) use the
-same sample project, captured on 2026-10-11.
-
-The photos below were downloaded from Wikimedia Commons. They are cropped and
-scaled inside the sample layouts; some have text or translucent shapes over them.
-The original stock files and browser-local projects are not committed.
-
-| Photo and source | Photographer | Original license |
+| Photo and source | Photographer | License |
 | --- | --- | --- |
-| [Ocean Drive, South Beach, Art Deco Historic District](https://commons.wikimedia.org/wiki/File:Ocean_Drive_in_the_Miami_Beach_Art_Deco_Historic_District.jpg) | Robbschultz69 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
-| [Art Deco hotels on Ocean Drive, South Beach](https://commons.wikimedia.org/wiki/File:Art_Deco_Hotels_Ocean_Drive_South_Beach.jpg) | Phillip Pessar | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| [Beach with palm trees, Bahia Honda State Park (Florida Keys)](https://commons.wikimedia.org/wiki/File:Bahia_Honda_State_Park_-_Beach_with_palm_trees.jpg) | Daniel Di Palma | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
-| [Coconut palm, Bahia Honda State Park (portrait)](https://commons.wikimedia.org/wiki/File:Bahia_Honda_State_Park_-_Coconut_Palm_01.jpg) | Daniel Di Palma | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
-| [Sunset through the old Overseas Highway bridge, Bahia Honda Key](https://commons.wikimedia.org/wiki/File:Bahia_Honda_Sunset.jpg) | Mwanner | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
-| [Bahia Honda Florida Keys beach](https://commons.wikimedia.org/wiki/File:Bahia_Honda_Florida_Keys.jpg) | Jmoss chud | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
-| [Milky Way over Bahia Honda State Park (night)](https://commons.wikimedia.org/wiki/File:Bahia_Honda_State_Park_Milky_Way.jpg) | Viktorwills | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
-| [Aerial view, Everglades National Park](https://commons.wikimedia.org/wiki/File:Aerial_of_Everglades_National_Park_(49836037212).jpg) | Ian Wilson (NPS Photo) | [Public domain (U.S. federal government work, NPS)](https://commons.wikimedia.org/wiki/Commons:Public_domain) |
+| [Lifeguard tower, Miami Beach](https://commons.wikimedia.org/wiki/File:Lifeguard_tower_in_Miami_Beach_-_november_2022.jpg) | Elbert Hampton | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [Palm trees, Key West](https://commons.wikimedia.org/wiki/File:Palm_trees_of_key_west._(Unsplash).jpg) | Diana Feil | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [South Beach row, Miami Beach](https://commons.wikimedia.org/wiki/File:South_Beach_Row,_South_Beach,_Florida_LCCN2011630392.tif) | Carol M. Highsmith, Library of Congress | Public domain |
+| [Art Deco hotel, Miami Beach](https://commons.wikimedia.org/wiki/File:Art_Deco,_Miami_Beach,_Florida_LCCN2011630399.tif) | Carol M. Highsmith, Library of Congress | Public domain |
+| [Hotels on South Beach, Miami Beach](https://commons.wikimedia.org/wiki/File:Hotels_on_%22South_Beach,%22_Miami_Beach,_Florida_LCCN2011633486.tif) | Carol M. Highsmith, Library of Congress | Public domain |
+| [East Beach from Fort Jefferson, Dry Tortugas](https://commons.wikimedia.org/wiki/File:East_Beach_from_Fort_Jefferson.jpg) | D. Diaz, National Park Service | Public domain |
+| [East Beach and Bush Key, Dry Tortugas](https://commons.wikimedia.org/wiki/File:East_Beach_and_Surrounding_Bush_Key.jpg) | D. Diaz, National Park Service | Public domain |
+| [Garden Key and Fort Jefferson, Dry Tortugas](https://commons.wikimedia.org/wiki/File:AER_Garden_Key_NPS_Photo_by_M.Collier_Aug2021.jpg) | Michelle Collier, National Park Service | Public domain |
+| [Boca Chita Key and the Miami skyline](https://commons.wikimedia.org/wiki/File:Boca_Chita_Miami_skyline_NPS1.jpg) | Judd Patterson, National Park Service | Public domain |
+| [Sunset, Gulf Islands National Seashore](https://commons.wikimedia.org/wiki/File:Gulf_Islands_National_Seashore_(0055a6cb-541e-48f8-af3e-660531e891c5).jpg) | National Park Service | Public domain |
+| [Cypress tree at sunrise, Everglades](https://commons.wikimedia.org/wiki/File:Cypress_Tree_Sunrise_(2020_Photo_Contest)_(50163928681).jpg) | Miguel Salas, National Park Service | Public domain |
+| [Dolphins, Florida Bay](https://commons.wikimedia.org/wiki/File:A_pod_of_Dolphins_swimming_in_the_Florida_Bay_(9255074107).jpg) | National Park Service | Public domain |
+| [Roseate spoonbills, J.N. “Ding” Darling refuge](https://commons.wikimedia.org/wiki/File:Roseate_Spoonbills_(7159987761).jpg) | Keenan Adams, U.S. Fish and Wildlife Service | Public domain |
+| [American alligator, Everglades](https://commons.wikimedia.org/wiki/File:150th_Anniversary_of_U_S_Department_of_Agriculture-Historical_imagery_(20120105-OC-AMW-0515).jpg) | Bob Nichols, USDA | Public domain |
 
-The adapted screenshot imagery and sample compositions in the files below are
-licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
-Credit the photographers above and Open-SCRL contributors; retain the source and
-license links and identify further changes when reusing the images.
-This applies to these image assets; the application source remains under MIT.
+The photos are cropped and scaled inside the sample layouts, and some have text over them.
+The originals and the sample projects are not in this repository. The screenshots themselves
+are covered by the project's [MIT license](../LICENSE).
 
-- `images/web-editor.webp`
-- `images/web-grids.webp`
-- `images/web-preview.webp` (cropped to the phone preview)
-- `images/web-home.webp`
-- `images/mobile-home.png`
-- `images/mobile-editor.png`
-- `images/mobile-grid.png`
-- `images/web-export.png`
-- `images/mobile-export.png`
-- `images/export-strip.webp` (six exported slides assembled in posting order)
+## How they were made
 
-The native Mac screenshot is unchanged. Its original Unsplash photo credits
-remain in the README. The logo and update-prompt image are unchanged.
+All were captured from the running apps on 2026-12-22.
+
+- `images/mac-*.webp`: the Mac app 0.7.0 on macOS 27, in a 1440 × 920 window.
+- `images/web-editor.webp`, `web-grids.webp`, `web-home.webp`, `web-preview.webp` (cropped to
+  the phone) and `web-export.webp`: Chromium at 1440 × 900.
+- `images/mobile-home.webp`, `mobile-editor.webp`, `mobile-grid.webp` and `mobile-export.webp`:
+  Chromium emulating a 390 × 844 phone, not a physical one.
+- `images/export-strip.webp`: the seven PNG files the web app exports, side by side. Slides 2
+  and 3 share one photo across their seam.
+
+The other pictures in `images/` use drawn test images rather than photos.
