@@ -109,6 +109,24 @@ test.describe('phone workflows', () => {
     expect(await layers(page)).toHaveLength(2);
   });
 
+  test('the rotation handle of a photo that fills the slide can be reached', async ({ page }) => {
+    await createCarousel(page);
+    await page.evaluate(async () => {
+      const path = '/src/editor/documentStore.ts';
+      const store = (await import(path)).useDocumentStore.getState();
+      store.addShapeLayer('rect', { x: 0, y: 0, width: store.doc.format.width, height: store.doc.format.height });
+    });
+    const handle = () => page.evaluate(() => {
+      const stage = (window as unknown as { Konva: typeof import('konva').default }).Konva.stages[0];
+      const at = stage.findOne('.rotater')!.getAbsolutePosition();
+      return at.x > 18 && at.y > 18 && at.x < stage.width() - 18 && at.y < stage.height() - 18;
+    });
+    await expect.poll(handle).toBe(true);
+    await bar(page).getByRole('button', { name: 'Edit', exact: true }).tap();
+    await expect(sheet(page, 'Shape')).toBeVisible();
+    await expect.poll(handle).toBe(true);
+  });
+
   for (const [name, viewport] of [['row', { width: 390, height: 664 }], ['landscape column', { width: 740, height: 360 }]] as const) {
     test(`holding a slide lifts it to a new place in the ${name}`, async ({ page }) => {
       await page.setViewportSize(viewport);

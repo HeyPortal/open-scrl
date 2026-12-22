@@ -196,3 +196,24 @@ export function slideAppendPull(travel: number, slidePixels: number) {
   const limit = Math.max(1, slidePixels * 0.65);
   return { distance: limit * (1 - Math.exp(-Math.max(0, travel) / limit)), ready: travel >= threshold };
 }
+
+/** Room (px) the rotation handle needs around its centre to be a comfortable target. */
+const HANDLE_ROOM = 20;
+/**
+ * How far above a layer's top edge its rotation handle goes, in screen pixels; negative is inside the layer. It stays at
+ * `preferred` unless that is off the canvas, as with a photo that fills the slide, and then moves in until it can be reached.
+ */
+export function rotationHandleOffset(box: { x: number; y: number; width: number; height: number; rotation: number }, viewport: { width: number; height: number }, preferred: number): number {
+  const angle = (box.rotation * Math.PI) / 180;
+  const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const reachable = (offset: number) => {
+    const arm = box.height / 2 + offset;
+    const x = centre.x + Math.sin(angle) * arm;
+    const y = centre.y - Math.cos(angle) * arm;
+    return x >= HANDLE_ROOM && y >= HANDLE_ROOM && x <= viewport.width - HANDLE_ROOM && y <= viewport.height - HANDLE_ROOM;
+  };
+  if (reachable(preferred)) return preferred;
+  // Clear of the edge handles at the top and of the layer's middle, where a finger drags it.
+  for (let offset = -36; offset >= 28 - box.height / 2; offset -= 20) if (reachable(offset)) return offset;
+  return preferred;
+}

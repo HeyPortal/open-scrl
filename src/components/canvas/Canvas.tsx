@@ -33,7 +33,7 @@ import { SlideHeaders } from './SlideHeaders';
 import { SlideBackground } from './SlideBackground';
 import { GapMarkers } from './GapMarkers';
 import { canvasTheme } from './canvasTheme';
-import { contentPointAt, scrollForAnchor, slideIndexAtCentre, zoomLimits, type ViewGeometry } from './touchMath';
+import { contentPointAt, rotationHandleOffset, scrollForAnchor, slideIndexAtCentre, zoomLimits, type ViewGeometry } from './touchMath';
 import { useTouchGestures, type GestureHost } from './useTouchGestures';
 import { addPhotosAt, describeFill, dragCarriesAsset, dragCarriesFiles, locateDrop, readDroppedAssetId, readDroppedFiles, type DropLocation } from './mediaDrop';
 
@@ -732,6 +732,14 @@ export function Canvas({ width, height, variant = 'desktop', onEmptyFrameTap }: 
   const stripWidth = (visibleRange.end - visibleRange.start + 1) * fmt.width;
   const selectedIndex = doc.slideOrder.indexOf(selectedSlideId);
   const multi = !!selectionBox;
+  // On a phone the rotation handle must stay on the canvas, which a photo filling the slide leaves no room for.
+  const rotateAnchorOffset = () => {
+    const preferred = height < 240 && !multi && (active?.kind === 'image' || (active?.kind === 'text' && !active.autoFit)) ? 20 : 32;
+    const box = selectionBox ? { ...selectionBox.bounds, rotation: 0 } : active;
+    const owner = selectionBox?.slideId ?? doc.slideOrder.find((id) => active && doc.slides[id].layerOrder.includes(active.id));
+    if (!box || !owner) return preferred;
+    return rotationHandleOffset({ x: canvasOffset.x + (pageX(owner) + box.x) * zoom, y: canvasOffset.y + box.y * zoom, width: box.width * zoom, height: box.height * zoom, rotation: box.rotation }, { width, height }, preferred);
+  };
   const dropLayer = dropHover?.layerId ? doc.layers[dropHover.layerId] : undefined;
   const dropIndex = dropHover ? doc.slideOrder.indexOf(dropHover.slideId) : -1;
 
@@ -749,7 +757,7 @@ export function Canvas({ width, height, variant = 'desktop', onEmptyFrameTap }: 
         <KLayer><Group x={canvasOffset.x} y={canvasOffset.y} scaleX={zoom} scaleY={zoom}>
           {visibleItems.map((item)=>renderNode(item.slideId,item.layer))}
           {selectionBox&&<Rect ref={proxyRef} x={pageX(selectionBox.slideId)+selectionBox.bounds.x} y={selectionBox.bounds.y} width={selectionBox.bounds.width} height={selectionBox.bounds.height} listening={false}/>}
-          <Transformer ref={transformerRef} rotateEnabled anchorSize={mobile?18:10} anchorCornerRadius={mobile?9:3} anchorStroke={canvasTheme.selection} anchorFill={canvasTheme.transformerAnchorFill} borderStroke={canvasTheme.selection} borderStrokeWidth={mobile?2.5:1.5} borderDash={multi?[4,3]:undefined} {...(mobile?{visible:!editingTextId,anchorStrokeWidth:2,rotateAnchorOffset:height<240&&!multi&&(active?.kind==='image'||(active?.kind==='text'&&!active.autoFit))?20:32,anchorStyleFunc:touchAnchor}:{})} keepRatio={multi||active?.kind==='image'} flipEnabled={!multi&&active?.kind!=='text'} ignoreStroke
+          <Transformer ref={transformerRef} rotateEnabled anchorSize={mobile?18:10} anchorCornerRadius={mobile?9:3} anchorStroke={canvasTheme.selection} anchorFill={canvasTheme.transformerAnchorFill} borderStroke={canvasTheme.selection} borderStrokeWidth={mobile?2.5:1.5} borderDash={multi?[4,3]:undefined} {...(mobile?{visible:!editingTextId,anchorStrokeWidth:2,rotateAnchorOffset:rotateAnchorOffset(),anchorStyleFunc:touchAnchor}:{})} keepRatio={multi||active?.kind==='image'} flipEnabled={!multi&&active?.kind!=='text'} ignoreStroke
             enabledAnchors={!multi&&active?.kind==='text'&&!active.autoFit?['middle-left','middle-right']:mobile&&!multi&&active?.kind==='image'?MOBILE_ANCHORS:undefined}
             boundBoxFunc={(oldBox,newBox)=>multi&&(Math.abs(newBox.width)<MIN_LAYER_SIZE*zoom||Math.abs(newBox.height)<MIN_LAYER_SIZE*zoom)?oldBox:newBox}
             onTransformStart={()=>{beginActivity('transform');onGroupTransformStart();onTextTransformStart();}} onTransform={()=>applyGroupTransform(false)} onTransformEnd={onGroupTransformEnd}/>
