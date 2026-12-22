@@ -54,6 +54,10 @@ pub fn listen(rx: async_channel::Receiver<Choice>, cx: &mut App) {
                 Choice::Open(path) => path,
             };
             let shown = cx.update(|cx| {
+                // It may have been open under another name.
+                for editor in editors(cx) {
+                    editor.update(cx, |s, _, cx| s.follow_project(cx)).ok();
+                }
                 let window = showing(&path, cx)?;
                 native::close();
                 window

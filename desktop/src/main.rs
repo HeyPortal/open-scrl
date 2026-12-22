@@ -7,6 +7,7 @@ mod clipboard;
 mod drag;
 mod drop;
 mod edit;
+mod follow;
 mod frames;
 mod gesture;
 mod grids;
@@ -1276,6 +1277,7 @@ impl Studio {
         self.sync_window_edited(window);
         self.frames.reset(window);
         if let Some(path) = &deck.project {
+            self.save.held = follow::Held::new(path);
             if self.adopt_scratch(path) {
                 self.save.saved_state_id = None;
             } else {
@@ -1308,6 +1310,7 @@ impl Studio {
             if self.busy || self.deck.slides.is_empty() {
                 return;
             }
+            self.follow_project(cx);
             match save::project_snapshot_json(&self.deck) {
                 Ok(snapshot) => {
                     if single_slide {
@@ -1335,6 +1338,7 @@ impl Studio {
             if self.busy || self.deck.slides.is_empty() {
                 return;
             }
+            self.follow_project(cx);
             match save::project_snapshot_json(&self.deck) {
                 Ok(snapshot) => self.panels.share_carousel(&snapshot),
                 Err(e) => {
@@ -2436,6 +2440,7 @@ fn open_editor(
                 // A drive may be back, an original put back, or Photos access granted.
                 cx.observe_window_activation(window, |s: &mut Studio, window, cx| {
                     if window.is_window_active() {
+                        s.follow_project(cx);
                         s.check_links(window, cx);
                     }
                 })

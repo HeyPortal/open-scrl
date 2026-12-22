@@ -290,6 +290,9 @@ pub struct Frames {
     prepared: HashMap<String, (Request, f32)>,
     preparing_sprites: HashSet<String>,
     prepared_sprites: HashMap<String, (SpriteRequest, f32)>,
+    /// Pictures that are right although the files they were drawn from are somewhere else now.
+    /// They stay until there's one with every photo, because a draft would have none.
+    relocated: HashSet<String>,
     /// Every photo has been read once at a small size, so jumping to its slide shows it at once.
     warmed: bool,
     photos: HashMap<PathBuf, Photo>,
@@ -327,7 +330,17 @@ impl Frames {
     /// A photo's file is somewhere else now, such as in the project after saving it, so what was
     /// decoded from the old place serves for the new one.
     pub fn moved(&mut self, from: &Path, to: &Path) {
-        if from == to || self.photos.contains_key(to) {
+        if from == to {
+            return;
+        }
+        for video in self.videos.values_mut().filter(|v| v.path == from) {
+            video.path = to.into();
+        }
+        let groups = { self.frames.iter() }.filter(|(_, f)| f.done);
+        let sprites = { self.sprites.iter() }.filter(|(_, f)| f.done);
+        let done = { groups.map(|(key, _)| key) }.chain(sprites.map(|(id, _)| id));
+        self.relocated.extend(done.cloned());
+        if self.photos.contains_key(to) {
             return;
         }
         let ready = { self.photos.get(from) }.is_some_and(|p| p.picture.is_some() && !p.loading);
@@ -804,6 +817,17 @@ fn spawn_batch(
                             if !sharp && !prepared {
                                 prepare(s, &key, &request, scale, window, cx);
                             }
+                            let relocated = s.frames.relocated.remove(&key);
+                            if !sharp
+                                && !prepared
+                                && relocated
+                                && let Some(old) = s.frames.frames.get_mut(&key)
+                                && old.scale >= scale
+                            {
+                                (old.request, old.live, old.done) = (request, live, false);
+                                picture.retire(window);
+                                continue;
+                            }
                             changed = true;
                             s.frames.shown += 1;
                             if let Some(times) = &mut s.frames.times {
@@ -840,6 +864,17 @@ fn spawn_batch(
                         Ok((picture, rect, sharp)) => {
                             if !sharp && !prepared {
                                 prepare_sprite(s, &id, &request, scale, window, cx);
+                            }
+                            let relocated = s.frames.relocated.remove(&id);
+                            if !sharp
+                                && !prepared
+                                && relocated
+                                && let Some(old) = s.frames.sprites.get_mut(&id)
+                                && old.scale >= scale
+                            {
+                                (old.request, old.done) = (request, false);
+                                picture.retire(window);
+                                continue;
                             }
                             changed = true;
                             s.frames.shown += 1;

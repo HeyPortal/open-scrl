@@ -4,6 +4,7 @@
 use crate::{
     Studio,
     autosave::{self, Autosave},
+    follow::Held,
     links,
     scene::{Deck, Media, Origin, uid},
 };
@@ -258,6 +259,8 @@ pub struct SaveState {
     /// The attempt to quit that this project was let go for, and its state and revision then.
     let_go: Option<(usize, u64, u64)>,
     pub auto: Autosave,
+    /// Where the project goes when it's moved.
+    pub held: Held,
 }
 
 impl Default for SaveState {
@@ -277,6 +280,7 @@ impl Default for SaveState {
             unfinished: false,
             let_go: None,
             auto: Autosave::opened(),
+            held: Held::default(),
         }
     }
 }
@@ -297,6 +301,7 @@ impl SaveState {
         self.future_ids.clear();
         self.disk_stamp = stamp;
         self.last_updated_at = updated_at;
+        self.held = Held::default();
         self.allow_close = false;
         self.auto = Autosave::opened();
     }
@@ -735,7 +740,7 @@ fn save_over_with_hook(
         .context("Project has no location on disk")?;
     ensure!(
         opened.is_dir() && opened.join("project.json").is_file(),
-        "The opened project was moved or deleted. Use Save a Copy to keep your changes."
+        "The project was deleted or moved to another disk. Put it back to keep your changes."
     );
     let target = opened
         .canonicalize()
@@ -1671,6 +1676,8 @@ impl Studio {
             eprintln!("Cannot register saved session: {e:#}");
         }
         self.save.disk_stamp = Some(outcome.stamp.clone());
+        // Saving puts another folder in the place of the one before.
+        self.save.held = Held::new(&outcome.target);
         self.save
             .auto
             .wrote(state, revision, typing, now - started, now);
@@ -1738,6 +1745,7 @@ impl Studio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.follow_project(cx);
         let saved = [self.save.state_id, self.revision];
         let typing = self.typing.is_some();
         let min_updated_at = self.save.last_updated_at;
@@ -1927,6 +1935,7 @@ impl Studio {
         if self.busy {
             return;
         }
+        self.follow_project(cx);
         if !self.is_edited() || matches!(action, PendingAction::Save | PendingAction::SaveCopy) {
             self.run_pending(action, window, cx);
             return;
@@ -2063,6 +2072,7 @@ impl Studio {
                 if s.busy {
                     return None;
                 }
+                s.follow_project(cx);
                 s.busy = true;
                 s.say("Saving copy…");
                 cx.notify();
@@ -2080,7 +2090,10 @@ impl Studio {
                 s.busy = false;
                 match result {
                     Ok(dest) => {
-                        cx.reveal_path(&dest);
+                        // The platform tests run on can't show files.
+                        if !cfg!(test) {
+                            cx.reveal_path(&dest);
+                        }
                         let label = dest
                             .file_name()
                             .unwrap_or_default()

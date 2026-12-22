@@ -237,6 +237,12 @@ impl Autosave {
             self.retired.push(scratch);
         }
     }
+    /// Writing failed because of where the project was, which is different now.
+    pub fn try_again(&mut self) {
+        if self.failed.take().is_some() {
+            (self.warned, self.version) = (false, None);
+        }
+    }
     /// Does something once what's going on is done. Closing and quitting come before the rest.
     pub fn queue(&mut self, action: PendingAction) {
         let leaving = |a: &PendingAction| matches!(a, PendingAction::Close | PendingAction::Quit);
@@ -291,6 +297,7 @@ impl Studio {
 
     /// Writes the project soon if there's something new. Called whenever the window draws.
     pub(crate) fn watch(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.look_for_project(cx);
         let idle = !self.busy && !self.save.auto.writing && !self.save.prompting;
         if idle && self.save.auto.next.is_some() {
             cx.defer_in(window, |s, window, cx| {

@@ -333,7 +333,7 @@ fn locate(
 impl Studio {
     /// Every version of the document there is: this one, the undo history and what edits in
     /// progress started from.
-    fn every_deck(&mut self) -> impl Iterator<Item = &mut Deck> {
+    pub(crate) fn every_deck(&mut self) -> impl Iterator<Item = &mut Deck> {
         let typing = self.typing.iter_mut().map(|t| &mut t.before);
         let dragging = self.drag.iter_mut().map(|d| &mut d.before);
         std::iter::once(&mut self.deck)

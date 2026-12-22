@@ -49,7 +49,7 @@ Each project opens in a window of its own, and opening one that's already open b
 
 ## Saving
 
-A saved project is written in place about two seconds after an edit, or every 20 seconds while edits don't stop, and closing or quitting writes it first. Writing works like **Save (⌘S)**: a complete package is built beside the project, checked by reading it back and swapped in, and nothing is written if the project changed on disk since it was opened. The app then says so once, and asks when the window closes. A project that takes long to write is written less often.
+A saved project is written in place about two seconds after an edit, or every 20 seconds while edits don't stop, and closing or quitting writes it first. Writing works like **Save (⌘S)**: a complete package is built beside the project, checked by reading it back and swapped in, and nothing is written if the project changed on disk since it was opened. The app then says so once, and asks when the window closes. A project that takes long to write is written less often. A project that's renamed or moved on its disk while it's open is followed to its new place (`src/follow.rs`).
 
 A new project is kept in `~/Library/Application Support/Open-SCRL/Autosave` (`SCRL_AUTOSAVE_DIR` changes that) until it's saved somewhere or closed without saving. If the app crashes, it opens again at the next launch.
 

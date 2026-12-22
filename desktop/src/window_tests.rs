@@ -427,3 +427,83 @@ fn closing_waits_for_an_import(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!is_open(editor, cx));
 }
+
+#[gpui::test]
+fn a_project_renamed_while_it_is_open_is_followed(cx: &mut TestAppContext) {
+    let folder = Folder::new(cx);
+    let old = folder.0.join("Old.openscrl");
+    let photo = folder.0.join("photo.png");
+    image::RgbaImage::new(8, 8).save(&photo).unwrap();
+    let (_, media) = crate::drop::probe_media_files(vec![photo.clone()]);
+    let mut deck = Deck::new();
+    let id = media[0].id.clone();
+    deck.media = media.into();
+    crate::edit::place_media(&mut deck, 0, None, &id).unwrap();
+    save::save_copy(&deck, &old).unwrap();
+    fs::remove_file(photo).unwrap();
+
+    let editor = open(&old, cx);
+    send(editor, json!({"command": "selectAll"}), cx);
+    send(editor, json!({"command": "delete"}), cx);
+    pass(3., cx);
+    assert_eq!(layers(&old), 0);
+    // Renamed with an edit that isn't written yet, and undone from a step that knew the old name.
+    add_shape(editor, cx);
+    let new = folder.0.join("New.openscrl");
+    fs::rename(&old, &new).unwrap();
+    pass(3., cx);
+    assert_eq!((layers(&new), old.exists()), (1, false));
+    assert_eq!(state(editor, cx), (false, String::new()));
+    for _ in 0..2 {
+        send(editor, json!({"command": "undo"}), cx);
+    }
+    pass(3., cx);
+    let layer = editor
+        .read_with(cx, |s, _| {
+            (s.deck.name.clone(), s.deck.layers[0].path.clone())
+        })
+        .unwrap();
+    assert_eq!(layer.0, "New");
+    assert!(layer.1.is_file(), "{}", layer.1.display());
+    assert_eq!(layers(&new), 1);
+
+    // Its next place is a folder that's renamed later, and it isn't opened twice.
+    let inside = folder.0.join("inside");
+    fs::create_dir(&inside).unwrap();
+    fs::rename(&new, inside.join("New.openscrl")).unwrap();
+    fs::rename(&inside, folder.0.join("other")).unwrap();
+    let new = folder.0.join("other/New.openscrl");
+    assert!(open(&new, cx) == editor);
+    let count = cx.update(|cx| welcome::editors(cx)).len();
+    assert_eq!(count, 1);
+
+    // A copy can be saved right after it moved.
+    let last = folder.0.join("Last.openscrl");
+    fs::rename(&new, &last).unwrap();
+    send(editor, json!({"command": "saveCopy"}), cx);
+    let copy = folder.0.join("Copy.openscrl");
+    let chosen = copy.clone();
+    cx.simulate_new_path_selection(move |_| Some(chosen));
+    cx.run_until_parked();
+    assert_eq!((layers(&copy), layers(&last)), (1, 1));
+}
+
+#[gpui::test]
+fn a_deleted_project_is_written_again_once_it_is_back(cx: &mut TestAppContext) {
+    let folder = Folder::new(cx);
+    let path = folder.project("A");
+    let editor = open(&path, cx);
+    let bytes = fs::read(path.join("project.json")).unwrap();
+    fs::remove_dir_all(&path).unwrap();
+    add_shape(editor, cx);
+    pass(3., cx);
+    let (edited, message) = state(editor, cx);
+    assert!(edited && message.contains("deleted"), "{message}");
+    fs::create_dir(&path).unwrap();
+    fs::write(path.join("project.json"), bytes).unwrap();
+    editor.update(cx, |_, _, cx| cx.notify()).unwrap();
+    pass(1., cx);
+    editor.update(cx, |_, _, cx| cx.notify()).unwrap();
+    pass(3., cx);
+    assert_eq!((layers(&path), state(editor, cx).0), (1, false));
+}

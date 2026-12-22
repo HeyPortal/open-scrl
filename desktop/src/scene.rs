@@ -519,6 +519,15 @@ impl Layer {
             saved: None,
         }
     }
+    /// Changes where its file is, and was when it was saved. `moved` gives the new place of a path.
+    pub fn point(&mut self, moved: impl Fn(&Path) -> Option<PathBuf>) {
+        let saved = self.saved.iter_mut().map(|s| &mut s.path);
+        for path in saved.chain([&mut self.path]) {
+            if let Some(new) = moved(path) {
+                *path = new;
+            }
+        }
+    }
     pub fn clear_saved(&mut self) {
         self.base = None;
         self.saved = None;
