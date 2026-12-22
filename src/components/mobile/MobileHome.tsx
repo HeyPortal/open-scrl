@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { mobileHaptic, startMobileHaptics } from '@/lib/mobileHaptics';
+import { dropStaleBackEntries } from '@/lib/backStack';
 import { AlertTriangle, ChevronDown, FolderOpen, Lock, MoreHorizontal, Plus } from 'lucide-react';
 import { AppLogo } from '../AppLogo';
 import type { Format } from '@/types';
@@ -47,6 +48,7 @@ function useKeyboardOpen() {
 /** Mobile home screen: start a carousel and open saved projects. */
 export default function MobileHome() {
   useEffect(startMobileHaptics, []);
+  useEffect(dropStaleBackEntries, []);
   const projects = useEditor((s) => s.projects);
   const actions = useHomeActions();
   const restore = useProjectRestore();

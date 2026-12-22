@@ -33,6 +33,7 @@ import { ALIGN_BUTTONS } from '@/components/inspector/SelectionInspector';
 import { expandToGroups, selectionSlideId, selectionUnits } from '@/core/document/selectors';
 import type { Layer, ProjectDocumentV2 } from '@/types';
 import { mobileHaptic } from '@/lib/mobileHaptics';
+import { useBackLayer } from '@/lib/backStack';
 
 type Icon = ComponentType<{ size?: number; strokeWidth?: number; 'aria-hidden'?: boolean }>;
 
@@ -80,6 +81,7 @@ const ALIGN_LABELS = { left: 'Align left', centerX: 'Align center', right: 'Alig
  */
 function MoreSheet({ stack, align, items, trigger, onClose }: { stack: MoreItem[]; align: MoreItem[]; items: MoreItem[]; trigger: RefObject<HTMLButtonElement | null>; onClose: (refocus: boolean) => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  useBackLayer(true, () => onClose(true));
 
   useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
 

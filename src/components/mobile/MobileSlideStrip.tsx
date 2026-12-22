@@ -9,6 +9,7 @@ import { slideScene, type SlideScene } from '@/render/preview';
 import type { Slide } from '@/types';
 import { SlidePreviewImage } from '../SlidePreviewCanvas';
 import { mobileHaptic } from '@/lib/mobileHaptics';
+import { useBackLayer } from '@/lib/backStack';
 
 /** Tiles never shrink below a comfortable touch target, whatever the format's shape. */
 const MIN_TILE = 44;
@@ -178,6 +179,8 @@ export function MobileSlideStrip({ visible = true, onDesign }: { visible?: boole
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [menuOpen, selectedId]);
+
+  useBackLayer(menuOpen, () => setMenuOpen(false));
 
   const onSelect = (slideId: string) => {
     if (slideId === selectedId) { mobileHaptic('selection'); setMenuOpen((open) => !open); }

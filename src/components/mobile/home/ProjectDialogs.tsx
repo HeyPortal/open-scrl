@@ -2,14 +2,16 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent,
 import { Archive, Check, Loader2 } from 'lucide-react';
 import type { ProjectSummary } from '@/store/editor';
 import { useProjectOperation } from '../../home/projectOperation';
+import { useBackLayer } from '@/lib/backStack';
 
 /**
- * A bottom sheet on the native modal <dialog>, which supplies the inert page, focus containment, Escape and the
- * back gesture. It rides above the on-screen keyboard, which would otherwise cover a sheet pinned to the bottom.
+ * A bottom sheet on the native modal <dialog>, which supplies the inert page, focus containment, Escape and Android's
+ * Back; the back layer adds the iPhone's back swipe. It rides above the on-screen keyboard, which would otherwise cover a sheet pinned to the bottom.
  */
 function SheetDialog({ labelledBy, describedBy, onClose, children }: { labelledBy: string; describedBy?: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const pressedOutside = useRef(false);
+  useBackLayer(true, onClose);
 
   useLayoutEffect(() => {
     const dialog = ref.current!;

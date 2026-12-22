@@ -23,6 +23,8 @@ import { MobileSlideStrip } from './MobileSlideStrip';
 import { MobileTopBar } from './MobileTopBar';
 import './mobile.css';
 import { mobileHaptic } from '@/lib/mobileHaptics';
+import { useBackLayer } from '@/lib/backStack';
+import { goToProjects } from './editorActions';
 import { useMobileHaptics } from './useMobileHaptics';
 
 type Sheet = null | 'photos' | 'grids' | 'text' | 'shapes' | 'canvas' | 'layers' | 'inspect' | 'slide' | 'project';
@@ -100,7 +102,8 @@ export default function MobileEditorShell() {
   useMobileHaptics();
   const dragHandlers = useEditorShellEvents();
   const docId = useEditor((s) => s.doc.id);
-  const exportOpen = useEditorSession((s) => s.overlay === 'export');
+  const overlay = useEditorSession((s) => s.overlay);
+  const exportOpen = overlay === 'export';
   const importRequest = useEditorSession((s) => s.importRequest);
   const wide = useEditorView((s) => s.wideMode);
   const zoomed = useEditorView((s) => s.isUserZoomed);
@@ -149,6 +152,12 @@ export default function MobileEditorShell() {
     setMultiSelect(false);
     setOpenSheet(null);
   };
+
+  // From the bottom up: what the phone's Back button closes first is the last one opened.
+  useBackLayer(true, goToProjects);
+  useBackLayer(sheet !== null, close);
+  useBackLayer(overlay !== null, () => useEditorSession.getState().setOverlay(null));
+  useBackLayer(previewOpen, () => useEditorView.getState().setPreviewOpen(false));
 
   const bottomSheet = sheet;
   const { stageRef, size, measure } = useStageMeasurement();

@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, 
 import { createPortal } from 'react-dom';
 import { create } from 'zustand';
 import { Check } from 'lucide-react';
+import { useMobileLayout } from '@/app/useMobileLayout';
+import { useBackLayer } from '@/lib/backStack';
 
 export type MenuEntry =
   | { label: string; onSelect: () => void; shortcut?: string[]; icon?: ReactNode; disabled?: boolean; danger?: boolean; checked?: boolean }
@@ -88,6 +90,7 @@ export function MenuList({ items, onClose, label }: { items: MenuEntry[]; onClos
 /** Positions children at a viewport point, flipping to stay on screen. */
 function Floating({ x, y, onClose, ignore, children }: { x: number; y: number; onClose: () => void; ignore?: RefObject<HTMLElement | null>; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  useBackLayer(useMobileLayout(), onClose);
   const [pos, setPos] = useState({ x, y });
   useLayoutEffect(() => {
     const el = ref.current;
