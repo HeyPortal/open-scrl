@@ -32,7 +32,8 @@
     @apply select-none;
   }
   :focus-visible {
-    @apply outline-none ring-2 ring-accent/70 ring-offset-1 ring-offset-bg-panel;
+    outline: 2px solid rgb(var(--c-accent));
+    outline-offset: 1px;
   }
 }
 
@@ -67,20 +68,30 @@
   }
 
   /* Buttons ------------------------------------------------------------- */
+  /* Hover changes the surface, press shrinks it and keyboard focus adds the outline above, so each state reads on its own. */
   .btn {
-    @apply inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40;
+    @apply inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  .btn,
+  .icon-btn {
+    transition: background-color 140ms ease-out, color 140ms ease-out, box-shadow 140ms ease-out, scale 120ms ease-out;
+  }
+  .btn:active:not(:disabled) {
+    scale: 0.97;
   }
   .btn-secondary {
-    @apply bg-bg-inset text-ink ring-1 ring-inset ring-line-strong hover:bg-bg-hover;
+    @apply bg-bg-inset text-ink ring-1 ring-inset ring-line-strong hover:bg-bg-hover hover:ring-line-strong/[1.8] active:bg-bg-hover;
   }
   .btn-primary {
-    @apply bg-accent text-accent-ink hover:bg-accent-hover;
+    @apply bg-accent font-semibold text-accent-ink hover:bg-accent-hover active:bg-accent-hover;
+    background-image: var(--sheen-accent);
+    box-shadow: var(--shadow-accent);
   }
   .btn-ghost {
-    @apply text-ink-dim hover:bg-bg-hover hover:text-ink;
+    @apply text-ink-dim hover:bg-bg-hover hover:text-ink active:bg-bg-hover active:text-ink;
   }
   .btn-danger {
-    @apply bg-red-500/15 text-danger ring-1 ring-inset ring-red-500/30 hover:bg-red-500/25;
+    @apply bg-red-500/15 text-danger ring-1 ring-inset ring-red-500/30 hover:bg-red-500/25 active:bg-red-500/25;
   }
   .btn-sm {
     @apply h-7 px-2.5;
@@ -93,7 +104,10 @@
     @apply bg-accent text-accent-ink ring-0 hover:bg-accent-hover;
   }
   .icon-btn {
-    @apply inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-dim transition-colors hover:bg-bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-30;
+    @apply inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-dim hover:bg-bg-hover hover:text-ink active:bg-bg-hover active:text-ink disabled:pointer-events-none disabled:opacity-30;
+  }
+  .icon-btn:active {
+    scale: 0.92;
   }
   .icon-btn-active {
     @apply bg-accent-soft text-accent hover:bg-accent-soft hover:text-accent;
@@ -110,7 +124,10 @@
     @apply h-auto py-1.5 leading-snug;
   }
   select.input {
-    @apply cursor-pointer pr-6;
+    @apply cursor-pointer appearance-none truncate pr-7;
+    background-image: var(--chevron);
+    background-repeat: no-repeat;
+    background-position: right 8px center;
   }
   .field-label {
     @apply text-[11px] text-ink-faint;
@@ -133,7 +150,7 @@
     @apply flex h-6 items-center justify-center rounded-[5px] text-ink-dim transition-colors hover:bg-bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-30;
   }
   .segmented-btn-active {
-    @apply bg-bg-hover text-ink shadow-soft;
+    @apply bg-bg-raised text-ink shadow-soft hover:bg-bg-raised;
   }
   .kbd {
     @apply inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-line-strong bg-bg-inset px-1 font-sans text-[10px] font-medium leading-none text-ink-dim;
@@ -171,7 +188,7 @@
     border-radius: 4px;
   }
 
-  /* Range slider — one style for every slider. --fill: 0%–100% */
+  /* Range slider — one style for every slider. The accent runs from --from to --fill, both 0%–100%. */
   .range {
     -webkit-appearance: none;
     appearance: none;
@@ -190,43 +207,68 @@
   .range::-webkit-slider-runnable-track {
     height: 4px;
     border-radius: 9999px;
-    background: linear-gradient(90deg, rgb(var(--c-accent)) 0%, rgb(var(--c-accent)) var(--fill, 0%), rgb(var(--c-line-strong) / var(--c-line-strong-alpha)) var(--fill, 0%), rgb(var(--c-line-strong) / var(--c-line-strong-alpha)) 100%);
+    background: linear-gradient(90deg, rgb(var(--c-track)) var(--from, 0%), rgb(var(--c-accent)) var(--from, 0%), rgb(var(--c-accent)) var(--fill, 0%), rgb(var(--c-track)) var(--fill, 0%));
   }
   .range::-moz-range-track {
     height: 4px;
     border-radius: 9999px;
-    background: rgb(var(--c-line-strong) / var(--c-line-strong-alpha));
-  }
-  .range::-moz-range-progress {
-    height: 4px;
-    border-radius: 9999px;
-    background: rgb(var(--c-accent));
+    background: linear-gradient(90deg, rgb(var(--c-track)) var(--from, 0%), rgb(var(--c-accent)) var(--from, 0%), rgb(var(--c-accent)) var(--fill, 0%), rgb(var(--c-track)) var(--fill, 0%));
   }
   .range::-webkit-slider-thumb {
     -webkit-appearance: none;
-    width: 12px;
-    height: 12px;
-    margin-top: -4px;
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
     border-radius: 9999px;
     background: rgb(var(--c-ink));
     box-shadow: var(--shadow-slider);
-    transition: transform 120ms ease;
+    transition: transform 120ms ease, box-shadow 120ms ease;
   }
   .range::-moz-range-thumb {
-    width: 12px;
-    height: 12px;
+    width: 14px;
+    height: 14px;
     border: none;
     border-radius: 9999px;
     background: rgb(var(--c-ink));
     box-shadow: var(--shadow-slider);
+    transition: transform 120ms ease, box-shadow 120ms ease;
   }
-  .range:active::-webkit-slider-thumb {
-    transform: scale(1.2);
+  @media (hover: hover) {
+    .range:hover:not(:disabled)::-webkit-slider-thumb {
+      box-shadow: var(--shadow-slider), 0 0 0 5px rgb(var(--c-accent) / 0.22);
+    }
+    .range:hover:not(:disabled)::-moz-range-thumb {
+      box-shadow: var(--shadow-slider), 0 0 0 5px rgb(var(--c-accent) / 0.22);
+    }
+  }
+  .range:active:not(:disabled)::-webkit-slider-thumb {
+    transform: scale(1.15);
+  }
+  .range:active:not(:disabled)::-moz-range-thumb {
+    transform: scale(1.15);
   }
   .range:focus-visible::-webkit-slider-thumb {
-    box-shadow: 0 0 0 3px rgb(var(--c-accent) / 0.6);
+    box-shadow: 0 0 0 2px rgb(var(--c-bg-panel)), 0 0 0 4px rgb(var(--c-accent));
   }
   .range:focus-visible::-moz-range-thumb {
-    box-shadow: 0 0 0 3px rgb(var(--c-accent) / 0.6);
+    box-shadow: 0 0 0 2px rgb(var(--c-bg-panel)), 0 0 0 4px rgb(var(--c-accent));
+  }
+  /* High-contrast modes drop shadows and gradients, so the slider keeps an outline and a drawn track there. */
+  @media (forced-colors: active) {
+    .range:focus-visible {
+      outline: 2px solid Highlight;
+    }
+    .range::-webkit-slider-runnable-track {
+      border: 1px solid ButtonText;
+    }
+    .range::-webkit-slider-thumb {
+      background: ButtonText;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .btn:active:not(:disabled),
+    .icon-btn:active {
+      scale: none;
+    }
   }
 }

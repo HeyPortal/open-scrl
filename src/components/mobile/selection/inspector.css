@@ -191,7 +191,7 @@
 
 /* Switches: grow the knob and extend the tap area without moving neighbours. */
 .mobile-inspector button[role='switch'] {
-  transform: scale(1.35);
+  transform: scale(1.2);
   transform-origin: right center;
 }
 .mobile-inspector button[role='switch']::after {

@@ -50,7 +50,7 @@ export function FontSelector({ layer }: { layer: TextLayer }) {
       {BUILTIN_FONTS.map((family) => <option key={family} value={family} style={{ fontFamily: resolveFontFamily(family) }}>{family}</option>)}
       {fonts.length > 0 && <optgroup label="Your fonts">{fonts.map((font) => <option key={font.family} value={font.family}>{font.name}{font.source === 'file' ? ` (${font.variants[0].weight}${font.variants[0].style === 'italic' ? ' italic' : ''})` : ''}</option>)}</optgroup>}
     </select>
-    <button type="button" className="btn w-full" onClick={() => useEditorSession.getState().setOverlay('fonts')}>Manage fonts</button>
+    <button type="button" className="btn btn-secondary w-full" onClick={() => useEditorSession.getState().setOverlay('fonts')}>Manage fonts</button>
     {error && <p role="alert" className="text-xs text-danger">{error}</p>}
   </>;
 }

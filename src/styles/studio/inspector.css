@@ -57,15 +57,17 @@
   transition: background-color 120ms ease, color 120ms ease;
 }
 .studio-inspector-content .segmented > button { border-radius: 6px; }
-:is(.studio-inspector-content, .mobile-inspector) .segmented > button:hover:not(:disabled) {
-  background: rgb(var(--c-bg-hover) / .6);
-  color: rgb(var(--c-ink));
+@media (hover: hover) {
+  :is(.studio-inspector-content, .mobile-inspector) .segmented > button:hover:not(:disabled) {
+    background: rgb(var(--c-bg-hover) / .8);
+    color: rgb(var(--c-ink));
+  }
 }
 :is(.studio-inspector-content, .mobile-inspector) .segmented > .segmented-btn-active,
 :is(.studio-inspector-content, .mobile-inspector) .segmented > .segmented-btn-active:hover:not(:disabled) {
-  background: rgb(var(--c-bg-hover));
+  background: rgb(var(--c-bg-raised));
   color: rgb(var(--c-ink));
-  box-shadow: inset 0 0 0 1px rgb(var(--c-line-strong) / var(--c-line-strong-alpha)), var(--shadow-soft);
+  box-shadow: var(--shadow-soft);
 }
 :is(.studio-inspector-content, .mobile-inspector) .segmented > [aria-checked='true'] { color: rgb(var(--c-ink)); }
 /* A switch tucked into a section header (Align to, Text fill) stays inside the 20px title row. */
@@ -113,12 +115,6 @@
   font-weight: 500;
 }
 .studio-properties-pill .icon-btn { width: 30px; height: 30px; }
-
-/* Keyboard focus: a visible accent ring on the card's buttons and tabs. */
-.studio-inspector :is(button, [role='tab']):focus-visible {
-  outline: 2px solid rgb(var(--c-accent) / .7);
-  outline-offset: 1px;
-}
 
 @media (prefers-reduced-motion: reduce) {
   .studio-inspector *,

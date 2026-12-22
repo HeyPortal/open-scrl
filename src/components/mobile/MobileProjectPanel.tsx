@@ -94,7 +94,7 @@ export function MobileProjectPanel({ onRestored }: { onRestored?: () => void } =
           aria-checked={haptics}
           aria-labelledby="haptics-label"
           aria-describedby="haptics-hint"
-          className={`flex h-11 w-14 shrink-0 items-center rounded-full p-1.5 transition-colors ${haptics ? 'bg-accent' : 'bg-bg-hover ring-1 ring-inset ring-line-strong'}`}
+          className={`flex h-11 w-14 shrink-0 items-center rounded-full p-1.5 transition-colors ${haptics ? 'bg-accent-strong' : 'bg-bg-hover ring-1 ring-inset ring-line-strong'}`}
           onClick={() => { setHaptics(!haptics); if (!haptics) mobileHaptic('selection'); }}
         >
           <span aria-hidden className={`h-7 w-7 rounded-full bg-ink transition-transform ${haptics ? 'translate-x-4' : ''}`} />

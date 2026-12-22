@@ -34,10 +34,10 @@
 /* Export is an icon in an accent circle until the phone is wide enough for its label beside a readable title. */
 .mobile-export-button {
   display: flex; align-items: center; justify-content: center; gap: 6px; width: 36px; height: 36px; border-radius: 999px;
-  background: rgb(var(--c-accent)); color: rgb(var(--c-accent-ink)); font-size: 15px; font-weight: 600;
-  transition: background-color 150ms;
+  background: rgb(var(--c-accent)) var(--sheen-accent); color: rgb(var(--c-accent-ink)); font-size: 15px; font-weight: 600;
+  box-shadow: var(--shadow-accent); transition: background-color 150ms, scale 120ms ease-out;
 }
-button:active > .mobile-export-button { background: rgb(var(--c-accent-hover)); }
+button:active > .mobile-export-button { background-color: rgb(var(--c-accent-hover)); scale: .95; }
 .mobile-export-label { display: none; }
 @media (min-width: 430px) {
   .mobile-export-button { width: auto; padding: 0 14px 0 12px; }
@@ -64,11 +64,11 @@ button:active > .mobile-export-button { background: rgb(var(--c-accent-hover)); 
   display: flex; align-items: center; justify-content: center; gap: 8px; width: 176px; height: 48px; border-radius: 999px; pointer-events: auto;
   background: rgb(var(--c-bg-panel)); color: rgb(var(--c-ink)); font-size: 15px; font-weight: 600;
   box-shadow: inset 0 0 0 1px rgb(var(--c-line-strong) / var(--c-line-strong-alpha)), 0 6px 18px -8px rgb(var(--c-bg) / .55);
-  transition: background-color 150ms;
+  transition: background-color 150ms, scale 120ms ease-out;
 }
-.mobile-quickstart button:active { background: rgb(var(--c-bg-hover)); }
-.mobile-quickstart .mobile-quickstart-primary { background: rgb(var(--c-accent)); color: rgb(var(--c-accent-ink)); box-shadow: 0 6px 18px -8px rgb(var(--c-bg) / .55); }
-.mobile-quickstart .mobile-quickstart-primary:active { background: rgb(var(--c-accent-hover)); }
+.mobile-quickstart button:active { background: rgb(var(--c-bg-hover)); scale: .97; }
+.mobile-quickstart .mobile-quickstart-primary { background: rgb(var(--c-accent)) var(--sheen-accent); color: rgb(var(--c-accent-ink)); box-shadow: var(--shadow-accent), 0 6px 18px -8px rgb(var(--c-bg) / .55); }
+.mobile-quickstart .mobile-quickstart-primary:active { background-color: rgb(var(--c-accent-hover)); }
 /* Pulling the first slide left to append one moves the page out from under the buttons. */
 .mobile-stage:has(.mobile-slide-append-preview) > .mobile-quickstart { opacity: 0; }
 
@@ -106,7 +106,7 @@ button:active > .mobile-export-button { background: rgb(var(--c-accent-hover)); 
 .mobile-more :focus-visible { outline-offset: -2px; }
 .studio-mobile-shell .mobile-dock { margin-bottom: 8px; border-radius: 20px; }
 .studio-mobile-shell .mobile-dock [role='tab'] { min-height: 44px; }
-/* The active tool sits on a soft lilac pill behind its icon instead of a bar on the island edge. Icon and label are lifted above the pill. */
+/* The active tool sits on a soft teal pill behind its icon instead of a bar on the island edge. Icon and label are lifted above the pill. */
 .studio-mobile-shell .mobile-dock [role='tab'] > span[aria-hidden] {
   top: calc(50% - 24px); left: 50%; width: 56px; height: 32px;
   border-radius: 999px;
@@ -120,7 +120,7 @@ button:active > .mobile-export-button { background: rgb(var(--c-accent-hover)); 
 /* A blank page peeks in as the carousel is pulled past its last slide. */
 .mobile-slide-append-preview {
   position: absolute; pointer-events: none; box-sizing: border-box;
-  background: #fff; border: 2px dashed rgb(var(--c-accent));
+  background: #fff; border: 2px dashed rgb(var(--c-accent-strong));
 }
 .mobile-slide-append-preview > span {
   position: absolute; top: 50%; transform: translate(-50%, -50%);
@@ -216,4 +216,5 @@ button:active > .mobile-export-button { background: rgb(var(--c-accent-hover)); 
   .studio-mobile-shell :is(.mobile-dock [role='tab'], .mobile-dock [role='tab'] > span[aria-hidden], [aria-label='Selection actions'] button, .mobile-sheet-handle) { transition-duration: 0ms; }
   .studio-mobile-shell .mobile-sheet-slot > .mobile-sheet { animation: none; }
   .mobile-more { animation: none; }
+  button:active > .mobile-export-button, .mobile-quickstart button:active { scale: none; }
 }

@@ -271,7 +271,7 @@ export function MobileSelectionBar({ onEdit, onReplacePhoto, onLayers }: { onLay
               useEditorSession.getState().selectLayer(null);
             }}
           >
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-accent text-accent-ink transition-colors duration-150 group-active:bg-accent-hover">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-accent text-accent-ink transition-[background-color,scale] duration-150 group-active:scale-95 group-active:bg-accent-hover">
               <Check size={20} strokeWidth={2.5} aria-hidden />
             </span>
           </button>

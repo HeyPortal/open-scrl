@@ -17,9 +17,9 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
       aria-label={label}
       title={label}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-[18px] w-[30px] shrink-0 items-center rounded-full transition-colors ${checked ? 'bg-accent' : 'bg-line-strong hover:bg-ink-faint/60'}`}
+      className={`relative inline-flex h-5 w-[34px] shrink-0 items-center rounded-full transition-colors ${checked ? 'bg-accent-strong' : 'bg-line-strong hover:bg-ink-faint/60'}`}
     >
-      <span className={`absolute h-3.5 w-3.5 rounded-full bg-white shadow-soft transition-transform ${checked ? 'translate-x-[14px]' : 'translate-x-[2px]'}`} />
+      <span className={`absolute left-0 h-4 w-4 rounded-full bg-white shadow-soft transition-transform motion-reduce:transition-none ${checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
     </button>
   );
 }
@@ -196,7 +196,7 @@ function MaskGlyph({ mask, active }: { mask: ImageMask; active: boolean }) {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = canvas.height = 22 * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 2 * dpr, 2 * dpr);
-    ctx.fillStyle = active ? canvasTheme.selection : canvasTheme.inkDim;
+    ctx.fillStyle = active ? canvasTheme.placeholder.selectedIcon : canvasTheme.inkDim;
     ctx.fill(maskPath(mask, 18, 18, mask === 'rect' ? 4 : 1));
   }, [active, mask]);
   return <canvas ref={ref} style={{ width: 22, height: 22 }} aria-hidden />;

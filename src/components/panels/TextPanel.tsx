@@ -53,7 +53,7 @@ export function TextPanel({ layout = 'sidebar' }: { layout?: 'sidebar' | 'sheet'
     <div className={sheet ? 'lib-panel flex flex-col' : 'lib-panel flex h-full flex-col'}>
       {!sheet && <PanelHeader title="Text" />}
       <div className={sheet ? 'px-4 pb-4 pt-1' : 'px-3 pb-3'}>
-        <button className={sheet ? 'flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent text-[15px] font-semibold text-accent-ink transition-colors active:bg-accent-hover' : 'btn btn-primary w-full'} onClick={insert}>
+        <button className={sheet ? 'btn btn-primary h-12 w-full gap-2 !rounded-xl text-[15px]' : 'btn btn-primary w-full'} onClick={insert}>
           <Plus size={sheet ? 18 : 16} aria-hidden /> Add text box
         </button>
       </div>

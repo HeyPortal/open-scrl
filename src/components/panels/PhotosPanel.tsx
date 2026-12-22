@@ -402,7 +402,7 @@ export function PhotosPanel({ layout = 'sidebar', showFilters = true }: { layout
           return (
             <div key={a.id} className="group relative" onContextMenu={(e) => { e.preventDefault(); assetMenu(a, e.clientX, e.clientY); }}>
               <button
-                className={`block aspect-square w-full overflow-hidden bg-bg-inset transition-shadow hover:ring-2 hover:ring-accent/60 ${sheet ? 'rounded-xl' : 'rounded-lg'} ${current ? 'ring-2 ring-accent ring-offset-1 ring-offset-bg-panel' : ''}`}
+                className={`block aspect-square w-full overflow-hidden bg-bg-inset transition-shadow hover:ring-2 hover:ring-accent ${sheet ? 'rounded-xl' : 'rounded-lg'} ${current ? 'ring-2 ring-accent ring-offset-1 ring-offset-bg-panel' : ''}`}
                 onClick={() => handleAssetClick(a)}
                 draggable
                 onDragStart={(e) => {
@@ -454,7 +454,7 @@ export function PhotosPanel({ layout = 'sidebar', showFilters = true }: { layout
                 </button>
               ) : (
                 <button
-                  className="absolute right-1 top-1 rounded-md bg-black/70 p-1.5 text-white/80 opacity-0 transition-opacity hover:text-red-300 group-hover:opacity-100 focus-visible:opacity-100"
+                  className="absolute right-1 top-1 rounded-md bg-black/70 p-1.5 text-white/80 opacity-0 transition-opacity hover:text-red-300 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                   onClick={() => remove(a.id)}
                   title="Delete"
                   aria-label={`Remove ${a.name} from this project`}

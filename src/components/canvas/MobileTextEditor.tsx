@@ -185,7 +185,7 @@ export function MobileTextEditor({ layer, stage, offsetX = 0, scale: scaleProp, 
         // Keep focus in the field until the click, so the keyboard doesn't flicker.
         onPointerDown={(e) => e.preventDefault()}
         onClick={() => ref.current?.blur()}
-        className="flex items-center justify-center rounded-full bg-accent text-[14px] font-semibold text-accent-ink shadow-lift active:bg-accent-hover"
+        className="flex items-center justify-center rounded-full bg-accent text-[14px] font-semibold text-accent-ink shadow-lift transition-[background-color,scale] active:scale-95 active:bg-accent-hover"
         style={{ position: 'fixed', left: left + width - DONE_WIDTH, top: top - DONE_HEIGHT - DONE_GAP, width: DONE_WIDTH, height: DONE_HEIGHT, zIndex: 101, touchAction: 'manipulation' }}
       >
         Done
