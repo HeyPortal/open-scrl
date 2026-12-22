@@ -3,8 +3,8 @@ import type { ProjectSummary } from '@/store/editor';
 
 /** Six cover palettes. Colours come from theme tokens, so a cover never hard-codes a hue. */
 const COVERS = [
-  [135, 'lilac', 'blue'], [200, 'blue', 'teal'], [60, 'pink', 'lilac'],
-  [250, 'teal', 'lilac'], [20, 'lilac', 'pink'], [310, 'teal', 'blue'],
+  [135, 'teal', 'blue'], [200, 'blue', 'teal'], [60, 'sun', 'coral'],
+  [250, 'coral', 'blue'], [20, 'blue', 'sun'], [310, 'coral', 'sun'],
 ] as const;
 
 /** FNV-1a, 32-bit: deterministic and well mixed, so ids that differ by one character land on unrelated covers. */

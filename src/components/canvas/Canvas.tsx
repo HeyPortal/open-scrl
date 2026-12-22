@@ -772,7 +772,7 @@ export function Canvas({ width, height, variant = 'desktop' }: { width: number; 
       </div>
       <div className="mobile-slide-append-hint" role="status" data-testid="slide-append-hint"><span>{nextSlidePull.ready ? 'Release to add slide' : 'Keep swiping to add slide'}</span></div>
     </>}
-    {marquee&&<div className="pointer-events-none absolute rounded-[2px] border border-accent" style={{left:marquee.x,top:marquee.y,width:marquee.width,height:marquee.height,background:canvasTheme.selectionFill}} data-testid="marquee"/>}
+    {marquee&&<div className="pointer-events-none absolute rounded-[2px] border border-accent-strong" style={{left:marquee.x,top:marquee.y,width:marquee.width,height:marquee.height,background:canvasTheme.selectionFill}} data-testid="marquee"/>}
     {!mobile&&<SlideHeaders containerRef={workspaceRef} slides={visibleSlides} count={doc.slideOrder.length} selectedSlideId={selectedSlideId} offset={viewportOffset} slideWidth={fmt.width*zoom} slideHeight={fmt.height*zoom} numbersOnly={wideMode}/>}
     {editingTextId&&active?.kind==='text'&&stageRef.current&&(
       mobile

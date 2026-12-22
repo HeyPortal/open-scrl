@@ -556,7 +556,7 @@ export const useDocumentStore = create<EditorState>((set, get) => ({
   },
   addShapeLayer: (shape) => {
     const s=get(); const f=s.doc.format; const sid=useEditorSession.getState().selectedSlideId||s.doc.slideOrder[0]; const width=f.width*.4; const height=f.height*.3;
-    const layer: ShapeLayer={id:id(),kind:'shape',name:shape==='rect'?'Rectangle':'Ellipse',x:(f.width-width)/2,y:(f.height-height)/2,width,height,rotation:0,opacity:1,visible:true,locked:false,shape,fill:'#7c5cff',stroke:'transparent',strokeWidth:0,cornerRadius:shape==='rect'?24:0};
+    const layer: ShapeLayer={id:id(),kind:'shape',name:shape==='rect'?'Rectangle':'Ellipse',x:(f.width-width)/2,y:(f.height-height)/2,width,height,rotation:0,opacity:1,visible:true,locked:false,shape,fill:'#2b7fe0',stroke:'transparent',strokeWidth:0,cornerRadius:shape==='rect'?24:0};
     get().execute(command('Add shape',(d)=>{d.layers[layer.id]=layer;d.slides[sid].layerOrder.push(layer.id);}));get().selectLayer(layer.id);
   },
   applyGrid: (template,gap,margin=0) => { const s=get();const sid=useEditorSession.getState().selectedSlideId||s.doc.slideOrder[0];const cells=layoutGrid(template,s.doc.format,gap,margin);

@@ -1,6 +1,8 @@
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
+  // Tapping a control on a phone must not leave it looking hovered.
+  future: { hoverOnlyWhenSupported: true },
   theme: {
     extend: {
       colors: {
@@ -10,6 +12,7 @@ export default {
           panel: 'rgb(var(--c-bg-panel) / calc(var(--c-bg-panel-alpha) * <alpha-value>))',
           inset: 'rgb(var(--c-bg-inset) / <alpha-value>)',
           hover: 'rgb(var(--c-bg-hover) / <alpha-value>)',
+          raised: 'rgb(var(--c-bg-raised) / <alpha-value>)',
           overlay: 'rgb(var(--c-bg-overlay) / <alpha-value>)',
         },
         ink: {
@@ -20,14 +23,14 @@ export default {
         accent: {
           DEFAULT: 'rgb(var(--c-accent) / <alpha-value>)',
           hover: 'rgb(var(--c-accent-hover) / <alpha-value>)',
+          strong: 'rgb(var(--c-accent-strong) / <alpha-value>)',
           soft: 'rgb(var(--c-accent-soft) / calc(var(--c-accent-soft-alpha) * <alpha-value>))',
         },
+        'brand-blue': 'rgb(var(--c-brand-blue) / <alpha-value>)',
         line: {
           DEFAULT: 'rgb(var(--c-line) / calc(var(--c-line-alpha) * <alpha-value>))',
           strong: 'rgb(var(--c-line-strong) / calc(var(--c-line-strong-alpha) * <alpha-value>))',
         },
-        'accent-start': 'rgb(var(--c-accent-start) / <alpha-value>)',
-        'accent-end': 'rgb(var(--c-accent-end) / <alpha-value>)',
         'danger': 'rgb(var(--c-danger) / <alpha-value>)',
         'danger-icon': 'rgb(var(--c-danger-icon) / <alpha-value>)',
         'warning': 'rgb(var(--c-warning) / <alpha-value>)',

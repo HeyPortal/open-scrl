@@ -72,7 +72,7 @@ export function ShapesPanel({ layout = 'sidebar' }: { layout?: 'sidebar' | 'shee
           <button key={preset.name} className={`lib-tile group flex flex-col items-center gap-2 rounded-lg bg-bg-inset px-1.5 pb-2.5 pt-3.5 ${sheet ? 'min-h-[104px] active:bg-bg-hover' : ''}`} onClick={() => insert(preset)}>
             <span className="flex h-12 items-center justify-center">
               <span
-                className={`block transition-transform group-hover:scale-110 ${preset.patch?.(format).fill ? 'bg-ink-dim' : 'bg-accent'}`}
+                className={`block transition-transform group-hover:scale-110 ${preset.patch?.(format).fill ? 'bg-ink-dim' : 'bg-brand-blue'}`}
                 style={preset.preview}
                 aria-hidden
               />

@@ -183,11 +183,6 @@
   padding: 14px;
   scroll-padding: 0 14px;
 }
-.mexp-stage .export-pano-slide[data-included='true'] .export-pano-check {
-  background: rgb(var(--c-ink));
-  color: rgb(var(--c-bg));
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.45);
-}
 
 /* Scope & segmented controls ----------------------------------------------------------------- */
 .mexp-scope-wrap {
@@ -237,9 +232,9 @@
   transition: background-color 140ms ease-out, color 140ms ease-out;
 }
 .mexp-segments input:checked + span {
-  background: rgb(var(--c-bg-hover));
+  background: rgb(var(--c-bg-raised));
   color: rgb(var(--c-ink));
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.06);
+  box-shadow: var(--shadow-soft);
 }
 .mexp-segments input:focus-visible + span {
   outline: 2px solid rgb(var(--c-accent));
@@ -272,7 +267,7 @@
   border-radius: 10px;
   font-size: 13px;
   font-weight: 500;
-  color: rgb(var(--c-ink));
+  color: rgb(var(--c-accent));
 }
 .mexp-pick-actions button:active:not(:disabled) {
   background: rgb(var(--c-bg-hover));
@@ -341,8 +336,8 @@
   text-overflow: ellipsis;
 }
 .mexp-format-tile input:checked + .mexp-format-card {
-  background: rgb(var(--c-bg-hover));
-  box-shadow: inset 0 0 0 1.5px rgb(var(--c-ink) / 0.85);
+  background: rgb(var(--c-accent) / 0.1);
+  box-shadow: inset 0 0 0 2px rgb(var(--c-accent));
 }
 .mexp-format-tile input:checked + .mexp-format-card .mexp-format-name {
   color: rgb(var(--c-ink));
@@ -351,7 +346,7 @@
   color: rgb(var(--c-ink-dim));
 }
 .mexp-format-tile input:focus-visible + .mexp-format-card {
-  outline: 2px solid rgb(var(--c-ink) / 0.85);
+  outline: 2px solid rgb(var(--c-ink));
   outline-offset: 2px;
 }
 .mexp-format-tile input:disabled + .mexp-format-card {
@@ -437,12 +432,12 @@
   white-space: nowrap;
 }
 .mexp-size-seg input:checked + .mexp-size-opt {
-  background: rgb(var(--c-bg-hover));
+  background: rgb(var(--c-bg-raised));
   color: rgb(var(--c-ink));
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.06);
+  box-shadow: var(--shadow-soft);
 }
 .mexp-size-seg input:checked + .mexp-size-opt .mexp-size-dims {
-  color: rgb(var(--c-ink-dim));
+  color: rgb(var(--c-ink) / 0.8);
 }
 .mexp-size-seg input:focus-visible + .mexp-size-opt {
   outline: 2px solid rgb(var(--c-accent));
@@ -467,19 +462,6 @@
 .mexp-quality input {
   flex: 1;
   min-width: 0;
-  accent-color: rgb(var(--c-ink));
-}
-.mexp-quality .range::-webkit-slider-runnable-track {
-  background: linear-gradient(
-    90deg,
-    rgb(var(--c-ink) / 0.85) 0%,
-    rgb(var(--c-ink) / 0.85) var(--fill, 0%),
-    rgb(var(--c-line-strong) / var(--c-line-strong-alpha)) var(--fill, 0%),
-    rgb(var(--c-line-strong) / var(--c-line-strong-alpha)) 100%
-  );
-}
-.mexp-quality .range::-moz-range-progress {
-  background: rgb(var(--c-ink) / 0.85);
 }
 .mexp-quality output {
   width: 38px;
@@ -553,7 +535,7 @@
   transition: box-shadow 140ms ease-out;
 }
 .mexp-filename-field:focus-within {
-  box-shadow: inset 0 0 0 1.5px rgb(var(--c-ink) / 0.75);
+  box-shadow: inset 0 0 0 2px rgb(var(--c-accent));
 }
 .mexp-filename-field input {
   flex: 1;
@@ -614,14 +596,14 @@
 }
 .mexp-submit {
   width: 100%;
-  color: rgb(var(--c-bg));
-  background: rgb(var(--c-ink));
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 1px 2px rgb(0 0 0 / 0.4);
-  transition: background-color 140ms ease-out, transform 140ms ease-out;
+  color: rgb(var(--c-accent-ink));
+  background: rgb(var(--c-accent)) var(--sheen-accent);
+  box-shadow: var(--shadow-accent);
+  transition: background-color 140ms ease-out, scale 120ms ease-out;
 }
 .mexp-submit:active:not(:disabled) {
-  transform: scale(0.99);
-  background: rgb(218 218 224);
+  background-color: rgb(var(--c-accent-hover));
+  scale: 0.985;
 }
 .mexp-cancel {
   width: 100%;
@@ -644,7 +626,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: rgb(var(--c-ink));
+  background: rgb(var(--c-accent));
   transition: width 150ms ease-out;
 }
 .mexp-progress [data-indeterminate='true'] {
@@ -680,7 +662,7 @@
   padding: 0 4px;
   font-size: 13px;
   font-weight: 600;
-  color: rgb(var(--c-ink));
+  color: rgb(var(--c-accent));
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -736,15 +718,15 @@
 }
 .mexp-done-close[data-solo] {
   flex: 1 1 0;
-  background: rgb(var(--c-ink));
-  color: rgb(var(--c-bg));
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 1px 2px rgb(0 0 0 / 0.4);
-}
-.mexp-done-close[data-solo]:active {
-  background: rgb(218 218 224);
+  background: rgb(var(--c-accent)) var(--sheen-accent);
+  color: rgb(var(--c-accent-ink));
+  box-shadow: var(--shadow-accent);
 }
 .mexp-done-close:active {
   background: rgb(var(--c-bg-hover));
+}
+.mexp-done-close[data-solo]:active {
+  background: rgb(var(--c-accent-hover)) var(--sheen-accent);
 }
 
 /* Narrow phones (320px) ---------------------------------------------------------------------- */

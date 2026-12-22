@@ -6,30 +6,37 @@
   --c-bg-panel: 24 24 28;
   --c-bg-inset: 35 35 41;
   --c-bg-hover: 44 44 51;
+  /* The chosen segment of a segmented control, one clear step above its track. */
+  --c-bg-raised: 66 66 77;
   --c-bg-overlay: 24 24 28;
   --c-ink: 244 244 246;
   --c-ink-dim: 161 161 173;
   --c-ink-faint: 142 142 154;
-  --c-accent: 174 153 255;
-  --c-accent-hover: 196 181 255;
-  --c-accent-ink: 27 19 51;
-  /* Icon-inspired lilac controls; companion colors belong to decorative previews. */
-  --c-brand-lilac: 162 139 255;
-  --c-brand-blue: 125 187 255;
-  --c-brand-teal: 101 214 197;
-  --c-brand-pink: 242 155 203;
+  /* Teal comes from the app icon's background. Text and icons on it use accent-ink. */
+  --c-accent: 79 214 196;
+  --c-accent-hover: 116 230 214;
+  --c-accent-ink: 4 48 47;
+  /* Deeper teal for outlines over photos and white slides, and for switch tracks: 3:1 on white and on dark. */
+  --c-accent-strong: 14 165 151;
+  /* The icon's waves and sun. They belong to decorative previews, not controls. */
+  --c-brand-teal: 79 214 196;
+  --c-brand-blue: 110 178 255;
+  --c-brand-coral: 255 128 100;
+  --c-brand-sun: 255 198 92;
   --c-line: 255 255 255;
   --c-line-strong: 255 255 255;
+  /* Unfilled part of a slider: 3:1 on a panel. */
+  --c-track: 100 100 111;
   --c-canvas-bg: 10 10 12;
   --c-canvas-dot: 255 255 255;
-  --c-template: 52 52 60;
+  --c-template: 84 84 96;
   --c-danger-bg: 42 22 24;
   --c-warning-bg: 42 34 20;
   --c-danger-ink: 254 226 226;
   --c-warning-ink: 254 243 199;
   --c-preview-backdrop: 10 10 12;
   --c-preview-bezel: 35 35 41;
-  --c-accent-soft: 174 153 255;
+  --c-accent-soft: 79 214 196;
   --c-accent-soft-alpha: 0.1411764705882353;
   --c-bg-panel-alpha: 0.86;
   --c-line-alpha: 0.0784313725490196;
@@ -40,16 +47,19 @@
   --panel-gap: 10px;
   --shadow-panel: 0 24px 60px -20px rgba(0,0,0,.8);
   --shadow-slider: 0 0 0 1px rgba(0,0,0,.5), 0 1px 3px rgba(0,0,0,.5);
-  --c-accent-start: var(--c-brand-lilac);
-  --c-accent-end: var(--c-brand-blue);
   --c-danger: 252 165 165;
   --c-danger-icon: 248 113 113;
   --c-warning: 251 191 36;
-  --c-success: 52 211 153;
+  /* Leafy green, so "saved" and "done" stay apart from the teal accent. */
+  --c-success: 138 217 122;
   --c-surface-ring: 255 255 255;
   --c-text-edit-bg: 18 18 22;
   --c-text-edit-ink: 255 255 255;
   --shadow-soft: 0 1px 2px rgba(0,0,0,.4);
+  /* Primary buttons are flat accent plus this light and shadow, so hover only has to change the color. */
+  --sheen-accent: linear-gradient(180deg, rgb(255 255 255 / .16), rgb(255 255 255 / 0) 55%, rgb(0 0 0 / .05));
+  --shadow-accent: inset 0 1px 0 rgb(255 255 255 / .32), 0 1px 2px rgb(0 0 0 / .45);
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a1a1ad' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   --shadow-lift: 0 0 0 1px rgba(255,255,255,.05), 0 16px 40px -12px rgba(0,0,0,.7);
   --shadow-sheet: 0 -12px 32px -12px rgba(0,0,0,.7);
   --shadow-mobile-menu: 0 -6px 24px -8px rgba(0,0,0,.7);

@@ -67,12 +67,12 @@ function Carousel({ width, height, index, onIndex, children }: { width: number; 
         <>
           <span className="pointer-events-none absolute right-3 top-3 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-medium tabular-nums text-white">{index + 1}/{count}</span>
           {index > 0 && (
-            <button type="button" aria-label="Previous slide" onPointerDown={(e) => e.stopPropagation()} onClick={() => go(index - 1)} className="absolute left-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-neutral-800 opacity-0 shadow transition-opacity hover:bg-white focus-visible:opacity-100 group-hover:opacity-100">
+            <button type="button" aria-label="Previous slide" onPointerDown={(e) => e.stopPropagation()} onClick={() => go(index - 1)} className="absolute left-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-neutral-800 opacity-0 shadow transition-opacity hover:bg-white focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
               <ChevronLeft size={16} strokeWidth={2.5} aria-hidden />
             </button>
           )}
           {index < count - 1 && (
-            <button type="button" aria-label="Next slide" onPointerDown={(e) => e.stopPropagation()} onClick={() => go(index + 1)} className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-neutral-800 opacity-0 shadow transition-opacity hover:bg-white focus-visible:opacity-100 group-hover:opacity-100">
+            <button type="button" aria-label="Next slide" onPointerDown={(e) => e.stopPropagation()} onClick={() => go(index + 1)} className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-neutral-800 opacity-0 shadow transition-opacity hover:bg-white focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
               <ChevronRight size={16} strokeWidth={2.5} aria-hidden />
             </button>
           )}
@@ -85,7 +85,7 @@ function Carousel({ width, height, index, onIndex, children }: { width: number; 
 function Avatar({ size }: { size: number }) {
   return (
     <span className="shrink-0 rounded-full p-[2px]" style={{ width: size, height: size, background: 'linear-gradient(45deg,#f9ce34,#ee2a7b,#6228d7)' }}>
-      <span className="flex h-full w-full items-center justify-center rounded-full border-2 border-white bg-gradient-to-br from-violet-400 to-fuchsia-500 text-[10px] font-bold text-white" />
+      <span className="flex h-full w-full items-center justify-center rounded-full border-2 border-white bg-gradient-to-br from-[#1fb0a2] to-[#2b7fe0] text-[10px] font-bold text-white" />
     </span>
   );
 }
