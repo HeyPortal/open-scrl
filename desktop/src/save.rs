@@ -369,6 +369,10 @@ pub enum PendingAction {
     Quit,
     Save,
     SaveCopy,
+    /// Puts the project somewhere else, under this name.
+    MoveTo(PathBuf),
+    /// Opens a copy as a new project.
+    Duplicate,
     /// Lists the versions macOS keeps of the project.
     Versions,
     /// Goes back to the version from this time.
@@ -1725,6 +1729,8 @@ impl Studio {
             }
             PendingAction::Save => self.save(window, cx),
             PendingAction::SaveCopy => self.save_copy(cx),
+            PendingAction::MoveTo(to) => self.move_to(to, window, cx),
+            PendingAction::Duplicate => self.open_duplicate(window, cx),
             PendingAction::Versions =>
             {
                 #[cfg(target_os = "macos")]
@@ -1865,14 +1871,15 @@ impl Studio {
             };
             ensure_openscrl_extension(&mut dest);
             // Another window would go on writing its own project there.
-            let taken = cx.update(|_, cx| crate::welcome::showing(&dest, cx).is_some());
+            let app: &gpui::AsyncApp = cx;
+            let taken = app.update(|cx| crate::welcome::showing(&dest, cx).is_some());
             autosaved(&this, cx).await;
             let Ok(Some((mut deck, folder, saved, min_ts))) = this.update(cx, |s, cx| {
                 if s.busy {
                     return None;
                 }
                 cx.notify();
-                if taken.unwrap_or(false) {
+                if taken {
                     s.say("That project is open in another window. Choose a different name.");
                     return None;
                 }
@@ -1936,7 +1943,15 @@ impl Studio {
             return;
         }
         self.follow_project(cx);
-        if !self.is_edited() || matches!(action, PendingAction::Save | PendingAction::SaveCopy) {
+        // These take the document as it is now.
+        let current = matches!(
+            action,
+            PendingAction::Save
+                | PendingAction::SaveCopy
+                | PendingAction::MoveTo(_)
+                | PendingAction::Duplicate
+        );
+        if !self.is_edited() || current {
             self.run_pending(action, window, cx);
             return;
         }

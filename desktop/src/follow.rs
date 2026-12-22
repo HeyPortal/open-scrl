@@ -135,18 +135,23 @@ impl Studio {
             self.save.held.lost = true;
             return;
         };
-        if let Err(e) = crate::backend::register_session(&new, Some(&old)) {
+        self.moved_to(&old, &new, cx);
+    }
+
+    /// Takes in that the project went from `old` to `new`.
+    pub(crate) fn moved_to(&mut self, old: &Path, new: &Path, cx: &mut Context<Self>) {
+        if let Err(e) = crate::backend::register_session(new, Some(old)) {
             eprintln!("Cannot register moved session: {e:#}");
         }
         let was = self.deck.media.clone();
         let mut done = vec![];
         for deck in self.every_deck() {
-            point(deck, &old, &new, &mut done);
+            point(deck, old, new, &mut done);
         }
         for (was, m) in was.iter().zip(self.deck.media.iter()) {
             self.frames.moved(&was.path, &m.path);
         }
-        crate::welcome::recent(&new);
+        crate::welcome::recent(new);
         self.save.held.lost = false;
         self.save.auto.try_again();
         self.last_set = None;

@@ -245,7 +245,7 @@ pub fn video_frame(
     platform::video_frame(path, trim, edge, time, stamp)
 }
 pub use platform::{
-    bookmark, bookmarked, keep_version, match_seams, open, photos_access, photos_check,
+    bookmark, bookmarked, keep_version, match_seams, move_item, open, photos_access, photos_check,
     photos_fetch, register_session, restore_version, size, text_layout, trim_cache, warm,
     write_thumbnail,
 };
@@ -359,6 +359,8 @@ mod platform {
         fn studio_trim_cache();
         fn studio_keep_version(path: *const c_char) -> bool;
         fn studio_restore_version(path: *const c_char, date: f64) -> bool;
+        fn studio_move_item(from: *const c_char, to: *const c_char, why: *mut *mut c_char) -> bool;
+        fn studio_free_cstring(text: *mut c_char);
     }
 
     /// What a frame is for: see `studio_frame`.
@@ -402,6 +404,27 @@ mod platform {
             "That version can’t be read"
         );
         Ok(())
+    }
+    /// Moves a folder to another disk.
+    pub fn move_item(from: &Path, to: &Path) -> Result<()> {
+        let (from, to) = (
+            CString::new(from.as_os_str().as_bytes())?,
+            CString::new(to.as_os_str().as_bytes())?,
+        );
+        let mut why = std::ptr::null_mut();
+        // SAFETY: Both paths are null-terminated. Swift hands over a string only if it fails.
+        if unsafe { studio_move_item(from.as_ptr(), to.as_ptr(), &mut why) } {
+            return Ok(());
+        }
+        if why.is_null() {
+            anyhow::bail!("The project couldn’t be moved.");
+        }
+        // SAFETY: Not null, so it's a null-terminated string that's ours to free, once.
+        let text = unsafe { std::ffi::CStr::from_ptr(why) }
+            .to_string_lossy()
+            .into_owned();
+        unsafe { studio_free_cstring(why) };
+        anyhow::bail!(text)
     }
     /// Notes where a project is now. `from` is where it was opened or first kept: what the editor
     /// says it hasn't changed is still what was saved there.
@@ -806,6 +829,9 @@ mod platform {
     }
     pub fn restore_version(_: &Path, _: f64) -> Result<()> {
         anyhow::bail!("Versions need the Mac app")
+    }
+    pub fn move_item(_: &Path, _: &Path) -> Result<()> {
+        anyhow::bail!("Projects can’t be moved to another disk here.")
     }
     pub fn match_seams(_: &str, _: &[String]) -> Option<std::collections::HashMap<String, Value>> {
         None

@@ -1,7 +1,11 @@
 //! Keeps edits without being asked. A saved project is written in place shortly after each edit.
 //! A new one goes to a folder of its own until it's saved somewhere, and opens again at the next
 //! launch if the app stopped before that.
-use crate::{Studio, save::PendingAction, scene::uid};
+use crate::{
+    Studio,
+    save::PendingAction,
+    scene::{Deck, uid},
+};
 use anyhow::{Context as _, Result};
 use gpui::{App, Context, Window};
 use std::{
@@ -91,6 +95,11 @@ impl Scratch {
         project.parent().is_some_and(|p| {
             p == self.folder || self.folder.canonicalize().is_ok_and(|folder| p == folder)
         })
+    }
+    /// Where a project called `name` goes in it.
+    fn project(&self, name: &str) -> PathBuf {
+        let name = name.replace(['/', ':'], "-");
+        self.folder.join(format!("{name}.openscrl"))
     }
     fn leave(mut self) {
         self.keep = true;
@@ -360,8 +369,7 @@ impl Studio {
     /// A folder for a project that has none.
     pub(crate) fn make_scratch(&mut self) -> Result<PathBuf> {
         let scratch = Scratch::create(&root().context("There's no home folder")?)?;
-        let name = self.deck.name.replace(['/', ':'], "-");
-        let project = scratch.folder.join(format!("{name}.openscrl"));
+        let project = scratch.project(&self.deck.name);
         self.save.auto.scratch = Some(scratch);
         Ok(project)
     }
@@ -386,6 +394,15 @@ impl Studio {
             self.say(format!("Your changes aren't being saved. {why}"));
         }
     }
+}
+
+/// Writes a document as a new project that was never saved, for a window to open.
+pub fn copy_as_new(deck: &Deck, name: &str) -> Result<PathBuf> {
+    let scratch = Scratch::create(&root().context("There's no home folder")?)?;
+    let project = scratch.project(name);
+    crate::save::save_copy(deck, &project)?;
+    scratch.leave();
+    Ok(project)
 }
 
 /// Opens new projects left by a crash, and says how many there were.

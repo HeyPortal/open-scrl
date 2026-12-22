@@ -507,3 +507,107 @@ fn a_deleted_project_is_written_again_once_it_is_back(cx: &mut TestAppContext) {
     pass(3., cx);
     assert_eq!((layers(&path), state(editor, cx).0), (1, false));
 }
+
+#[gpui::test]
+fn a_project_is_renamed_and_moved_while_it_is_open(cx: &mut TestAppContext) {
+    let folder = Folder::new(cx);
+    let path = folder.project("A");
+    let other = folder.project("B");
+    let editor = open(&path, cx);
+    add_shape(editor, cx);
+    // The edit isn't written yet, and goes along.
+    send(
+        editor,
+        json!({"command": "renameProject", "value": "Trip"}),
+        cx,
+    );
+    let trip = folder.0.join("Trip.openscrl");
+    assert_eq!((path.exists(), trip.exists()), (false, true));
+    assert_eq!(state(editor, cx).1, "Renamed to Trip");
+    pass(3., cx);
+    assert_eq!((layers(&trip), state(editor, cx).0), (1, false));
+
+    // Another project keeps its name.
+    send(
+        editor,
+        json!({"command": "renameProject", "value": "B"}),
+        cx,
+    );
+    let (_, message) = state(editor, cx);
+    assert!(
+        message.contains("already something called “B”"),
+        "{message}"
+    );
+    assert_eq!((layers(&trip), layers(&other)), (1, 0));
+
+    let inside = folder.0.join("inside");
+    fs::create_dir(&inside).unwrap();
+    send(
+        editor,
+        json!({"command": "moveProject", "path": inside}),
+        cx,
+    );
+    assert_eq!(state(editor, cx).1, "Moved to inside");
+    let moved = inside.join("Trip.openscrl");
+    add_shape(editor, cx);
+    pass(3., cx);
+    assert_eq!((layers(&moved), trip.exists()), (2, false));
+    assert_eq!(state(editor, cx), (false, "Moved to inside".into()));
+    // It's still the project this window has.
+    assert!(open(&moved, cx) == editor);
+}
+
+#[gpui::test]
+fn a_duplicate_is_a_new_project_until_it_is_saved(cx: &mut TestAppContext) {
+    let folder = Folder::new(cx);
+    let path = folder.project("A");
+    let editor = open(&path, cx);
+    add_shape(editor, cx);
+    send(editor, json!({"command": "duplicateProject"}), cx);
+    send(editor, json!({"command": "duplicateProject"}), cx);
+    let copies = cx.update(|cx| welcome::editors(cx)).split_off(1);
+    let name = |copy: &Editor, cx: &mut TestAppContext| {
+        copy.read_with(cx, |s, _| {
+            (s.deck.name.clone(), s.is_edited(), s.has_home())
+        })
+        .unwrap()
+    };
+    assert_eq!(name(&copies[0], cx), ("A copy".into(), true, false));
+    assert_eq!(name(&copies[1], cx), ("A copy 2".into(), true, false));
+    add_shape(copies[0], cx);
+    pass(3., cx);
+    // The original only got its own edit.
+    assert_eq!((layers(&path), folder.unsaved().len()), (1, 2));
+    // Saving the copy asks where, which leaves nothing to recover.
+    send(copies[0], json!({"command": "renameProject"}), cx);
+    let saved = folder.0.join("Mine.openscrl");
+    let chosen = saved.clone();
+    cx.simulate_new_path_selection(move |_| Some(chosen));
+    cx.run_until_parked();
+    assert_eq!(
+        (layers(&saved), name(&copies[0], cx)),
+        (2, ("Mine".into(), false, true))
+    );
+}
+
+#[gpui::test]
+fn a_new_project_can_take_the_place_of_another(cx: &mut TestAppContext) {
+    let folder = Folder::new(cx);
+    let (old, busy) = (folder.project("A"), folder.project("B"));
+    let other = open(&busy, cx);
+    let editor = blank(cx);
+    add_shape(editor, cx);
+    let save_at = |path: &Path, cx: &mut TestAppContext| {
+        send(editor, json!({"command": "save"}), cx);
+        let chosen = path.to_path_buf();
+        cx.simulate_new_path_selection(move |_| Some(chosen));
+        cx.run_until_parked();
+        state(editor, cx).1
+    };
+    let message = save_at(&busy, cx);
+    assert!(message.contains("open in another window"), "{message}");
+    assert_eq!(layers(&busy), 0);
+    assert!(is_open(other, cx));
+    assert_eq!(save_at(&old, cx), "Saved A");
+    assert_eq!((layers(&old), state(editor, cx).0), (1, false));
+}

@@ -38,6 +38,7 @@ unsafe extern "C" {
     fn studio_show(id: u64, what: *const c_char);
     fn studio_phone_preview(id: u64, full_screen: bool);
     fn studio_versions(id: u64, path: *const c_char);
+    fn studio_ask_where(id: u64, rename: bool, path: *const c_char);
     fn studio_canvas_menu(id: u64, json: *const u8, len: usize, x: f64, y: f64);
 }
 thread_local! {
@@ -428,6 +429,14 @@ impl Panels {
                 f64::from(x),
                 f64::from(y),
             )
+        }
+    }
+
+    /// Asks for a project's new name, or for the folder to move it to.
+    pub fn ask_where(&self, rename: bool, project: &Path) {
+        if let Ok(path) = std::ffi::CString::new(project.as_os_str().as_bytes()) {
+            // SAFETY: The path is null-terminated and this runs on the main thread.
+            unsafe { studio_ask_where(self.id, rename, path.as_ptr()) }
         }
     }
 

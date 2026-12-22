@@ -26,7 +26,8 @@ pub fn editors(cx: &App) -> Vec<WindowHandle<Studio>> {
     all
 }
 
-/// The window a project is open in.
+/// The window a project is open in. Not for use while a window is being updated, because it reads
+/// them all.
 pub fn showing(project: &Path, cx: &App) -> Option<WindowHandle<Studio>> {
     let project = project.canonicalize().ok()?;
     editors(cx).into_iter().find(|w| {
@@ -97,6 +98,15 @@ fn start(mut deck: Deck, files: Vec<PathBuf>, cx: &mut App) {
     open_editor(Some(deck), cx, |s, window, cx| {
         s.import_as_slides(files, window, cx);
     });
+}
+
+/// What to call a copy of a project. Finder names copies like this too. Reads every window, as
+/// `showing` does.
+pub fn free_copy_name(name: &str, cx: &App) -> String {
+    let names: Vec<_> = { editors(cx).into_iter() }
+        .filter_map(|w| w.read_with(cx, |s, _| s.deck.name.clone()).ok())
+        .collect();
+    free_name(&format!("{name} copy"), &names)
 }
 
 /// `name`, with a number if there's already a project called that.

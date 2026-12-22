@@ -7,6 +7,7 @@ mod clipboard;
 mod drag;
 mod drop;
 mod edit;
+mod files;
 mod follow;
 mod frames;
 mod gesture;
@@ -49,6 +50,9 @@ actions!(
         OpenProject,
         Save,
         SaveCopy,
+        DuplicateProject,
+        RenameProject,
+        MoveProject,
         Revert,
         ImportPhoto,
         ExportPng,
@@ -956,6 +960,15 @@ impl Studio {
             "reorderLayers" => self.reorder_layers(c),
             "save" => self.save(window, cx),
             "saveCopy" => self.save_copy(cx),
+            "duplicateProject" => self.duplicate_project(window, cx),
+            "renameProject" => match c["value"].as_str() {
+                Some(name) => self.rename_project(name, window, cx),
+                None => self.ask_where(true, window, cx),
+            },
+            "moveProject" => match c["path"].as_str() {
+                Some(folder) => self.move_project(folder.as_ref(), window, cx),
+                None => self.ask_where(false, window, cx),
+            },
             "quit" => cx.defer(save::quit),
             "versions" => self.request_version(None, window, cx),
             "revert" => self.request_version(c["date"].as_f64(), window, cx),
@@ -2002,7 +2015,9 @@ impl Render for Studio {
             }));
         let root = commands!(root,
             Quit => "quit", CloseWindow => "close", OpenProject => "open",
-            Save => "save", SaveCopy => "saveCopy", Revert => "versions", ImportPhoto => "import",
+            Save => "save", SaveCopy => "saveCopy",
+            DuplicateProject => "duplicateProject", RenameProject => "renameProject",
+            MoveProject => "moveProject", Revert => "versions", ImportPhoto => "import",
             ExportPng => "export", ExportSlide => "exportSlide", ShareCarousel => "share",
             Undo => "undo", Redo => "redo", Play => "play", Blend => "blend",
             AdjustCrop => "crop",
@@ -2633,6 +2648,9 @@ fn main() -> anyhow::Result<()> {
                 MenuItem::Submenu(Menu::new("Open Recent")),
                 MenuItem::action("Save", Save),
                 MenuItem::action("Save a Copy…", SaveCopy),
+                MenuItem::action("Duplicate", DuplicateProject),
+                MenuItem::action("Rename…", RenameProject),
+                MenuItem::action("Move To…", MoveProject),
                 MenuItem::action("Revert To…", Revert),
                 MenuItem::action("Close", CloseWindow),
                 MenuItem::action("Import Media…", ImportPhoto),

@@ -208,6 +208,8 @@ enum StudioSidebarTab: String, CaseIterable, Identifiable {
     var palette: StudioPalette?
     /// Earlier versions of the project, while they're being shown.
     var versions: [StudioVersion]?
+    /// Asking for the project's new name.
+    var isRenaming = false
     /// The toolbar's Share button, which the share menu opens from.
     @ObservationIgnored weak var shareAnchor: NSView?
     /// The selected photo frame, which clicking media fills. Kept apart from the layers so the
@@ -455,6 +457,9 @@ private struct StudioRoot: View {
         }
         .sheet(isPresented: Binding(get: { model.versions != nil }, set: { if !$0 { model.versions = nil } })) {
             VersionsSheet(model: model, versions: model.versions ?? [])
+        }
+        .sheet(isPresented: Binding(get: { model.isRenaming }, set: { model.isRenaming = $0 })) {
+            RenameSheet(model: model)
         }
         .environment(model)
     }
