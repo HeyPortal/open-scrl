@@ -24,9 +24,10 @@ The footer reads "Saved on this device. Nothing is uploaded." Clearing the site'
 ## Editor layout
 
 The top bar, slide strip, dock, selection bar and sheets are dark glass islands
-on a dotted stage, with lilac actions and selection outlines. They stay in flow
+on a dotted stage, with teal actions and selection outlines. They stay in flow
 so the canvas measures the space available. The home screen uses the Mac app
-icon with blue, teal and pink format previews and grid diagrams.
+icon, and format previews and grid diagrams in the icon's teal, blue, coral
+and gold.
 
 - **Top bar**: the back chevron returns to the home screen. The project name opens the **Project** sheet, which renames the project, changes its **Slide size** (folded to one row until you tap it), turns haptics on or off, and manages project backups. The line under the name reads "Saved", "Saving…", or a red "Not saved". **Undo**, **Redo**, and **Preview on phone** are icon buttons. **Export** opens the full-screen export page; on screens narrower than 430 px it shows only its icon.
 - **Canvas**: the slides sit side by side with the selected one centered. A counter such as "2 / 5" appears below the canvas when there is room. While you are zoomed in or in Wide view, a **Fit** / **Wide** switch appears in the top corner of the canvas, in both orientations.
@@ -72,7 +73,7 @@ Tap a layer on the canvas to select it. The selection bar starts with a label (P
 - **Stack** has Front, Forward, Backward, and Back. **Align** has left, center, right, top, middle, and bottom. The sheet stays open after these, so you can step a layer through the stack or line it up both ways.
 - The rows below lock or unlock, hide or show, group or ungroup, open **Layers** with your selection intact, or select all editable layers. **Clear photo** empties a frame and preserves its styling, and [**Trim video**](web-export.md#trimming-a-video) sets which part of a video plays. These close the sheet, as do Escape and a tap outside.
 
-<img src="./images/mobile-trim.png" alt="Trimming a video on a phone, with the kept part marked on the timeline." width="320" />
+<img src="./images/mobile-trim.webp" alt="Trimming a video on a phone, with the kept part marked on the timeline." width="320" />
 
 **Edit text** opens the inline field on the canvas. **Edit**, or **Style** for text, opens a properties sheet titled Photo, Text, Shape, Layer, or "N layers". Its controls are the desktop inspector's, with larger targets, grouped into tabs. The layer's name, **Lock**, and **Hide** stay at the top of every tab:
 

@@ -1,6 +1,6 @@
 # Studio home screen
 
-The web home is one calm column: create a carousel, then pick up a recent one. There is no marketing hero, no boxed side panel and no dotted backdrop. A soft lilac, blue and teal glow sits behind the top of the page. Recent projects show each carousel as a seamless strip of its opening slides, so the page shows what the app makes.
+The web home is one calm column: create a carousel, then pick up a recent one. There is no marketing hero, no boxed side panel and no dotted backdrop. A soft teal, blue and coral glow sits behind the top of the page. Recent projects show each carousel as a seamless strip of its opening slides, so the page shows what the app makes.
 
 ## Typography
 

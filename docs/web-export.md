@@ -34,7 +34,7 @@ Select a video and choose **Trim video…** in its toolbar, right-click menu,
 the **Clip** section of Properties, or the command palette. On a phone it's
 under **More**, and in the **Crop** tab of **Edit**.
 
-![The Trim video window with a clip marked on the timeline](./images/web-trim.png)
+![The Trim video window with a clip marked on the timeline](./images/web-trim.webp)
 
 - Drag either handle to change where the clip starts or ends. The preview
   shows the frame at that point.

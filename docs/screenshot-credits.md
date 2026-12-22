@@ -36,5 +36,8 @@ All were captured from the running apps on 2026-12-22.
   Chromium emulating a 390 × 844 phone, not a physical one.
 - `images/export-strip.webp`: the seven PNG files the web app exports, side by side. Slides 2
   and 3 share one photo across their seam.
+- `images/media-library-*.webp`, `web-photo-export.webp`, `web-trim.webp` and `mobile-trim.webp`:
+  small projects with photos from the list, in the same two sizes. The clip being trimmed is a
+  slow pan across the Gulf Islands sunset photo.
 
-The other pictures in `images/` use drawn test images rather than photos.
+The remaining web pictures show empty slides or drawn test images rather than photos.
