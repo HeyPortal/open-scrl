@@ -147,6 +147,20 @@ button:active > .mobile-export-button { background-color: rgb(var(--c-accent-hov
 .mobile-slide-more { bottom: 3px; }
 [aria-current='true'] > .mobile-slide-number { background: rgb(var(--c-accent)); color: rgb(var(--c-accent-ink)); font-weight: 700; }
 .mobile-strip-scroller { height: var(--mobile-strip-h); }
+/* Holding a thumbnail lifts it, so the browser's own press-and-hold (image drag, callout) has to stay out of the way. */
+.mobile-strip-scroller > button { -webkit-touch-callout: none; }
+.mobile-strip-scroller > button :is(img, canvas) { pointer-events: none; }
+/* The slide being moved follows the finger just outside the strip. */
+.mobile-slide-lifted {
+  position: absolute; z-index: 30; left: clamp(32px, var(--drag-at, 0px), calc(100% - 32px)); bottom: calc(100% - 6px); pointer-events: none;
+  width: max-content; overflow: hidden; border-radius: 8px; transform: translateX(-50%) scale(1.15); transform-origin: 50% 100%;
+  box-shadow: 0 0 0 2px rgb(var(--c-accent)), var(--shadow-lift); animation: studio-fade 120ms ease-out;
+}
+/* Where it will land. */
+.mobile-slide-drop {
+  position: absolute; z-index: 5; top: 8px; bottom: 8px; width: 4px; border-radius: 999px; pointer-events: none;
+  background: rgb(var(--c-accent)); transform: translateX(-50%);
+}
 /* Thumbnails fade out under the island edges when the strip scrolls. */
 .studio-mobile-shell .mobile-strip > .no-scrollbar {
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 10px), transparent);
@@ -210,6 +224,8 @@ button:active > .mobile-export-button { background-color: rgb(var(--c-accent-hov
     -webkit-mask-image: linear-gradient(180deg, transparent, #000 10px, #000 calc(100% - 10px), transparent);
     mask-image: linear-gradient(180deg, transparent, #000 10px, #000 calc(100% - 10px), transparent);
   }
+  .mobile-slide-lifted { left: auto; right: calc(100% - 6px); top: clamp(42px, var(--drag-at, 0px), calc(100% - 42px)); bottom: auto; transform: translateY(-50%) scale(1.15); transform-origin: 100% 50%; }
+  .mobile-slide-drop { top: auto; bottom: auto; left: 8px; right: 8px; width: auto; height: 4px; transform: translateY(-50%); }
   .studio-mobile-shell .mobile-sheet { margin-top: 0; margin-left: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {

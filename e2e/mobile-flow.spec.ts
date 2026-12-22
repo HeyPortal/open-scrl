@@ -108,4 +108,61 @@ test.describe('phone workflows', () => {
     await expect.poll(async () => (await layers(page))[1].assetId).not.toBe(second.assetId);
     expect(await layers(page)).toHaveLength(2);
   });
+
+  for (const [name, viewport] of [['row', { width: 390, height: 664 }], ['landscape column', { width: 740, height: 360 }]] as const) {
+    test(`holding a slide lifts it to a new place in the ${name}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await createCarousel(page);
+      for (let i = 0; i < 3; i++) await button(page, 'Add slide').tap();
+      const tiles = page.locator('[data-slide-id]');
+      await expect(tiles).toHaveCount(4);
+      const order = () => tiles.evaluateAll((all) => all.map((tile) => (tile as HTMLElement).dataset.slideId));
+      const before = await order();
+      const [a, b, c, d] = before;
+      const centre = async (index: number) => {
+        await tiles.nth(index).scrollIntoViewIfNeeded();
+        const box = (await tiles.nth(index).boundingBox())!;
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      };
+      const client = await page.context().newCDPSession(page);
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', at?: { x: number; y: number }) => client.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] });
+      const marker = page.getByTestId('slide-drop-marker');
+      const lifted = page.locator('.mobile-slide-lifted');
+      const along = (at: { x: number; y: number }, by: number) => (name === 'row' ? { x: at.x + by, y: at.y } : { x: at.x, y: at.y + by });
+      /** Holds the first slide, then moves it just past the middle of the third. */
+      const liftFirst = async () => {
+        const from = await centre(0);
+        const to = await centre(2);
+        await touch('touchStart', from);
+        await expect(lifted).toBeVisible();
+        await expect(marker).toHaveCount(0);
+        await touch('touchMove', along(from, 20));
+        await touch('touchMove', along(to, 8));
+        await expect(marker).toBeVisible();
+      };
+
+      await liftFirst();
+      await touch('touchCancel');
+      await expect(lifted).toHaveCount(0);
+      expect(await order()).toEqual(before);
+
+      await liftFirst();
+      await touch('touchEnd');
+      await expect.poll(order).toEqual([b, c, a, d]);
+      await expect(lifted).toHaveCount(0);
+      // The moved slide is the one on screen, and letting go didn't count as a tap on it.
+      await expect(button(page, 'Slide 3, selected. Tap for slide actions')).toBeVisible();
+      await expect(page.getByRole('menu', { name: 'Slide actions' })).toHaveCount(0);
+      await button(page, 'Undo').tap();
+      await expect.poll(order).toEqual(before);
+
+      // A press that moves before the hold scrolls or taps as usual.
+      const start = await centre(0);
+      await touch('touchStart', start);
+      await touch('touchMove', along(start, 30));
+      await touch('touchEnd');
+      await expect(lifted).toHaveCount(0);
+      expect(await order()).toEqual(before);
+    });
+  }
 });
