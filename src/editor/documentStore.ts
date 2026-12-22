@@ -102,7 +102,7 @@ export interface EditorState {
   /** Sets which part of a layer's video plays; null plays all of it. */
   trimVideo(layerId: string, trim: VideoTrim | null): void;
   addTextLayer(text?: string): string;
-  addShapeLayer(shape: 'rect' | 'ellipse'): void;
+  addShapeLayer(shape: 'rect' | 'ellipse', patch?: Partial<ShapeLayer>): void;
   applyGrid(template: GridTemplate, gap: number, margin?: number): void;
   setSlideGrid(slideId: string, patch: { gap?: number; margin?: number }): void;
   setGridSpacingForAllSlides(fromSlideId: string, linked?: boolean): void;
@@ -244,6 +244,18 @@ function normalizeGroups(doc: Draft<ProjectDocumentV2>, sid: string): void {
     if (group) groups.set(group, [...(groups.get(group) ?? []), lid]);
   }
   for (const members of groups.values()) if (members.length === 1) delete doc.layers[members[0]].groupId;
+}
+
+/** Steps a new layer down and right of any of its kind already centred there, so repeated adds don't hide each other. */
+function freeSpot<T extends Pick<Layer, 'kind' | 'x' | 'y' | 'width' | 'height'>>(doc: ProjectDocumentV2, slideId: string, layer: T): T {
+  const step = Math.round(doc.format.width * .04);
+  const taken = getSlideLayers(doc, slideId).filter((other) => other.kind === layer.kind).map((other) => [other.x + other.width / 2, other.y + other.height / 2]);
+  let { x, y } = layer;
+  for (let i = 0; i < 12 && taken.some(([cx, cy]) => Math.hypot(cx - x - layer.width / 2, cy - y - layer.height / 2) < step / 2); i++) {
+    x = Math.max(layer.x, Math.min(x + step, doc.format.width - layer.width));
+    y = Math.max(layer.y, Math.min(y + step, doc.format.height - layer.height));
+  }
+  return { ...layer, x, y };
 }
 
 function mediaLayer(asset: { id: string }, format: Format, span: number, name: string): ImageLayer {
@@ -493,6 +505,7 @@ export const useDocumentStore = create<EditorState>((set, get) => ({
     if (height > fmt.height * 0.7) { height = fmt.height * 0.7; width = height * ratio; }
     const layer: ImageLayer = { id: id(), kind: 'image', name: 'Photo', x: (fmt.width-width)/2, y: (fmt.height-height)/2, width, height, rotation: 0, opacity: 1, visible: true, locked: false, assetId, cornerRadius: 0, cropOffsetX: 0, cropOffsetY: 0, cropScale: 1 };
     const sid = useEditorSession.getState().selectedSlideId || s.doc.slideOrder[0];
+    Object.assign(layer, freeSpot(s.doc, sid, layer));
     get().execute(command('Add photo', (d) => { d.layers[layer.id] = layer; d.slides[sid].layerOrder.push(layer.id); })); get().selectLayer(layer.id);
   },
   assignPhoto: (layerId, assetId) => {
@@ -550,13 +563,13 @@ export const useDocumentStore = create<EditorState>((set, get) => ({
   },
   addTextLayer: (text = 'Double-click to edit') => {
     const s = get(); const f = s.doc.format; const sid = useEditorSession.getState().selectedSlideId || s.doc.slideOrder[0];
-    const layer: TextLayer = fitTextBox({ id: id(), kind:'text', name:'Text', x:f.width*.1, y:f.height*.4, width:f.width*.8, height:200, rotation:0, opacity:1, visible:true, locked:false, text, fontFamily:'Inter', fontSize:96, fontWeight:700, italic:false, fill:'#111111', align:'center', letterSpacing:0, lineHeight:1.15 } as TextLayer, ['text']);
+    const layer: TextLayer = freeSpot(s.doc, sid, fitTextBox({ id: id(), kind:'text', name:'Text', x:f.width*.1, y:f.height*.4, width:f.width*.8, height:200, rotation:0, opacity:1, visible:true, locked:false, text, fontFamily:'Inter', fontSize:96, fontWeight:700, italic:false, fill:'#111111', align:'center', letterSpacing:0, lineHeight:1.15 } as TextLayer, ['text']));
     get().execute(command('Add text', (d) => { d.layers[layer.id]=layer; d.slides[sid].layerOrder.push(layer.id); })); get().selectLayer(layer.id);
     return layer.id;
   },
-  addShapeLayer: (shape) => {
+  addShapeLayer: (shape, patch) => {
     const s=get(); const f=s.doc.format; const sid=useEditorSession.getState().selectedSlideId||s.doc.slideOrder[0]; const width=f.width*.4; const height=f.height*.3;
-    const layer: ShapeLayer={id:id(),kind:'shape',name:shape==='rect'?'Rectangle':'Ellipse',x:(f.width-width)/2,y:(f.height-height)/2,width,height,rotation:0,opacity:1,visible:true,locked:false,shape,fill:'#2b7fe0',stroke:'transparent',strokeWidth:0,cornerRadius:shape==='rect'?24:0};
+    const layer: ShapeLayer=freeSpot(s.doc,sid,{id:id(),kind:'shape',name:shape==='rect'?'Rectangle':'Ellipse',x:(f.width-width)/2,y:(f.height-height)/2,width,height,rotation:0,opacity:1,visible:true,locked:false,shape,fill:'#2b7fe0',stroke:'transparent',strokeWidth:0,cornerRadius:shape==='rect'?24:0,...patch});
     get().execute(command('Add shape',(d)=>{d.layers[layer.id]=layer;d.slides[sid].layerOrder.push(layer.id);}));get().selectLayer(layer.id);
   },
   applyGrid: (template,gap,margin=0) => { const s=get();const sid=useEditorSession.getState().selectedSlideId||s.doc.slideOrder[0];const cells=layoutGrid(template,s.doc.format,gap,margin);

@@ -88,7 +88,6 @@ test('activation waits for a two-finger layer transform begun after accepting th
   await createCarousel(page);
   await dock(page).getByRole('tab', { name: 'Shapes', exact: true }).tap();
   await page.getByRole('region', { name: 'Shapes', exact: true }).getByRole('button', { name: 'Rectangle', exact: true }).tap();
-  await page.getByRole('button', { name: 'Close Shapes', exact: true }).tap();
   await expect.poll(() => savedLayer(page)).not.toBeNull();
   const before = await savedLayer(page);
   await delayActivation(page);
@@ -118,7 +117,7 @@ test('activation waits for an inline text draft and saves it before reloading', 
   await createCarousel(page);
   await dock(page).getByRole('tab', { name: 'Text', exact: true }).tap();
   await page.getByRole('button', { name: 'Add text box', exact: true }).tap();
-  await page.getByRole('button', { name: 'Close Text', exact: true }).tap();
+  await page.getByRole('button', { name: 'Done editing text', exact: true }).tap();
   await expect.poll(() => savedLayer(page)).not.toBeNull();
   await delayActivation(page);
 

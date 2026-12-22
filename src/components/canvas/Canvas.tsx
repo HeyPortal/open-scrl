@@ -95,7 +95,7 @@ interface GroupTransform {
   offset: number;
 }
 
-export function Canvas({ width, height, variant = 'desktop' }: { width: number; height: number; /** Touch-first behaviour for the mobile editor. */ variant?: 'desktop' | 'mobile'; }) {
+export function Canvas({ width, height, variant = 'desktop', onEmptyFrameTap }: { width: number; height: number; /** Touch-first behaviour for the mobile editor. */ variant?: 'desktop' | 'mobile'; /** Mobile: a tap (not a drag) landed on a photo frame with no photo, which is now selected. */ onEmptyFrameTap?: () => void }) {
   const mobile = variant === 'mobile';
   const PADDING = mobile ? MOBILE_PADDING : DESKTOP_PADDING;
   const doc = useEditor((s) => s.doc);
@@ -623,7 +623,7 @@ export function Canvas({ width, height, variant = 'desktop' }: { width: number; 
       const additive = isAdditive(e.evt);
       pendingNarrow.current = !additive && 'button' in e.evt && e.evt.button === 0 && clickWouldNarrow(layer.id) ? layer.id : null;
       pickCanvasLayer(layer.id, additive);
-      if (!additive && layer.kind === 'image' && !layer.assetId) { setLeftPanel('photos'); }
+      if (!additive && layer.kind === 'image' && !layer.assetId) { setLeftPanel('photos'); if (e.type === 'tap') onEmptyFrameTap?.(); }
     };
     // A click (no drag) on a layer inside a larger selection narrows the selection to it.
     const onClick = () => { if (pendingNarrow.current === layer.id) narrowTo(layer.id); pendingNarrow.current = null; };

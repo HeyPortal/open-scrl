@@ -20,11 +20,10 @@ async function createCarousel(page: Page) {
   await expect(dock(page)).toBeVisible();
 }
 
-/** Adds a rectangle from the Shapes sheet and closes the sheet, leaving the new shape selected. */
+/** Adds a rectangle from the Shapes sheet, which closes and leaves the new shape selected. */
 async function addRectangle(page: Page) {
   await dockTab(page, 'Shapes').tap();
   await sheetRegion(page, 'Shapes').getByRole('button', { name: 'Rectangle', exact: true }).tap();
-  await page.getByRole('button', { name: 'Close Shapes', exact: true }).tap();
   await expect(sheetRegion(page, 'Shapes')).toHaveCount(0);
 }
 
@@ -120,7 +119,6 @@ test.describe('mobile editor', () => {
     await expect(inline).toBeFocused();
     await page.keyboard.insertText('First');
     await page.getByRole('button', { name: 'Done editing text' }).tap();
-    await page.getByRole('button', { name: 'Close Text' }).tap();
     const more = selectionBar(page).getByRole('button', { name: 'More actions' });
     await selectionBar(page).getByRole('button', { name: 'Edit text' }).tap();
     await expect(inline).toBeFocused();
@@ -323,7 +321,9 @@ test.describe('mobile editor', () => {
     await dockTab(page, 'Text').tap();
     await page.getByRole('button', { name: 'Add text box', exact: true }).tap();
     await expect(page.getByRole('textbox', { name: 'Edit text', exact: true })).toBeFocused();
-    await page.getByRole('button', { name: 'Close Text', exact: true }).tap();
+    // The sheet makes way for typing at full size.
+    await expect(sheetRegion(page, 'Text')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Done editing text', exact: true }).tap();
     const point = await page.evaluate(async () => {
       const Konva = (window as unknown as Window & { Konva: typeof import('konva').default }).Konva;
       const stage = Konva.stages[0];
@@ -367,7 +367,7 @@ test.describe('mobile editor', () => {
     await createCarousel(page);
     await dockTab(page, 'Text').tap();
     await page.getByRole('button', { name: 'Your headline Headline · 120px', exact: true }).tap();
-    await page.getByRole('button', { name: 'Close Text', exact: true }).tap();
+    await page.getByRole('button', { name: 'Done editing text', exact: true }).tap();
     await addSlideButton(page).tap();
     await page.getByRole('button', { name: 'Slide 1', exact: true }).tap();
 
@@ -482,7 +482,7 @@ test.describe('mobile editor', () => {
           await expect(dock(page)).toBeVisible();
           const photo = await point('image');
           await page.touchscreen.tap(photo.x, photo.y);
-          await selectionBar(page).getByRole('button', { name: 'Add photo', exact: true }).tap();
+          await expect(sheetRegion(page, 'Photos')).toBeVisible();
         } else {
           await createCarousel(page);
           await dockTab(page, 'Photos').tap();
@@ -497,12 +497,13 @@ test.describe('mobile editor', () => {
         });
         await page.locator('input[type=file]').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
         await expect(page.getByText('Imported 1 media file.')).toBeVisible();
-        await sheetRegion(page, 'Photos').getByAltText('photo.png').tap();
+        // The tapped frame takes the import by itself.
+        if (layout === 'blank slide') await sheetRegion(page, 'Photos').getByAltText('photo.png').tap();
         await page.getByRole('button', { name: 'Close Photos', exact: true }).tap();
         await selectionBar(page).getByRole('button', { name: 'Done', exact: true }).tap();
         await dockTab(page, 'Text').tap();
         await page.getByRole('button', { name: 'Your headline Headline · 120px', exact: true }).tap();
-        await page.getByRole('button', { name: 'Close Text', exact: true }).tap();
+        await page.getByRole('button', { name: 'Done editing text', exact: true }).tap();
         await selectionBar(page).getByRole('button', { name: 'Done', exact: true }).tap();
 
         const selectBoth = async () => {
@@ -543,12 +544,12 @@ test.describe('mobile editor', () => {
     await selectionBar(page).getByRole('button', { name: 'Done', exact: true }).tap();
     await dockTab(page, 'Shapes').tap();
     await sheetRegion(page, 'Shapes').getByRole('button', { name: 'Ellipse', exact: true }).tap();
-    await page.getByRole('button', { name: 'Close Shapes', exact: true }).tap();
     const ids = await page.evaluate(async () => {
       const path = '/src/store/editor.ts';
       const { useEditor } = await import(path) as typeof import('../src/store/editor');
       const shapes = Object.values(useEditor.getState().doc.layers).filter((layer) => layer.kind === 'shape');
-      useEditor.getState().updateLayer(shapes[1].id, { rotation: 90 });
+      // Stacked on the same centre, so only the rotated outline tells them apart.
+      useEditor.getState().updateLayer(shapes[1].id, { x: shapes[0].x, y: shapes[0].y, rotation: 90 });
       const Konva = (window as unknown as Window & { Konva: typeof import('konva').default }).Konva;
       Konva.Layer.prototype.getIntersection = () => null;
       return shapes.map((shape) => shape.id);
@@ -576,7 +577,6 @@ test.describe('mobile editor', () => {
     await selectionBar(page).getByRole('button', { name: 'Done', exact: true }).tap();
     await dockTab(page, 'Shapes').tap();
     await sheetRegion(page, 'Shapes').getByRole('button', { name: 'Divider', exact: true }).tap();
-    await page.getByRole('button', { name: 'Close Shapes', exact: true }).tap();
     const divider = await selected();
     await selectionBar(page).getByRole('button', { name: 'Done', exact: true }).tap();
     const near = await point(divider!, .5, -10);
@@ -597,7 +597,26 @@ test.describe('mobile editor', () => {
       return { x: container.left + bounds.x + bounds.width / 2, y: container.top + bounds.y + bounds.height / 2 };
     });
     await page.touchscreen.tap(point.x, point.y);
+    // An empty frame has one thing to do, so its tap goes straight to the photos.
+    const photos = sheetRegion(page, 'Photos');
+    await expect(photos).toBeVisible();
+    await photos.getByLabel('Import media files').setInputFiles({ name: 'tiny.png', mimeType: 'image/png', buffer: tinyPng });
+    const frames = () => page.evaluate(async () => {
+      const [docs, sessions] = ['/src/editor/documentStore.ts', '/src/editor/sessionStore.ts'];
+      const { doc } = (await import(docs)).useDocumentStore.getState();
+      const order: string[] = doc.slides[doc.slideOrder[0]].layerOrder;
+      return { filled: order.map((id) => !!doc.layers[id].assetId), selected: order.indexOf((await import(sessions)).useEditorSession.getState().selectedLayerId) };
+    });
+    await expect.poll(frames).toEqual({ filled: [true, false], selected: 1 });
+    await photos.getByAltText('tiny.png').tap();
+    await expect.poll(frames).toEqual({ filled: [true, true], selected: 1 });
+    await page.getByRole('button', { name: 'Close Photos', exact: true }).tap();
     await expect(page.getByRole('status', { name: 'Selected: Photo' })).toBeVisible();
+    // A filled frame is an ordinary photo again: tapping it only selects it.
+    await selectionBar(page).getByRole('button', { name: 'Done', exact: true }).tap();
+    await page.touchscreen.tap(point.x, point.y);
+    await expect(page.getByRole('status', { name: 'Selected: Photo' })).toBeVisible();
+    await expect(photos).toHaveCount(0);
   });
 
   test('an imported photo can be selected, dragged and resized with an empty bitmap hit map', async ({ page }) => {

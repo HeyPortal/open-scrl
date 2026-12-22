@@ -18,14 +18,13 @@ async function createCarousel(page: Page) {
 async function addRectangle(page: Page) {
   await dockTab(page, 'Shapes').tap();
   await sheetRegion(page, 'Shapes').getByRole('button', { name: 'Rectangle', exact: true }).tap();
-  await page.getByRole('button', { name: 'Close Shapes', exact: true }).tap();
   await expect(sheetRegion(page, 'Shapes')).toHaveCount(0);
 }
 
 async function addText(page: Page) {
   await dockTab(page, 'Text').tap();
   await page.getByRole('button', { name: 'Add text box', exact: true }).tap();
-  await page.getByRole('button', { name: 'Close Text', exact: true }).tap();
+  await page.getByRole('button', { name: 'Done editing text', exact: true }).tap();
   await expect(sheetRegion(page, 'Text')).toHaveCount(0);
 }
 

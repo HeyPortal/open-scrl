@@ -32,3 +32,26 @@ it('targets the new text box for mobile editing and clears the request on projec
   act(() => useEditorSession.getState().resetSelection());
   expect(useEditorSession.getState().textEditRequest).toBeNull();
 });
+
+it('styles the selected text without touching its words', () => {
+  render(<TextPanel layout="sheet" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Add text box' }));
+  const id = useDocumentStore.getState().selectedLayerId!;
+  act(() => useDocumentStore.getState().updateLayer(id, { text: 'My own words' }));
+  fireEvent.click(screen.getByRole('button', { name: /Caption/ }));
+  expect(Object.keys(useDocumentStore.getState().doc.layers)).toEqual([id]);
+  expect(useDocumentStore.getState().doc.layers[id]).toMatchObject({ text: 'My own words', fontSize: 24, fontWeight: 400 });
+});
+
+it('opens a new preset for typing on a phone and reports it, but only selects it on a desktop', () => {
+  const onAdded = vi.fn();
+  const sheet = render(<TextPanel layout="sheet" onAdded={onAdded} />);
+  fireEvent.click(screen.getByRole('button', { name: /Big headline/ }));
+  expect(useEditorSession.getState().textEditRequest?.layerId).toBe(useDocumentStore.getState().selectedLayerId);
+  expect(onAdded).toHaveBeenCalledOnce();
+  sheet.unmount();
+  act(() => useEditorSession.getState().selectLayer(null));
+  render(<TextPanel />);
+  fireEvent.click(screen.getByRole('button', { name: /Big headline/ }));
+  expect(useEditorSession.getState().textEditRequest).toBeNull();
+});

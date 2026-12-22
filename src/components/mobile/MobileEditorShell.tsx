@@ -121,6 +121,8 @@ export default function MobileEditorShell() {
   const [detent, setDetent] = useState<SheetDetent>('half');
   const [multiSelect, setMultiSelect] = useState(false);
   const [photoFilters, setPhotoFilters] = useState(false);
+  /** Photos was opened to change the selected photo, rather than from the dock to add more. */
+  const [replacing, setReplacing] = useState(false);
   const hasPhotos = useAssets((s) => s.assets.length > 0);
   const filtering = useEditorSession((s) => s.mediaShapes.length > 0);
   // Slide design can temporarily inspect a picked layer. Standalone layer inspection ends on deselection.
@@ -128,7 +130,7 @@ export default function MobileEditorShell() {
     : openSheet === 'slide' && hasSelection ? 'inspect' : openSheet;
 
   useLayoutEffect(() => {
-    if (importRequest) { setOpenSheet('photos'); setMultiSelect(false); }
+    if (importRequest) { setOpenSheet('photos'); setReplacing(false); setMultiSelect(false); }
   }, [importRequest]);
 
   // Opening Photos with a filter on shows the controls, so missing photos are explained. After that it's up to the button.
@@ -145,13 +147,19 @@ export default function MobileEditorShell() {
     if (next !== sheet) mobileHaptic('selection');
     if (next !== sheet) setDetent('half');
     if (next !== 'layers') setMultiSelect(false);
+    setReplacing(false);
     setOpenSheet(next);
   };
+  const openReplace = () => { open('photos'); setReplacing(true); };
   const close = () => {
     if (sheet) mobileHaptic('selection');
     setMultiSelect(false);
     setOpenSheet(null);
   };
+  // New text and shapes need the whole canvas to be typed in and placed.
+  const showCanvas = () => setOpenSheet(null);
+  // Not from Layers, Slide design or properties: there a tap picks a layer to look at.
+  const onEmptyFrameTap = () => { if (!sheet || (isDockTab(sheet) && sheet !== 'layers')) open('photos'); };
 
   // From the bottom up: what the phone's Back button closes first is the last one opened.
   useBackLayer(true, goToProjects);
@@ -170,13 +178,13 @@ export default function MobileEditorShell() {
   const title = bottomSheet === 'inspect' ? inspectTitle : bottomSheet ? SHEET_TITLES[bottomSheet] : '';
 
   let body: ReactNode = null;
-  if (bottomSheet === 'photos') body = <PhotosPanel layout="sheet" showFilters={photoFilters} />;
+  if (bottomSheet === 'photos') body = <PhotosPanel layout="sheet" showFilters={photoFilters} replacing={replacing} />;
   else if (bottomSheet === 'grids') body = <TemplatesPanel layout="sheet" onEditSpacing={() => open('slide')} />;
-  else if (bottomSheet === 'text') body = <TextPanel layout="sheet" />;
-  else if (bottomSheet === 'shapes') body = <ShapesPanel layout="sheet" />;
+  else if (bottomSheet === 'text') body = <TextPanel layout="sheet" onAdded={showCanvas} />;
+  else if (bottomSheet === 'shapes') body = <ShapesPanel layout="sheet" onAdded={showCanvas} />;
   else if (bottomSheet === 'canvas') body = <BackgroundPanel layout="sheet" />;
   else if (bottomSheet === 'layers') body = <LayersPanel layout="sheet" additive={multiSelect} onEditLayer={() => open('inspect')} />;
-  else if (bottomSheet === 'inspect' || bottomSheet === 'slide') body = <MobileInspector onReplacePhoto={() => open('photos')} onChooseGrid={() => open('grids')} />;
+  else if (bottomSheet === 'inspect' || bottomSheet === 'slide') body = <MobileInspector onReplacePhoto={openReplace} onChooseGrid={() => open('grids')} />;
   else if (bottomSheet === 'project') body = <MobileProjectPanel onRestored={close} />;
 
   const headerAction = sheet === 'photos' && hasPhotos ? (
@@ -215,7 +223,7 @@ export default function MobileEditorShell() {
         <div className="mobile-main">
           <div className="mobile-canvas-col">
             <div ref={stageRef} className="mobile-stage relative min-h-0 min-w-0 flex-1 overflow-hidden">
-              <Canvas width={size.width} height={size.height} variant="mobile" />
+              <Canvas width={size.width} height={size.height} variant="mobile" onEmptyFrameTap={onEmptyFrameTap} />
               {blankProject && bottomSheet === null && !wide && !zoomed && <QuickStart onPhotos={() => open('photos')} onGrids={() => open('grids')} />}
               {(wide || zoomed) && <ViewPill wide={wide} showWide={bottomSheet === null} />}
               {/* Short stages (landscape) have no room below the slide for the counter. */}
@@ -234,7 +242,7 @@ export default function MobileEditorShell() {
         </div>
 
         {showSelection ? (
-          <MobileSelectionBar onLayers={() => { open('layers'); setMultiSelect(true); }} onEdit={() => open('inspect')} onReplacePhoto={() => open('photos')} />
+          <MobileSelectionBar onLayers={() => { open('layers'); setMultiSelect(true); }} onEdit={() => open('inspect')} onReplacePhoto={openReplace} />
         ) : (
           <MobileDock active={toolSheet ? bottomSheet : null} onSelect={(tab) => (tab === bottomSheet ? close() : open(tab))} />
         )}
