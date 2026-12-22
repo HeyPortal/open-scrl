@@ -14,6 +14,7 @@ Open-SCRL for Mac is rebuilt on a new, much faster canvas. It saves as you go, o
 - Photos appear right away and sharpen when their full size is ready.
 - Blends update live while you move or resize a photo inside them, or play a video in one.
 - The panels, exports, and shortcuts follow 0.6.0, and the app opens the same `.openscrl` projects.
+- A new icon: one picture across two slides.
 
 ### Saving and projects
 

@@ -51,10 +51,12 @@ Document colors, presets and simulated feeds are content; changing the shell
 palette must not recolor them. Fallback project covers use brand tokens.
 
 `AppLogo` uses `public/app-icon.png`, the same artwork as the Mac app and
-GitHub README (`docs/images/logo.png`). The favicon, Apple
-touch icon and PWA icons share it. Regenerate those PNGs from the README
-icon when the branding changes. The maskable PWA icon includes dark padding
-so the artwork fits inside the central safe circle.
+GitHub README (`docs/images/logo.png`): one picture, a sun over the sea, laid
+across two slides. Its source is `macos/Design/AppIcon.icon`, an Icon Composer
+document. When it changes, render the PNGs from it with Icon Composer's
+`ictool`. The Apple touch icon and maskable PWA icon fill their whole square,
+because phones crop them to a shape; the maskable one keeps its slides inside
+the central safe circle.
 
 `App.tsx` keeps independent lazy desktop, phone editor and phone home
 entries. The desktop editor has a command island for project name, format,
