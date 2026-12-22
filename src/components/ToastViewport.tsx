@@ -19,6 +19,8 @@ export function ToastViewport({ inline = false }: { inline?: boolean }) {
 
   return (
     <div
+      role="region"
+      aria-label="Notifications"
       className={inline
         // Phones: under the top bar and any banners, full width, clear of the sheet and dock at the bottom.
         ? 'pointer-events-none flex flex-col gap-2'
@@ -34,8 +36,9 @@ export function ToastViewport({ inline = false }: { inline?: boolean }) {
             className={`studio-toast pointer-events-auto ${mobile ? 'studio-toast-touch' : ''}`}
           >
             <Icon size={mobile ? 18 : 16} className={`studio-toast-icon ${className}`} aria-hidden />
-            <div className="min-w-0 flex-1">
-              {toast.message}
+            {/* On a phone the action sits at the end of the row, which keeps the toast short enough to see the slide. */}
+            <div className={`min-w-0 flex-1 ${mobile ? 'studio-toast-row' : ''}`}>
+              {mobile ? <span className="studio-toast-text">{toast.message}</span> : toast.message}
               {toast.action && (
                 <button className="studio-toast-action" onClick={() => { removeToast(toast.id); toast.action!.run(); }}>
                   {toast.action.label}

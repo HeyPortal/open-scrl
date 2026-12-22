@@ -153,7 +153,7 @@ export function TemplatesPanel({ layout = 'sidebar', onEditSpacing }: { layout?:
       ) : (
         <div className="space-y-2.5 px-3 pb-3">{sliders}</div>
       )}
-      <div className={sheet ? 'lib-grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] content-start gap-1 border-t border-line px-2.5 py-3' : 'lib-card-grid min-h-0 flex-1 content-start gap-1 overflow-auto border-t border-line px-1.5 py-3 scrollbar-thin'}>
+      <div className={sheet ? 'lib-grid grid-cols-[repeat(auto-fill,minmax(74px,1fr))] content-start gap-0.5 border-t border-line px-2.5 py-2' : 'lib-card-grid min-h-0 flex-1 content-start gap-1 overflow-auto border-t border-line px-1.5 py-3 scrollbar-thin'}>
         {GRID_TEMPLATES.map((t) => {
           // Linked spacing has to fit this template, or the inspector would show a smaller value than the one stored.
           const v = Math.min(gap, linkedMax(t, format));

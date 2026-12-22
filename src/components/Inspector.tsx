@@ -403,13 +403,15 @@ function TextInspector({ layer }: { layer: TextLayer }) {
     { align: 'center' as const, Icon: AlignCenter, label: 'Align center' },
     { align: 'right' as const, Icon: AlignRight, label: 'Align right' },
   ];
+  // Phones type on the canvas, so there this field comes after the styling it would otherwise push out of sight.
+  const content = <Section title={touch ? 'Content' : 'Text'}>
+    <textarea className="input min-h-[4.5rem] resize-y" rows={3} value={layer.text} onChange={(e) => u({ text: e.target.value })} aria-label="Text content" />
+  </Section>;
 
   return (
     <>
-      {show('text') && <><Section title={touch ? 'Content' : 'Text'}>
-        <textarea className="input min-h-[4.5rem] resize-y" rows={3} value={layer.text} onChange={(e) => u({ text: e.target.value })} aria-label="Text content" />
-      </Section>
-      <Section title="Typography">
+      {!touch && content}
+      {show('text') && <Section title="Typography">
         <FontSelector key={layer.id} layer={layer} />
         <div className="grid grid-cols-2 gap-2">
           <select className="input" value={layer.fontWeight} onChange={(e) => u({ fontWeight: Number(e.target.value) })} aria-label="Font weight">
@@ -450,7 +452,7 @@ function TextInspector({ layer }: { layer: TextLayer }) {
           </div>
           <Switch checked={!!layer.autoFit} onChange={(autoFit) => u({ autoFit })} label="Shrink text to fit its box" />
         </div>
-      </Section></>}
+      </Section>}
       {show('color') && <TextFillSection layer={layer} />}
       {show('text') && <Section title="Spacing">
         <Slider
@@ -475,6 +477,7 @@ function TextInspector({ layer }: { layer: TextLayer }) {
           valueText={`${layer.letterSpacing} pixels`}
         />
       </Section>}
+      {touch && show('text') && content}
       {show('effects') && <TextOutlineSection layer={layer} />}
       {show('effects') && <TextHighlightSection layer={layer} />}
       {show('effects') && <ShadowSection layer={layer} />}
@@ -723,7 +726,7 @@ function InspectorBody({ onShowLayers }: { onShowLayers: () => void }) {
 
   return (
     <div className="text-ink">
-      {touch ? <TouchLayerHeader layer={layer} /> : <LayerHeader layer={layer} />}
+      {!touch ? <LayerHeader layer={layer} /> : show('layout') && <TouchLayerHeader layer={layer} />}
       {layer.kind === 'image' && <ImageInspector key={layer.id} layer={layer} />}
       {layer.kind === 'text' && <TextInspector layer={layer} />}
       {layer.kind === 'shape' && <ShapeInspector layer={layer} />}

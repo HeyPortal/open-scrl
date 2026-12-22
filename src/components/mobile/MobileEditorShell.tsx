@@ -234,7 +234,7 @@ export default function MobileEditorShell() {
 
           {bottomSheet && (
             <div className="mobile-sheet-slot">
-              <BottomSheet title={title} detent={detent} onDetentChange={(next) => { if (next !== detent) mobileHaptic('selection'); setDetent(next); }} onClose={close} headerAction={headerAction}>
+              <BottomSheet title={title} view={bottomSheet} detent={detent} onDetentChange={(next) => { if (next !== detent) mobileHaptic('selection'); setDetent(next); }} onClose={close} headerAction={headerAction}>
                 {body}
               </BottomSheet>
             </div>

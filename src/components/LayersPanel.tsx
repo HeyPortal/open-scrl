@@ -478,7 +478,7 @@ export function LayersPanel({ onEditLayer, layout = 'sidebar', additive = false 
     <div className="py-2 text-ink">
       <p className={`pb-2 pt-1 leading-relaxed text-ink-faint ${sheet ? 'px-4 text-[12px]' : 'px-3 text-[11px]'}`}>
         {sheet
-          ? 'Top of the list is in front. Drag the handle to reorder, or turn on Select to pick several layers.'
+          ? 'The top layer is in front. Drag the handle to reorder.'
           : <>Top is in front. Drag to reorder. Select several with Shift or {isMac ? '⌘' : 'Ctrl'} click.</>}
       </p>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDraggingGroup(null)}>
