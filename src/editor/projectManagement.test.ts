@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { Blob as NodeBlob } from 'node:buffer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { assetRepository } from '@/assets/indexeddb/IndexedDbAssetRepository';

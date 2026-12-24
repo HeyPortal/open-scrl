@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
   contentPointAt, layerTwoFinger, normalizeDegrees, originXFor, originYFor, pickSettleSlide, pinchView, pointInLayer, sampleVelocity,

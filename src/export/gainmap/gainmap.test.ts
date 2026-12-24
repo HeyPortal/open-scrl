@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { encodeGainJPEG, parseGainJPEG, parseISO, parseXMP } from './jpeg';
 import { appleGain, appleHeadroom, attenuateGain, COMMON_STOPS, decodeGainChannel, normalizeGain, normalizeGainRGB, OUTPUT_OFFSET, outputMetadata, rgb, UnsupportedHDRInput, validateMetadata } from './metadata';

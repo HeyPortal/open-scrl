@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDocumentStore, collectProjectAssetScopes } from './documentStore';
 import { ensureLayerFonts } from '@/render/fonts/families';

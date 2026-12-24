@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { clipRange, formatClipTime, mediaKey, moveClip, parseClipTime, trimFor } from './trim';
 

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { newDocument } from '@/editor/documentStore';
 import type { ShapeLayer } from '@/types';

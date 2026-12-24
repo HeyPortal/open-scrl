@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { ProjectDocumentV2, ShapeLayer } from '@/types';
 import { expandToGroups, groupMemberIds, selectionSlideId, selectionUnits } from './selectors';

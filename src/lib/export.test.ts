@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { newDocument } from '@/editor/documentStore';
 import { NoVisibleHDRError } from '@/export/gainmap/metadata';

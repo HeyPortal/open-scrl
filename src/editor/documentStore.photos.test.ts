@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ImageLayer, Layer } from '@/types';
 import { canShufflePhotoFrames, shuffledPhotoIds } from '@/core/document/photos';

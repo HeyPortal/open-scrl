@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { AssetMeta, ImageLayer, ShapeLayer } from '@/types';
 import { newDocument, useDocumentStore } from '@/editor/documentStore';

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { GRID_TEMPLATES, layoutGrid } from '@/lib/grids';
 import type { ImageLayer, ProjectDocumentV2 } from '@/types';

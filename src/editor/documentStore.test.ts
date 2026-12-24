@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { beforeEach,describe,expect,it } from 'vitest';
 import { command } from '@/core/document/commands';
 import { collectProjectAssetScopes,newDocument,useDocumentStore } from './documentStore';

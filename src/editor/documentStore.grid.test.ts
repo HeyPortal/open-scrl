@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, it } from 'vitest';
 import { GRID_TEMPLATES, layoutGrid } from '@/lib/grids';
 import { getLiveGrid } from '@/core/document/grid';

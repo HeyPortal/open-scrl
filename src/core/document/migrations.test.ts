@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { Document } from '@/types';
 import { migrateDocument, UnsupportedDocumentVersionError } from './migrations';

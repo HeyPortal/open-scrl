@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { newDocument } from '@/editor/documentStore';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { deleteProjectRecord, writeProject, getDatabase, listProjectSummaries, type StoredProjectSummary } from './database';

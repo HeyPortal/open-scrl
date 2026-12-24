@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { mediaShape, selectMedia, SQUARE_RATIO_TOLERANCE, type MediaView } from './mediaLibrary';
 

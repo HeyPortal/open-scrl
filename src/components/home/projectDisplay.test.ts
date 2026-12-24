@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { ProjectSummary } from '@/store/editor';
 import { coverFor, filterProjects, projectMeta, relativeTime, sortProjects, stripCount } from './projectDisplay';
