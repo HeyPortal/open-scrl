@@ -36,17 +36,17 @@ both leading and trailing slashes. The development editor suite runs at `/`.
 
 ## CI parallelism
 
-CI runs five jobs concurrently: `bun run verify`, two editor shards, and the
+CI runs seven jobs concurrently: `bun run verify`, four editor shards, and the
 full PWA suite on separate runners for `/` and `/open-scrl/`. Editor shards use
 test-level parallelism so large files such as `mobile.spec.ts` can be divided:
 
 ```bash
-CI=1 SCRL_E2E_PORT=5186 bun run test:e2e --fully-parallel --shard=1/2
-CI=1 SCRL_E2E_PORT=5186 bun run test:e2e --fully-parallel --shard=2/2
+CI=1 SCRL_E2E_PORT=5186 bun run test:e2e --fully-parallel --shard=1/4
+CI=1 SCRL_E2E_PORT=5186 bun run test:e2e --fully-parallel --shard=2/4 # …to 4/4
 ```
 
-Run these commands sequentially within a checkout, copying the first shard's
-reports before the second writes to the same paths. Each shard still uses two
+Run these commands sequentially within a checkout, copying each shard's
+reports before the next one writes to the same paths. Each shard still uses two
 workers. PWA suites retain one worker because
 their tests modify a shared service-worker revision on the test server; their
 separate CI runners isolate both the server and `dist/`.
@@ -54,7 +54,7 @@ separate CI runners isolate both the server and `dist/`.
 The final `verify` job runs even if a prerequisite fails and succeeds only when
 all code checks, editor shards, and PWA jobs succeed. GitHub Pages deployment
 depends on that gate. Matrix jobs finish independently so a failure in one shard does not
-cancel the other shard's diagnostics.
+cancel the other shards' diagnostics.
 
 CI runs on pull requests, pushes to `main`, and manual dispatch. Open a draft PR
 or use manual dispatch to test a feature branch. New PR updates cancel obsolete
@@ -82,7 +82,7 @@ and `playwright-report/pwa-pages/`, preserving the root PWA results too.
 
 Both configs also write `results.json` inside their HTML report directory.
 CI uploads these timing reports after successful and failed runs, retaining
-them for seven days. Download `e2e-timings-1`, `e2e-timings-2`,
+them for seven days. Download `e2e-timings-1` to `e2e-timings-4`,
 `pwa-timings-root`, or `pwa-timings-pages` from the workflow run to inspect test
 durations. Console output lists individual test timings too. HTML reports and
 retained failure traces are uploaded as `e2e-failure-artifacts-<shard>` or
