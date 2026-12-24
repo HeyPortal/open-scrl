@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { GRID_TEMPLATES, MAX_GRID_INSET, MIN_CELL, layoutGrid, linkedMax, maxGapFor, maxMargin } from './grids';
 

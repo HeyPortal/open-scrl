@@ -12,7 +12,7 @@ Bun 1.4+ is the package manager and script runner (`bun.lock`; don't add a `pack
 bun install                # --frozen-lockfile in CI
 bun run dev                # Vite dev server on :5173
 bun run verify             # typecheck + lint + vitest + build + bundle:check
-bun run test               # vitest run (jsdom; setup in src/test/setup.ts)
+bun run test               # vitest run (jsdom, or Node for files marked `@vitest-environment node`; setup in src/test/setup.ts)
 bunx vitest run src/core/scene/compileScene.test.ts   # single test file
 bunx vitest run -t "name"  # single test by name
 bun run test:e2e           # Playwright (Chromium only); auto-starts or reuses dev server on :5173

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_EXPORT_SETTINGS } from '@/editor/exportStore';
 import { deriveExportPlan } from './useExportPlan';

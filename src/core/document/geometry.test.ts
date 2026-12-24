@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { ImageLayer, ShapeLayer, TextLayer } from '@/types';
 import { rotatedBounds, scaleLayer, slideSpanFor, unionBounds } from './geometry';

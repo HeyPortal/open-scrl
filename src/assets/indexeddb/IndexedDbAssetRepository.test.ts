@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { openDB } from 'idb';
 import { Blob as NodeBlob } from 'node:buffer';
 import { createHash } from 'node:crypto';
