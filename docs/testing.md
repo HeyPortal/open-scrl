@@ -17,13 +17,15 @@ PWA_PORT=5187 bun run test:pwa
 SCRL_BASE_PATH=/open-scrl/ PWA_PORT=5187 bun run test:pwa
 ```
 
-The editor suite starts Vite, using two workers locally and in CI. The production
-PWA suite builds `dist/` and starts the Bun test server with one worker because
-the tests change its service-worker revision. Both suites use fresh browser
-contexts per test, retain normal motion, and default to zero retries. CI rejects
-focused tests and flaky results, even if retries are requested on the command
-line. Run builds and PWA checks sequentially within one checkout because they
-all write `dist/`.
+The editor suite starts Vite. Locally it runs tests from every file in parallel,
+with one worker for every two cores; CI uses two workers per shard. Add
+`--workers 2` when the computer is busy with other work. The production PWA
+suite builds `dist/` and starts the Bun test server with one worker because the
+tests change its service-worker revision. Both suites use fresh browser contexts
+per test, retain normal motion, and default to zero retries. CI rejects focused
+tests and flaky results, even if retries are requested on the command line. Run
+builds and PWA checks sequentially within one checkout because they all write
+`dist/`.
 
 The editor suite can reuse a local server at its configured port; CI always
 starts its own. Use an unused `SCRL_E2E_PORT` when working in multiple checkouts.

@@ -12,7 +12,9 @@ const browsers = (process.env.SCRL_E2E_BROWSERS ?? 'chromium').split(',');
 export default defineConfig({
   testDir: './e2e',
   testIgnore: '**/pwa/**',
-  workers: 2,
+  // CI runners have few cores and split the suite into shards instead.
+  workers: process.env.CI ? 2 : '50%',
+  fullyParallel: !process.env.CI,
   forbidOnly: !!process.env.CI,
   failOnFlakyTests: !!process.env.CI,
   retries: 0,
