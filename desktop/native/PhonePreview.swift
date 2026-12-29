@@ -414,8 +414,8 @@ private struct FeedScreen: View {
         let name = model.state.name
         let account = previewHandle(for: name)
         let formatRatio = model.state.height > 0 ? model.state.width / model.state.height : 0.8
-        // Feed posts show between 1.91:1 and 4:5; taller formats are cropped to 4:5.
-        let ratio = max(0.8, min(1.91, formatRatio))
+        // Feed posts show between 1.91:1 and 3:4; taller formats are cropped to 3:4.
+        let ratio = max(0.75, min(1.91, formatRatio))
         VStack(spacing: 0) {
             StatusBar()
             HStack {

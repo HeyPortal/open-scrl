@@ -24,11 +24,18 @@ struct CanvasFormat: Codable, Hashable, Identifiable, Sendable {
     var aspectRatio: Double { width / max(1, height) }
     var dimensions: String { "\(Int(width)) × \(Int(height))" }
 
+    /// Instagram feed posts can be anything from 3:4 to 1.91:1, and a carousel uses one shape
+    /// throughout. Projects save these names, so add sizes instead of renaming them. The web
+    /// app lists the same ones in `src/lib/format.ts`.
     static let presets: [CanvasFormat] = [
         .init(name: "IG Portrait", width: 1080, height: 1350),
         .init(name: "IG Square", width: 1080, height: 1080),
-        .init(name: "IG Story / Reels", width: 1080, height: 1920),
+        .init(name: "IG Portrait 3:4", width: 1080, height: 1440),
+        .init(name: "IG Landscape 4:3", width: 1080, height: 810),
+        .init(name: "IG Landscape 3:2", width: 1080, height: 720),
+        .init(name: "IG Landscape 16:9", width: 1080, height: 608),
         .init(name: "IG Landscape", width: 1080, height: 566),
+        .init(name: "IG Story / Reels", width: 1080, height: 1920),
         .init(name: "TikTok", width: 1080, height: 1920),
         .init(name: "Pinterest", width: 1000, height: 1500),
     ]

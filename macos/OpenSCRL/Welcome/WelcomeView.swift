@@ -35,7 +35,7 @@ struct WelcomeView: View {
     @State private var format = Preferences.defaultFormat
     @State private var recents: [RecentProject] = []
     @State private var query = ""
-    private let formatColumns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
+    private let formatColumns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 2)
 
     var body: some View {
         HStack(spacing: 0) {
