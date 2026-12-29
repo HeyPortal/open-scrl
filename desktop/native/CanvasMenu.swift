@@ -61,7 +61,12 @@ private struct CanvasMenu {
         }
         if layers.allSatisfy({ $0.isMedia && !$0.isEmptyImageSlot }) {
             let blended = one == nil && layers.allSatisfy { $0.style?.groupKind == .blend }
-            items += [item(blended ? "Separate Photos" : "Blend Photos", "square.on.square", "blend"), .separator()]
+            items.append(item(blended ? "Separate Photos" : "Blend Photos", "square.on.square", "blend"))
+            let joins = layers.compactMap { $0.imageProperties.seamBlend }
+            if joins.isEmpty || !joins.allSatisfy(\.isExposure) {
+                items.append(item("Double Exposure", "square.2.layers.3d", "doubleExpose"))
+            }
+            items.append(.separator())
         }
         items += [
             item("Cut", "scissors", "cut"),

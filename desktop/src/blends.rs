@@ -11,8 +11,13 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Blends drawn by the current renderer. Older ones keep their look until they're edited.
+/// Blends older than this are drawn the original way until they're edited or moved.
 const REFINED: i64 = 2;
+/// What new and edited blends are drawn as. The first refined ones have another Brush and Glow,
+/// and keep them until a setting changes.
+const CURRENT: i64 = 3;
+/// The style of photos that show through each other instead of meeting at a seam.
+const EXPOSURE: &str = "doubleExposure";
 /// Positions this close are the same place, after the rounding of moving and scaling.
 const CLOSE: f64 = 0.02;
 const NO_MATCH: &str =
@@ -202,7 +207,7 @@ pub fn keep_matches(before: &[Layer], deck: &mut Deck, drag: bool) {
         };
         let seam = Arc::make_mut(seam);
         if refine {
-            seam["version"] = json!(REFINED);
+            seam["version"] = json!(CURRENT);
         }
         if let Some(analysis) = analysis {
             seam["analysis"] = analysis;
@@ -281,17 +286,105 @@ fn shared(a: &Layer, b: &Layer) -> Option<[f32; 2]> {
     (w >= 0. && h >= 0.).then_some([w, h])
 }
 
-/// Joins `l` to the photo under it, bringing it close enough to overlap first.
-fn placed(l: &Layer, under: &Layer) -> Layer {
+/// Whether a join is a double exposure.
+fn is_exposure(l: &Layer) -> bool {
+    l.seam.as_ref().is_some_and(|s| s["style"] == EXPOSURE)
+}
+
+/// A new join's settings.
+fn new_seam(under: &Layer, edge: &str, across: f32) -> Value {
+    let width = (f64::from(across) * 0.65).clamp(1., 80.);
+    let mut seam = json!({
+        "targetLayerID": under.id, "edge": edge, "width": width,
+        "position": 0.5, "colorMatch": 1.0, "alignment": 1.0, "offsetX": 0.0, "offsetY": 0.0,
+        "followsDetail": true, "style": "automatic", "edgeStyle": "clean",
+        "colorReach": "nearSeam", "version": CURRENT, "tilt": 0.0, "curve": 0.0, "wave": 0.0,
+        "waveCount": 2.0, "taper": 0.0, "roughness": 1.0, "textureScale": 1.0, "seed": 0.0,
+        "luminosity": 0.0, "protectSubjects": true, "adaptiveWidth": true, "toneMatch": 0.6,
+    });
+    add_exposure(&mut seam);
+    seam
+}
+
+/// Fills in the double exposure settings a join doesn't have yet.
+fn add_exposure(seam: &mut Value) {
+    for (key, v) in [
+        ("exposureMode", json!("film")),
+        ("exposureMix", json!(0.5)),
+        ("exposureContrast", json!(0.2)),
+        ("exposureColor", json!(1.0)),
+        ("exposureFade", json!(0.0)),
+        ("exposureArea", json!("everywhere")),
+    ] {
+        if seam[key].is_null() {
+            seam[key] = v;
+        }
+    }
+}
+
+/// The side of `l` that faces the photo under it.
+fn facing(l: &Layer, under: &Layer) -> &'static str {
     let dx = (l.x + l.w / 2. - under.x - under.w / 2.) / l.w.min(under.w).max(1.);
     let dy = (l.y + l.h / 2. - under.y - under.h / 2.) / l.h.min(under.h).max(1.);
-    let sideways = dx.abs() >= dy.abs();
-    let edge = match (sideways, dx >= 0., dy >= 0.) {
+    match (dx.abs() >= dy.abs(), dx >= 0., dy >= 0.) {
         (true, true, _) => "left",
         (true, false, _) => "right",
         (false, _, true) => "top",
         _ => "bottom",
-    };
+    }
+}
+
+/// Gives `l` the frame of the photo under it, filled the way a new photo fills one.
+fn line_up(l: &mut Layer, under: &Layer) {
+    (l.x, l.y, l.w, l.h, l.angle) = (under.x, under.y, under.w, under.h, under.angle);
+    (l.crop, l.offset) = (1., [0.; 2]);
+    if !l.data.is_object() {
+        l.data = Arc::new(json!({}));
+    }
+    let mask = |l: &Layer| l.data["mask"].as_str().unwrap_or("rect").to_owned();
+    if mask(l) != mask(under) {
+        Arc::make_mut(&mut l.data)["mask"] = json!(mask(under));
+    }
+    if l.corner_radius() != under.corner_radius() {
+        Arc::make_mut(&mut l.data)["cornerRadius"] = under.data["cornerRadius"].clone();
+        if l.data["cornerRadius"].is_null() {
+            Arc::make_mut(&mut l.data)["cornerRadius"] = json!(0.);
+        }
+    }
+    l.refresh_plain();
+}
+
+/// Exposes `l` over the photo under it. Photos that don't already share most of their area are
+/// lined up first, because only the part they share is exposed twice.
+fn exposed(l: &Layer, under: &Layer) -> Layer {
+    let mut l = l.clone();
+    let [w, h] = shared(&l, under).unwrap_or_default();
+    if w * h < 0.5 * (l.w * l.h).min(under.w * under.h) {
+        line_up(&mut l, under);
+    }
+    if l.target() == Some(under.id.as_str()) {
+        if let Some(seam) = &mut l.seam {
+            let seam = Arc::make_mut(seam);
+            if seam["style"] != EXPOSURE {
+                seam["style"] = json!(EXPOSURE);
+                add_exposure(seam);
+            }
+            seam["version"] = json!(CURRENT);
+        }
+        return l;
+    }
+    let [w, h] = shared(&l, under).unwrap_or_default();
+    let edge = facing(&l, under);
+    let mut seam = new_seam(under, edge, if is_sideways(edge) { w } else { h });
+    seam["style"] = json!(EXPOSURE);
+    l.seam = Some(Arc::new(seam));
+    l
+}
+
+/// Joins `l` to the photo under it, bringing it close enough to overlap first.
+fn placed(l: &Layer, under: &Layer) -> Layer {
+    let edge = facing(l, under);
+    let sideways = is_sideways(edge);
     let mut l = l.clone();
     if shared(&l, under).is_none_or(|[w, h]| w < 3. || h < 3.) {
         let size = if sideways {
@@ -313,26 +406,31 @@ fn placed(l: &Layer, under: &Layer) -> Layer {
         }
     }
     let kept = l.target() == Some(under.id.as_str())
+        && !is_exposure(&l)
         && l.seam
             .as_ref()
             .is_some_and(|s| s["edge"].as_str().unwrap_or("left") == edge);
     if kept {
         if let Some(seam) = &mut l.seam {
-            Arc::make_mut(seam)["version"] = json!(REFINED);
+            Arc::make_mut(seam)["version"] = json!(CURRENT);
         }
         return l;
     }
     let [w, h] = shared(&l, under).unwrap_or_default();
-    let across = f64::from(if sideways { w } else { h });
-    l.seam = Some(Arc::new(json!({
-        "targetLayerID": under.id, "edge": edge, "width": (across * 0.65).clamp(1., 80.),
-        "position": 0.5, "colorMatch": 1.0, "alignment": 1.0, "offsetX": 0.0, "offsetY": 0.0,
-        "followsDetail": true, "style": "automatic", "edgeStyle": "clean",
-        "colorReach": "nearSeam", "version": REFINED, "tilt": 0.0, "curve": 0.0, "wave": 0.0,
-        "waveCount": 2.0, "taper": 0.0, "roughness": 1.0, "textureScale": 1.0, "seed": 0.0,
-        "luminosity": 0.0, "protectSubjects": true, "adaptiveWidth": true,
-    })));
+    l.seam = Some(Arc::new(new_seam(
+        under,
+        edge,
+        if sideways { w } else { h },
+    )));
     l
+}
+
+/// How `create` joins photos.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Join {
+    /// Double exposures stay as they are, and a photo added to a stack of them is one too.
+    Seam,
+    Exposure,
 }
 
 /// Blends photos on one slide into a group, each over the one before, and returns them in that
@@ -342,6 +440,7 @@ pub fn create(
     ids: &[String],
     front: Option<&str>,
     added: Option<Layer>,
+    kind: Join,
 ) -> Option<Vec<String>> {
     let mut members: Vec<Layer> = { deck.layers.iter() }
         .filter(|l| ids.contains(&l.id))
@@ -353,10 +452,14 @@ pub fn create(
         return None;
     }
     let front = members.iter().position(|l| Some(l.id.as_str()) == front);
-    if let (2, Some(front)) = (members.len(), front) {
+    let joins = || members.iter().filter(|l| l.seam.is_some());
+    // Photos exposed over each other share a place, so their order is the one they're stacked in.
+    let stacked = kind == Join::Exposure || joins().any(is_exposure);
+    let expose = kind == Join::Exposure || (stacked && joins().all(is_exposure));
+    if let (true, Some(front)) = (stacked || members.len() == 2, front) {
         let front = members.remove(front);
         members.push(front);
-    } else {
+    } else if !stacked {
         let middle = |l: &Layer| [l.x + l.w / 2., l.y + l.h / 2.];
         let spread = |axis: usize| {
             let at = members.iter().map(|l| middle(l)[axis]);
@@ -375,7 +478,13 @@ pub fn create(
     members[0].seam = None;
     for i in 0..members.len() {
         if i > 0 {
-            members[i] = placed(&members[i], &members[i - 1]);
+            let (l, under) = (&members[i], &members[i - 1]);
+            let kept = is_exposure(l) && l.target() == Some(under.id.as_str());
+            members[i] = if expose || kept {
+                exposed(l, under)
+            } else {
+                placed(l, under)
+            };
         }
         members[i].set_group(Some(&group), Some("blend"));
     }
@@ -393,7 +502,8 @@ pub fn create(
 fn setting(key: &str, v: &Value) -> Option<Value> {
     let (low, high) = match key {
         "width" => (1., 4096.),
-        "position" | "colorMatch" | "alignment" | "wave" => (0., 1.),
+        "position" | "colorMatch" | "alignment" | "wave" | "toneMatch" | "exposureMix"
+        | "exposureContrast" | "exposureColor" | "exposureFade" => (0., 1.),
         "offsetX" | "offsetY" => (-1024., 1024.),
         "tilt" | "curve" | "luminosity" => (-1., 1.),
         "waveCount" => (0.5, 8.),
@@ -404,11 +514,13 @@ fn setting(key: &str, v: &Value) -> Option<Value> {
         "protectSubjects" | "adaptiveWidth" | "followsDetail" => {
             return v.as_bool().map(Value::from);
         }
-        "edge" | "style" | "edgeStyle" | "colorReach" => {
+        "edge" | "style" | "edgeStyle" | "colorReach" | "exposureMode" | "exposureArea" => {
             let known: &[&str] = match key {
                 "edge" => &["left", "right", "top", "bottom"],
                 "style" => &["automatic", "seamless", "soft"],
-                "edgeStyle" => &["clean", "organic", "brush", "grain", "glow"],
+                "edgeStyle" => &["clean", "organic", "brush", "grain", "glow", "leak"],
+                "exposureMode" => &["film", "screen", "lighten", "multiply", "overlay"],
+                "exposureArea" => &["everywhere", "subject", "background"],
                 _ => &["nearSeam", "wholePhoto"],
             };
             return v.as_str().filter(|v| known.contains(v)).map(Value::from);
@@ -433,13 +545,17 @@ pub fn apply(deck: &mut Deck, ids: &[String], values: &Map<String, Value>) -> bo
         let Some(seam) = &mut l.seam else { continue };
         let mut next = (**seam).clone();
         for (key, v) in &values {
+            // `set_kind` turns a double exposure back into a seam.
+            if *key == "style" && next["style"] == EXPOSURE {
+                continue;
+            }
             if *key == "edge" && next["edge"].as_str().unwrap_or("left") != v {
                 next["analysis"] = Value::Null;
             }
             next[key.as_str()] = v.clone();
         }
         if next != **seam {
-            next["version"] = json!(REFINED);
+            next["version"] = json!(CURRENT);
             *seam = Arc::new(next);
             changed = true;
         }
@@ -544,6 +660,105 @@ pub fn set_overlap(deck: &mut Deck, id: &str, fraction: f32) -> bool {
     true
 }
 
+/// Turns joins into double exposures or back into seams, and returns the ones that changed.
+/// Photos blended over one that lines up with its partner move along with it.
+pub fn set_kind(deck: &mut Deck, ids: &[String], kind: Join) -> Vec<String> {
+    let mut changed = vec![];
+    let order: Vec<String> = deck.layers.iter().map(|l| l.id.clone()).collect();
+    for id in order.iter().filter(|id| ids.contains(id)) {
+        let Some((l, under, _)) = join(deck, id) else {
+            continue;
+        };
+        if l.locked || is_exposure(l) == (kind == Join::Exposure) {
+            continue;
+        }
+        let next = if kind == Join::Exposure {
+            exposed(l, under)
+        } else {
+            let mut next = l.clone();
+            let [w, h] = shared(l, under).unwrap_or_default();
+            let edge = facing(l, under);
+            if let Some(seam) = &mut next.seam {
+                let seam = Arc::make_mut(seam);
+                let fresh = new_seam(under, edge, if is_sideways(edge) { w } else { h });
+                if seam["edge"] != fresh["edge"] {
+                    seam["analysis"] = Value::Null;
+                }
+                for key in ["edge", "width", "style", "version"] {
+                    seam[key] = fresh[key].clone();
+                }
+            }
+            next
+        };
+        let middle = |l: &Layer| [l.x + l.w / 2., l.y + l.h / 2.];
+        let ([x, y], [to_x, to_y]) = (middle(l), middle(&next));
+        for over in chain(deck, id) {
+            for l in deck.layers.iter_mut().filter(|l| l.id == over) {
+                if l.id == next.id {
+                    *l = next.clone();
+                } else if !l.locked {
+                    (l.x, l.y) = (l.x + to_x - x, l.y + to_y - y);
+                }
+            }
+        }
+        changed.push(id.clone());
+    }
+    changed
+}
+
+/// Gives a double exposure's photo the frame of the one under it.
+pub fn line_up_exposure(deck: &mut Deck, id: &str) -> bool {
+    let Some((l, under, _)) = join(deck, id).filter(|(l, ..)| !l.locked && is_exposure(l)) else {
+        return false;
+    };
+    let mut next = l.clone();
+    line_up(&mut next, under);
+    if next.same(l) {
+        return false;
+    }
+    if let Some(l) = deck.layers.iter_mut().find(|l| l.id == id) {
+        *l = next;
+    }
+    true
+}
+
+/// Trades the places of a double exposure's photos, so the one beneath goes on top. Returns the
+/// joins to match again.
+pub fn swap_exposure(deck: &mut Deck, id: &str) -> Vec<String> {
+    let found = join(deck, id)
+        .filter(|(l, under, _)| !l.locked && !under.locked && is_exposure(l))
+        .map(|(_, under, _)| under.id.clone());
+    let Some(under) = found else { return vec![] };
+    let place = |id: &str| deck.layers.iter().position(|l| l.id == id);
+    let (Some(top), Some(bottom)) = (place(id), place(&under)) else {
+        return vec![];
+    };
+    // Each photo takes over the other's joins, so photos above and beneath stay in the chain.
+    let (upper, lower) = (
+        deck.layers[top].seam.take(),
+        deck.layers[bottom].seam.take(),
+    );
+    (deck.layers[top].seam, deck.layers[bottom].seam) = (lower, upper);
+    deck.layers.swap(top, bottom);
+    let mut stale = vec![];
+    for l in &mut deck.layers {
+        // The one between the two names the photo that's now on top, until it's turned around.
+        let next = match l.target() {
+            Some(t) if t == id => under.clone(),
+            Some(t) if t == under => id.to_owned(),
+            _ if l.id == id && l.seam.is_some() => l.target().unwrap_or_default().to_owned(),
+            _ => continue,
+        };
+        if let Some(seam) = &mut l.seam {
+            let seam = Arc::make_mut(seam);
+            seam["targetLayerID"] = json!(next);
+            seam["analysis"] = Value::Null;
+            stale.push(l.id.clone());
+        }
+    }
+    stale
+}
+
 /// The joins among `ids` with both photos there to match.
 fn matchable(deck: &Deck, ids: &[String]) -> Vec<String> {
     let ready = |id: &&String| join(deck, id).is_some_and(|(l, under, _)| photo(l) && photo(under));
@@ -569,7 +784,7 @@ fn apply_matches(deck: &mut Deck, found: HashMap<String, (String, Value)>) -> bo
         if let Some(seam) = l.and_then(|l| l.seam.as_mut()) {
             let seam = Arc::make_mut(seam);
             seam["analysis"] = analysis;
-            seam["version"] = json!(REFINED);
+            seam["version"] = json!(CURRENT);
             changed = true;
         }
     }
@@ -637,11 +852,11 @@ pub fn sample(deck: &mut Deck) {
         .map(|l| l.id.clone())
         .collect();
     let shapes = ["wave", "sweep", "diagonal", "arc", "straight"];
-    let edges = ["organic", "brush", "grain", "glow", "clean"];
+    let edges = ["organic", "brush", "grain", "glow", "leak", "clean"];
     for (i, id) in joins.iter().enumerate() {
         let id = std::slice::from_ref(id);
         let mut values = shape(shapes[i % 5]).unwrap_or_default();
-        values.insert("edgeStyle".into(), json!(edges[i % 5]));
+        values.insert("edgeStyle".into(), json!(edges[i % 6]));
         values.insert("seed".into(), json!(i * 77));
         values.insert("protectSubjects".into(), json!(i % 2 == 0));
         values.insert("adaptiveWidth".into(), json!(i % 3 == 0));
@@ -688,6 +903,13 @@ fn with_targets(
     { found.into_iter() }
         .filter_map(|(id, a)| Some((id.clone(), (targets.get(&id)?.clone(), a))))
         .collect()
+}
+
+/// Whether the layers are all from one blend group.
+fn one_blend(picked: &[&Layer]) -> bool {
+    let blend =
+        |l: &&Layer| l.group_kind() == Some("blend") && l.group_id() == picked[0].group_id();
+    picked.len() > 1 && picked.iter().all(blend)
 }
 
 fn ids(c: &Value) -> Vec<String> {
@@ -793,6 +1015,32 @@ impl Studio {
                 });
                 self.match_blends(stale, true, window, cx);
             }
+            "doubleExpose" => self.double_expose(window, cx),
+            "blendKind" => {
+                let kind = if c["value"] == EXPOSURE {
+                    Join::Exposure
+                } else {
+                    Join::Seam
+                };
+                let changed = set_kind(&mut self.deck, &ids, kind);
+                if !changed.is_empty() {
+                    self.remember(before);
+                    self.match_blends(changed, true, window, cx);
+                }
+            }
+            "exposureLineUp" => {
+                if line_up_exposure(&mut self.deck, &first) {
+                    self.remember(before);
+                    self.match_blends(vec![first], true, window, cx);
+                }
+            }
+            "exposureSwap" => {
+                let stale = swap_exposure(&mut self.deck, &first);
+                if !stale.is_empty() {
+                    self.remember(before);
+                    self.match_blends(stale, true, window, cx);
+                }
+            }
             "blendMatch" => self.match_blends(ids, false, window, cx),
             _ => return false,
         }
@@ -807,18 +1055,8 @@ impl Studio {
         let picked: Vec<&Layer> = { self.deck.layers.iter() }
             .filter(|l| self.selection.contains(&l.id))
             .collect();
-        let whole = picked.len() > 1 && {
-            let group = picked[0].group_id();
-            let blend = |l: &&Layer| l.group_kind() == Some("blend") && l.group_id() == group;
-            picked.iter().all(blend)
-        };
-        if whole {
-            self.stop_matching();
-            let before = self.deck.clone();
-            if edit::separate_blend(&mut self.deck, &self.selection) {
-                self.remember(before);
-            }
-            return;
+        if one_blend(&picked) {
+            return self.separate();
         }
         if let [only] = picked[..]
             && only.seam.is_some()
@@ -834,7 +1072,57 @@ impl Studio {
             return self.say("Add a second photo or video to this slide to blend with");
         }
         let front = self.selected.clone();
-        self.create_blend(&ids, front.as_deref(), None, window, cx);
+        self.create_blend(&ids, front.as_deref(), None, Join::Seam, window, cx);
+    }
+
+    fn separate(&mut self) {
+        self.stop_matching();
+        let before = self.deck.clone();
+        if edit::separate_blend(&mut self.deck, &self.selection) {
+            self.remember(before);
+        }
+    }
+
+    /// ⌥⌘B: exposes the selected photos over each other. Blended photos become double
+    /// exposures, and a double exposure comes apart.
+    fn double_expose(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if !cfg!(target_os = "macos") {
+            return self.say("Double exposure requires macOS");
+        }
+        let picked: Vec<&Layer> = { self.deck.layers.iter() }
+            .filter(|l| self.selection.contains(&l.id))
+            .collect();
+        let joins: Vec<&Layer> = { picked.iter().copied() }
+            .filter(|l| l.seam.is_some())
+            .collect();
+        let whole = one_blend(&picked);
+        if !joins.is_empty() && (whole || picked.len() == 1) {
+            if joins.iter().all(|l| is_exposure(l)) {
+                let id = joins[0].id.clone();
+                return if whole {
+                    self.separate()
+                } else {
+                    self.remove_blend(&id)
+                };
+            }
+            let ids: Vec<String> = joins.iter().map(|l| l.id.clone()).collect();
+            let before = self.deck.clone();
+            let changed = set_kind(&mut self.deck, &ids, Join::Exposure);
+            if changed.is_empty() {
+                return self.say("Unlock the photos first");
+            }
+            self.remember(before);
+            return self.match_blends(changed, true, window, cx);
+        }
+        if picked.is_empty() || !picked.iter().all(|l| photo(l)) {
+            return self.say("Select the photos to expose first");
+        }
+        let ids = inputs(&self.deck, &self.selection);
+        if ids.len() < 2 {
+            return self.say("Add a second photo or video to this slide to expose with");
+        }
+        let front = self.selected.clone();
+        self.create_blend(&ids, front.as_deref(), None, Join::Exposure, window, cx);
     }
 
     fn create_blend(
@@ -842,11 +1130,12 @@ impl Studio {
         ids: &[String],
         front: Option<&str>,
         added: Option<Layer>,
+        kind: Join,
         window: &Window,
         cx: &mut Context<Self>,
     ) {
         let before = self.deck.clone();
-        let Some(order) = create(&mut self.deck, ids, front, added) else {
+        let Some(order) = create(&mut self.deck, ids, front, added, kind) else {
             return self.say("Only visible, unlocked photos on one slide can blend");
         };
         self.remember(before);
@@ -866,7 +1155,11 @@ impl Studio {
         };
         // Changing one join of a blend leaves its others alone.
         if l.group_kind() == Some("blend") && l.group_id() == under.group_id() {
-            let joined = placed(l, under);
+            let joined = if is_exposure(l) {
+                exposed(l, under)
+            } else {
+                placed(l, under)
+            };
             self.remember(self.deck.clone());
             if let Some(l) = self.deck.layers.iter_mut().find(|l| l.id == id) {
                 *l = joined;
@@ -880,7 +1173,7 @@ impl Studio {
             .map(|i| self.deck.layers[i].id.clone())
             .collect();
         let ids = edit::expanded_to_groups(&self.deck, slide, &ids);
-        self.create_blend(&ids, Some(id), None, window, cx);
+        self.create_blend(&ids, Some(id), None, Join::Seam, window, cx);
     }
 
     /// Adds a photo from the library or the slide to the selected blend.
@@ -895,7 +1188,7 @@ impl Studio {
         if let Some(id) = c["layer"].as_str() {
             ids.push(id.to_owned());
             let ids = edit::expanded_to_groups(&self.deck, first.slide, &ids);
-            return self.create_blend(&ids, Some(id), None, window, cx);
+            return self.create_blend(&ids, Some(id), None, Join::Seam, window, cx);
         }
         let asset = c["asset"].as_str();
         let Some(m) = { self.deck.media.iter() }.find(|m| Some(m.id.as_str()) == asset) else {
@@ -912,7 +1205,7 @@ impl Studio {
             (last.x, last.y + last.h)
         };
         let id = added.id.clone();
-        self.create_blend(&ids, Some(&id), Some(added), window, cx);
+        self.create_blend(&ids, Some(&id), Some(added), Join::Seam, window, cx);
     }
 
     fn remove_blend(&mut self, id: &str) {
@@ -1068,7 +1361,7 @@ mod tests {
             [350., 0., 300., 400.],
         ];
         let (mut deck, ids) = deck(&places);
-        let order = create(&mut deck, &ids, Some(&ids[0]), None).unwrap();
+        let order = create(&mut deck, &ids, Some(&ids[0]), None, Join::Seam).unwrap();
         assert_eq!(order, [ids[1].clone(), ids[2].clone(), ids[0].clone()]);
         let stack: Vec<_> = deck.layers.iter().map(|l| l.id.clone()).collect();
         assert_eq!(stack, order);
@@ -1093,7 +1386,7 @@ mod tests {
     fn of_two_photos_the_chosen_one_goes_on_top() {
         let (mut deck, ids) = deck(&[[0., 0., 300., 300.], [20., 250., 300., 300.]]);
         assert_eq!(inputs(&deck, &ids[..1]), ids);
-        let order = create(&mut deck, &ids, Some(&ids[0]), None).unwrap();
+        let order = create(&mut deck, &ids, Some(&ids[0]), None, Join::Seam).unwrap();
         assert_eq!(order, [ids[1].clone(), ids[0].clone()]);
         let l = get(&deck, &ids[0]);
         assert_eq!(l.seam.as_ref().unwrap()["edge"], "bottom");
@@ -1101,13 +1394,13 @@ mod tests {
         assert_eq!([l.x, l.y], [0., 0.]);
         // A locked photo can't join.
         deck.layers[0].locked = true;
-        assert!(create(&mut deck, &ids, None, None).is_none());
+        assert!(create(&mut deck, &ids, None, None, Join::Seam).is_none());
     }
 
     #[test]
     fn matches_follow_a_group_that_moves_or_scales() {
         let (mut deck, ids) = deck(&[[0., 0.3, 300., 400.], [250.7, 0., 300., 400.]]);
-        create(&mut deck, &ids, Some(&ids[1]), None).unwrap();
+        create(&mut deck, &ids, Some(&ids[1]), None, Join::Seam).unwrap();
         match_join(&mut deck, &ids[1]);
         let before = joined(&deck);
         for l in &mut deck.layers {
@@ -1141,7 +1434,7 @@ mod tests {
     #[test]
     fn matches_follow_every_step_of_a_drag() {
         let (mut deck, ids) = deck(&[[0., 0.3, 300., 400.], [250.7, 0., 300., 400.]]);
-        create(&mut deck, &ids, Some(&ids[1]), None).unwrap();
+        create(&mut deck, &ids, Some(&ids[1]), None, Join::Seam).unwrap();
         match_join(&mut deck, &ids[1]);
         let before = deck.clone();
         for _ in 0..3 {
@@ -1169,7 +1462,7 @@ mod tests {
     #[test]
     fn rounding_on_another_slide_keeps_the_match() {
         let (mut deck, ids) = deck(&[[0.1, 0.3, 300., 400.], [250.7, 0., 300., 400.]]);
-        create(&mut deck, &ids, Some(&ids[1]), None).unwrap();
+        create(&mut deck, &ids, Some(&ids[1]), None, Join::Seam).unwrap();
         match_join(&mut deck, &ids[1]);
         deck.slides = (0..15).map(|_| crate::scene::Slide::blank()).collect();
         let before = joined(&deck);
@@ -1192,13 +1485,13 @@ mod tests {
         assert_eq!(version(&deck), None);
         deck.layers[0].x -= 5.;
         keep_matches(&before, &mut deck, false);
-        assert_eq!(version(&deck), Some(2));
+        assert_eq!(version(&deck), Some(3));
     }
 
     #[test]
     fn settings_are_limited_and_the_side_clears_the_match() {
         let (mut deck, ids) = deck(&[[0., 0., 300., 400.], [250., 0., 300., 400.]]);
-        create(&mut deck, &ids, Some(&ids[1]), None).unwrap();
+        create(&mut deck, &ids, Some(&ids[1]), None, Join::Seam).unwrap();
         match_join(&mut deck, &ids[1]);
         let set = |deck: &mut Deck, v: Value| apply(deck, &ids, v.as_object().unwrap());
         assert!(set(&mut deck, json!({"tilt": 3., "edgeStyle": "brush"})));
@@ -1217,6 +1510,144 @@ mod tests {
         assert!(get(&deck, &ids[1]).seam.as_ref().unwrap()["analysis"].is_null());
     }
 
+    fn stack(deck: &Deck) -> Vec<&str> {
+        deck.layers.iter().map(|l| l.id.as_str()).collect()
+    }
+    fn style<'a>(deck: &'a Deck, id: &str) -> &'a str {
+        get(deck, id).seam.as_ref().unwrap()["style"]
+            .as_str()
+            .unwrap()
+    }
+
+    #[test]
+    fn photos_apart_line_up_for_a_double_exposure() {
+        let (mut deck, ids) = deck(&[[0., 0., 300., 400.], [500., 50., 200., 200.]]);
+        let l = &mut deck.layers[1];
+        (l.crop, l.offset, l.angle) = (2., [0.3, 0.], 20.);
+        Arc::make_mut(&mut deck.layers[0].data)["mask"] = json!("ellipse");
+        deck.layers[0].refresh_plain();
+        let order = create(&mut deck, &ids, Some(&ids[1]), None, Join::Exposure).unwrap();
+        assert_eq!(order, ids);
+        let [under, l] = [&deck.layers[0], &deck.layers[1]];
+        assert_eq!([l.x, l.y, l.w, l.h, l.angle], [0., 0., 300., 400., 0.]);
+        assert_eq!((l.crop, l.offset), (1., [0.; 2]));
+        assert!(l.data["mask"] == "ellipse" && !l.plain);
+        assert_eq!(l.group_id(), under.group_id());
+        let seam = l.seam.as_ref().unwrap();
+        assert_eq!(
+            (&seam["style"], &seam["version"]),
+            (&json!(EXPOSURE), &json!(3))
+        );
+        assert_eq!(seam["exposureMode"], "film");
+        // Lining up photos that are already lined up isn't an edit.
+        assert!(!line_up_exposure(&mut deck, &ids[1]));
+        deck.layers[1].x += 40.;
+        assert!(line_up_exposure(&mut deck, &ids[1]));
+        assert_eq!(deck.layers[1].x, 0.);
+    }
+
+    #[test]
+    fn photos_that_overlap_enough_are_exposed_where_they_are() {
+        let (mut deck, ids) = deck(&[[0., 0., 300., 400.], [100., 0., 300., 400.]]);
+        create(&mut deck, &ids, Some(&ids[0]), None, Join::Exposure).unwrap();
+        assert_eq!(stack(&deck), [&ids[1], &ids[0]]);
+        assert_eq!((deck.layers[0].x, deck.layers[1].x), (100., 0.));
+    }
+
+    #[test]
+    fn a_photo_added_to_a_double_exposure_is_exposed_too() {
+        let places = [
+            [20., 0., 300., 400.],
+            [0., 0., 300., 400.],
+            [900., 0., 300., 400.],
+        ];
+        let (mut deck, ids) = deck(&places);
+        create(&mut deck, &ids[..2], None, None, Join::Exposure).unwrap();
+        let before = deck.layers[1].seam.clone();
+        create(&mut deck, &ids, Some(&ids[2]), None, Join::Seam).unwrap();
+        // The order stays, though the second photo is left of the first.
+        assert_eq!(stack(&deck), ids);
+        assert_eq!(deck.layers[1].seam, before);
+        assert_eq!(style(&deck, &ids[2]), EXPOSURE);
+        assert_eq!(get(&deck, &ids[2]).x, 0.);
+    }
+
+    #[test]
+    fn seams_turn_into_double_exposures_and_back() {
+        let places = [
+            [0., 0., 300., 400.],
+            [250., 0., 300., 400.],
+            [500., 0., 300., 400.],
+        ];
+        let (mut deck, ids) = deck(&places);
+        create(&mut deck, &ids, None, None, Join::Seam).unwrap();
+        let wave = json!({"wave": 0.4, "style": "soft"});
+        apply(&mut deck, &ids[1..2], wave.as_object().unwrap());
+        match_join(&mut deck, &ids[1]);
+        assert_eq!(set_kind(&mut deck, &ids[1..2], Join::Exposure), ids[1..2]);
+        assert_eq!(get(&deck, &ids[1]).x, 0.);
+        // The photo blended over it came along, and still meets it at a seam.
+        assert_eq!(get(&deck, &ids[2]).x, 250.);
+        assert_eq!(style(&deck, &ids[2]), "automatic");
+        // A look for seams doesn't turn it back, but choosing a seam does.
+        let soft = json!({"style": "soft"});
+        apply(&mut deck, &ids, soft.as_object().unwrap());
+        assert_eq!(style(&deck, &ids[1]), EXPOSURE);
+        assert!(set_kind(&mut deck, &ids[1..2], Join::Exposure).is_empty());
+        assert_eq!(set_kind(&mut deck, &ids, Join::Seam), ids[1..2]);
+        let seam = get(&deck, &ids[1]).seam.clone().unwrap();
+        assert_eq!(
+            (&seam["style"], &seam["wave"]),
+            (&json!("automatic"), &json!(0.4))
+        );
+        deck.layers[1].locked = true;
+        assert!(set_kind(&mut deck, &ids[1..2], Join::Exposure).is_empty());
+    }
+
+    #[test]
+    fn swapping_a_double_exposure_keeps_the_photos_around_it_joined() {
+        let same = [0., 0., 300., 400.];
+        let (mut deck, ids) = deck(&[same; 4]);
+        create(&mut deck, &ids, None, None, Join::Exposure).unwrap();
+        for id in &ids[1..] {
+            match_join(&mut deck, id);
+        }
+        let mode = json!({"exposureMode": "multiply"});
+        apply(&mut deck, &ids[2..3], mode.as_object().unwrap());
+        let stale = swap_exposure(&mut deck, &ids[2]);
+        let order = [&ids[0], &ids[2], &ids[1], &ids[3]];
+        assert_eq!(stack(&deck), order);
+        for pair in order.windows(2) {
+            let l = get(&deck, pair[1]);
+            assert_eq!(l.target(), Some(pair[0].as_str()));
+            assert!(l.seam.as_ref().unwrap()["analysis"].is_null());
+            assert!(stale.contains(pair[1]));
+        }
+        assert!(deck.layers[0].seam.is_none());
+        // The mix belongs to the place, not the photo.
+        assert_eq!(
+            deck.layers[2].seam.as_ref().unwrap()["exposureMode"],
+            "multiply"
+        );
+        deck.layers[0].locked = true;
+        assert!(swap_exposure(&mut deck, &ids[2]).is_empty());
+    }
+
+    #[test]
+    fn moving_a_blend_keeps_the_first_refined_look() {
+        let (mut deck, ids) = deck(&[[0., 0., 300., 400.], [250., 0., 300., 400.]]);
+        create(&mut deck, &ids, None, None, Join::Seam).unwrap();
+        let version = |d: &Deck| d.layers[1].seam.as_ref().unwrap()["version"].as_i64();
+        Arc::make_mut(deck.layers[1].seam.as_mut().unwrap())["version"] = json!(2);
+        let before = joined(&deck);
+        deck.layers[1].x += 5.;
+        keep_matches(&before, &mut deck, false);
+        assert_eq!(version(&deck), Some(2));
+        let brush = json!({"edgeStyle": "brush"});
+        assert!(apply(&mut deck, &ids, brush.as_object().unwrap()));
+        assert_eq!(version(&deck), Some(3));
+    }
+
     #[test]
     fn overlap_moves_the_rest_of_the_chain_along() {
         let places = [
@@ -1225,7 +1656,7 @@ mod tests {
             [500., 0., 300., 400.],
         ];
         let (mut deck, ids) = deck(&places);
-        create(&mut deck, &ids, None, None).unwrap();
+        create(&mut deck, &ids, None, None, Join::Seam).unwrap();
         match_join(&mut deck, &ids[2]);
         let before = joined(&deck);
         assert!(set_overlap(&mut deck, &ids[1], 0.5));

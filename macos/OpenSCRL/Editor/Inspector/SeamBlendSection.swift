@@ -65,7 +65,7 @@ struct SeamBlendSection: View {
 
     @ViewBuilder private func look(_ blend: SeamBlend) -> some View {
         Picker("Blend Style", selection: setting(\.style, fallback: .automatic)) {
-            ForEach(SeamStyle.allCases, id: \.self) { style in Text(style.title).tag(style) }
+            ForEach(blend.isExposure ? [.doubleExposure] + SeamStyle.seams : SeamStyle.seams, id: \.self) { style in Text(style.title).tag(style) }
         }
         if !blend.isRefined {
             caption("This blend keeps its original look until you edit it.")
@@ -223,6 +223,7 @@ struct SeamBlendSection: View {
         case .brush: "Streaks across the seam like a dry brush."
         case .grain: "Dissolves the photos into each other in fine, scattered specks."
         case .glow: "Adds a soft light along the seam."
+        case .leak: "Lets warm light in along the seam, like film that was opened early."
         }
     }
 

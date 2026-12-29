@@ -108,6 +108,9 @@ extension StudioModel {
             .init(id: "trim", title: "Trim Video…", group: .edit, symbol: "scissors", keywords: "cut shorten clip", isEnabled: layer.map(canTrim) ?? false, run: send("beginTrim")),
             .init(id: "blend-seam", title: "Blend Photos", group: .edit, symbol: "square.on.square", shortcut: "⌘B", keywords: "blend feather join stitch match colors photos video",
                   isEnabled: any && !allLocked && layers.allSatisfy { $0.isMedia && !$0.isEmptyImageSlot && $0.style?.groupKind != .blend }, run: send("blend")),
+            .init(id: "double-exposure", title: "Double Exposure", group: .edit, symbol: "square.2.layers.3d", shortcut: "⌥⌘B", keywords: "expose overlay film screen multiply blend mix photos video",
+                  isEnabled: any && !allLocked && layers.allSatisfy { $0.isMedia && !$0.isEmptyImageSlot }
+                      && !layers.compactMap { $0.imageProperties.seamBlend }.contains(where: \.isExposure), run: send("doubleExpose")),
             .init(id: "shuffle", title: "Shuffle Photos", group: .edit, symbol: "shuffle", keywords: "swap mix random",
                   isEnabled: Set(activeLayers.filter { $0.visible && $0.isMedia }.compactMap { $0.style?.image?.assetID }).count > 1, run: send("shufflePhotos")),
             .init(id: "rename", title: "Rename Layer", group: .edit, symbol: "pencil", isEnabled: layer != nil, run: { self.show("rename") }),

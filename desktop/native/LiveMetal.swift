@@ -9,7 +9,7 @@ import simd
 /// Direct Metal live compositor for plain opaque photo/video slides and refined seam blends.
 /// Bypasses Core Image graph compilation during drags, resizes, and blended video playback,
 /// writing directly into GPUI's NV12 `CVPixelBuffer`. Falls back to `GPUSceneRenderer` for
-/// unsupported layer features (rotation, custom masks, shadows, borders, glow, subjects, etc.).
+/// unsupported layer features (rotation, custom masks, shadows, borders, glow, light leaks, subjects, etc.).
 final class LiveMetal {
     static let shared = LiveMetal()
 
@@ -49,6 +49,17 @@ final class LiveMetal {
         var levelScale01: SIMD4<Float>
         var levelScale23: SIMD4<Float>
         var levelScale45: SIMD4<Float>
+        var isVideo: UInt32
+        var ycbcrToRGB: simd_float4x4
+    }
+
+    private struct ExposureParams {
+        var frame: SIMD4<Float>
+        var media: SIMD4<Float>
+        var clip: SIMD4<UInt32>
+        var bounds: SIMD4<Float>
+        var look: SIMD4<Float>
+        var fade: Float
         var isVideo: UInt32
         var ycbcrToRGB: simd_float4x4
     }
@@ -162,6 +173,7 @@ final class LiveMetal {
     private let downsample2x: MTLComputePipelineState
     private let blur1D: MTLComputePipelineState
     private let seamComposite: MTLComputePipelineState
+    private let exposure: MTLComputePipelineState
     private let toNV12: MTLComputePipelineState
     private let videoToNV12: MTLComputePipelineState
     private let dummyTexture: MTLTexture
@@ -206,6 +218,7 @@ final class LiveMetal {
               let downsample2x = pipeline("liveDownsample2x"),
               let blur1D = pipeline("liveBlur1D"),
               let seamComposite = pipeline("liveSeamComposite"),
+              let exposure = pipeline("liveExposure"),
               let toNV12 = pipeline("liveToNV12"),
               let videoToNV12 = pipeline("liveVideoToNV12") else { return nil }
 
@@ -227,6 +240,7 @@ final class LiveMetal {
         self.downsample2x = downsample2x
         self.blur1D = blur1D
         self.seamComposite = seamComposite
+        self.exposure = exposure
         self.toNV12 = toNV12
         self.videoToNV12 = videoToNV12
         self.dummyTexture = dummyTexture
@@ -271,7 +285,15 @@ final class LiveMetal {
             if layer.opacity < 0.999 { return false }
             if let blend = props.seamBlend?.sanitized, lower[blend.targetLayerID] != nil {
                 if !blend.isRefined || lastDrawnID != blend.targetLayerID { return false }
-                if blend.edgeStyle == .glow { return false }
+                if blend.isExposure {
+                    // Showing a photo only inside or outside a subject takes the app's renderer.
+                    if blend.exposureArea != .everywhere { return false }
+                    hasContent = true
+                    lower[layer.id] = item
+                    lastDrawnID = layer.id
+                    continue
+                }
+                if blend.edgeStyle == .glow || blend.edgeStyle == .leak { return false }
                 if blend.luminosity != 0 { return false }
                 if blend.protectSubjects, blend.analysis?.hasSubjects == true { return false }
             }
@@ -381,6 +403,23 @@ final class LiveMetal {
                         if ow > 0, oh > 0 {
                             let boundsVec = SIMD4<Float>(Float(ox0f - lx), Float(oy0f - ly),
                                                          Float(ox1f - ox0f), Float(oy1f - oy0f))
+                            if blend.isExposure {
+                                var params = ExposureParams(
+                                    frame: frameVec, media: mediaVec, clip: clipVec, bounds: boundsVec,
+                                    look: SIMD4(Float(blend.exposureMode.index), Float(blend.exposureMix),
+                                                Float(blend.exposureContrast), Float(blend.exposureColor)),
+                                    fade: Float(blend.exposureFade), isVideo: bound.isVideo ? 1 : 0, ycbcrToRGB: bound.ycbcrToRGB)
+                                enc.setComputePipelineState(exposure)
+                                enc.setTexture(canvas, index: 0)
+                                enc.setTexture(bound.rgba, index: 1)
+                                enc.setTexture(bound.y, index: 2)
+                                enc.setTexture(bound.cbcr, index: 3)
+                                enc.setTexture(bound.colors, index: 14)
+                                enc.setBytes(&params, length: MemoryLayout<ExposureParams>.stride, index: 0)
+                                dispatch2D(enc, pipeline: exposure, width: cx1 - cx0, height: cy1 - cy0)
+                                lower[layer.id] = item
+                                continue
+                            }
                             guard encodeSeamBlend(
                                 enc: enc, canvas: canvas, bound: bound, item: item, target: target,
                                 blend: blend, scale: scale, frameVec: frameVec, mediaVec: mediaVec,
@@ -689,45 +728,24 @@ final class LiveMetal {
 
         // Build regional profile buffer: [gain, bias, shift] per region.
         let regions = max(1, analysis?.regionCount ?? 1)
-        let colorMatch = soft || analysis == nil ? 0.0 : blend.colorMatch
+        let colorMatch = analysis == nil ? 0.0 : soft ? blend.toneMatch : blend.colorMatch
         var hasPrepare = colorMatch > 0
         guard let (profBuf, profOff) = allocScratch(byteLength: regions * 3 * MemoryLayout<SIMD4<Float>>.stride) else { return false }
         let profPtr = profBuf.contents().advanced(by: profOff).bindMemory(to: SIMD4<Float>.self, capacity: regions * 3)
         let regional = (analysis?.regionCount ?? 0) > 0
         for r in 0..<regions {
-            let g0 = Float(regional ? analysis!.regionGain[r * 3] : analysis?.gain[0] ?? 1)
-            let g1 = Float(regional ? analysis!.regionGain[r * 3 + 1] : analysis?.gain[1] ?? 1)
-            let g2 = Float(regional ? analysis!.regionGain[r * 3 + 2] : analysis?.gain[2] ?? 1)
-            let b0 = Float(regional ? analysis!.regionBias[r * 3] : analysis?.bias[0] ?? 0)
-            let b1 = Float(regional ? analysis!.regionBias[r * 3 + 1] : analysis?.bias[1] ?? 0)
-            let b2 = Float(regional ? analysis!.regionBias[r * 3 + 2] : analysis?.bias[2] ?? 0)
+            func color(_ c: Int) -> (gain: Double, bias: Double) { analysis?.color(region: r, channel: c, soft: soft) ?? (1, 0) }
             let sx = (regional ? analysis!.regionShift[r * 2] : analysis?.shiftX ?? 0) * blend.alignment + blend.offsetX
             let sy = (regional ? analysis!.regionShift[r * 2 + 1] : analysis?.shiftY ?? 0) * blend.alignment + blend.offsetY
             let shiftX = Float(sx * unitX), shiftY = Float(sy * unitY)
             if abs(shiftX) > 0.01 || abs(shiftY) > 0.01 { hasPrepare = true }
-            profPtr[r] = SIMD4<Float>(g0, g1, g2, 0)
-            profPtr[regions + r] = SIMD4<Float>(b0, b1, b2, 0)
+            profPtr[r] = SIMD4<Float>(Float(color(0).gain), Float(color(1).gain), Float(color(2).gain), 0)
+            profPtr[regions + r] = SIMD4<Float>(Float(color(0).bias), Float(color(1).bias), Float(color(2).bias), 0)
             profPtr[2 * regions + r] = SIMD4<Float>(shiftX, shiftY, 0, 0)
         }
 
         let widthParam = max(1.0, min(blend.width * crossUnit, crossSize * 0.9))
-        let edge = blend.edgeStyle
-        let detail: Double = switch (soft, edge) {
-        case (true, .organic): widthParam * 0.5
-        case (true, .brush): widthParam * 0.45
-        case (true, .grain): widthParam * 0.6
-        case (true, .glow): widthParam * 0.75
-        case (true, _): widthParam * 1.1
-        case (false, .brush): max(1.5, widthParam * 0.18)
-        default: max(1.5, widthParam * 0.3)
-        }
-        let kind: Float, amplitude: Float, noiseScale: Float
-        switch edge {
-        case .clean, .glow: (kind, amplitude, noiseScale) = (0, 0, 1)
-        case .organic: (kind, amplitude, noiseScale) = (1, Float(widthParam * 0.8 * blend.roughness), Float(45 * blend.textureScale))
-        case .brush: (kind, amplitude, noiseScale) = (3, Float(widthParam * 0.7 * blend.roughness), Float(60 * blend.textureScale))
-        case .grain: (kind, amplitude, noiseScale) = (4, Float(widthParam * 0.9 * blend.roughness), Float(3 * blend.textureScale))
-        }
+        let texture = SeamTexture(blend, width: widthParam, soft: soft)
 
         let forward: Double = blend.edge.isReversed ? -1 : 1
         let phase = (blend.seed * 0.618034).truncatingRemainder(dividingBy: 1) * 2 * .pi
@@ -741,10 +759,10 @@ final class LiveMetal {
             overlapPx: overlapPx,
             bounds: boundsVec,
             size: SIMD4<Float>(Float(w), Float(h), horizontal ? 1 : 0, Float(forward)),
-            seam: SIMD4<Float>(Float(blend.position), Float(pathCount), Float(detail), soft ? 1 : 0),
+            seam: SIMD4<Float>(Float(blend.position), Float(pathCount), Float(texture.detail), soft ? 1 : 0),
             prepare: SIMD4<Float>(Float(regions), Float(reach), Float(colorMatch), blend.colorReach == .wholePhoto ? 0 : Float(reach)),
-            bands: SIMD4<Float>(Float(firstSigma), soft ? 6 : 0, 2, 0),
-            style: SIMD4<Float>(kind, amplitude, noiseScale, Float(blend.seed)),
+            bands: SIMD4<Float>(Float(firstSigma), soft ? 6 : 0, Float(texture.softness), 0),
+            style: SIMD4<Float>(Float(texture.kind), Float(texture.amplitude), Float(texture.scale), Float(blend.seed)),
             unit: SIMD2<Float>(Float(unitX), Float(unitY)),
             shape: SIMD4<Float>(Float(blend.tilt * 0.9), Float(-blend.curve * forward), Float(blend.wave), Float(blend.waveCount)),
             extra: SIMD4<Float>(Float(blend.taper), Float(phase), hasPrepare ? 1 : 0, Float(widthParam)),

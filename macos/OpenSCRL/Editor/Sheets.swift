@@ -8,14 +8,16 @@ struct FormatCard: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 8) {
-                FormatGlyph(format: format, maxSize: CGSize(width: 30, height: 38), selected: selected)
-                VStack(spacing: 1) {
-                    Text(format.name).font(.callout.weight(.medium)).lineLimit(1).minimumScaleFactor(0.85)
+            HStack(spacing: 10) {
+                FormatGlyph(format: format, maxSize: CGSize(width: 24, height: 28), selected: selected)
+                    .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(format.name).font(.callout.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
                     Text("\(Int(format.width))×\(Int(format.height))").font(.caption2).monospacedDigit().foregroundStyle(.secondary)
                 }
+                Spacer(minLength: 0)
             }
-            .padding(.vertical, 6)
+            .padding(.horizontal, 4)
         }
         .buttonStyle(TileButtonStyle(selected: selected))
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -25,7 +27,7 @@ struct FormatCard: View {
 struct FormatChooserSheet: View {
     var controller: EditorController
     @State private var selected = Preferences.defaultFormat
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 2)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {

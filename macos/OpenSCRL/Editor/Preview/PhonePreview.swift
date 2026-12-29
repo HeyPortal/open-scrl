@@ -352,8 +352,8 @@ private struct FeedScreen: View {
         let count = controller.project.slides.count
         let name = controller.document.displayName
         let account = handle(for: name)
-        // Feed posts show between 1.91:1 and 4:5; taller formats are cropped to 4:5.
-        let ratio = max(0.8, min(1.91, format.width / format.height))
+        // Feed posts show between 1.91:1 and 3:4; taller formats are cropped to 3:4.
+        let ratio = max(0.75, min(1.91, format.width / format.height))
         VStack(spacing: 0) {
             StatusBar()
             HStack {

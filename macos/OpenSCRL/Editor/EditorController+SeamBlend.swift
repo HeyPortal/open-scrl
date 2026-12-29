@@ -180,7 +180,7 @@ extension EditorController {
             }
         }
         if let old = placed.image?.seamBlend, old.targetLayerID == target.id, old.edge == edge {
-            placed.image?.seamBlend?.version = SeamBlend.refinedVersion
+            placed.image?.seamBlend?.version = SeamBlend.currentVersion
         } else {
             let shared = placed.frame.intersection(target.frame)
             let crossSize = edge.isHorizontal ? shared.width : shared.height
@@ -380,7 +380,7 @@ extension EditorController {
             }
             let apply: (inout Project) -> Void = { p in
                 for (id, result) in valid {
-                    p.updateLayer(id) { $0.image?.seamBlend?.analysis = result; $0.image?.seamBlend?.version = SeamBlend.refinedVersion }
+                    p.updateLayer(id) { $0.image?.seamBlend?.analysis = result; $0.image?.seamBlend?.version = SeamBlend.currentVersion }
                 }
             }
             if completingCreation, self.project.hasSameContent(as: startedProject), !self.document.isInGesture {

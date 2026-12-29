@@ -292,6 +292,7 @@ enum Renderer {
                     blend: blend, pixelScale: deviceScale(cg), assets: assets, targetImage: targetImage, preparedTargetImage: preparedSeamTarget) {
                 drawImageFlipped(blended, in: CGRect(origin: .zero, size: box), cg: cg)
             } else {
+                if seamTarget != nil, let blend = props.seamBlend, blend.isExposure { cg.setAlpha(blend.sanitized.exposureStandIn) }
                 drawImageFlipped(image, in: mediaRect, cg: cg)
             }
         } else if options.editor {

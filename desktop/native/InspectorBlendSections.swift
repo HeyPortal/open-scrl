@@ -19,6 +19,11 @@ struct SeamBlendSections: View {
         model.state.blendsWith.compactMap { id in model.layers.first { $0.id == id } }
     }
     private var matching: Bool { model.state.matching.contains(layer.id) }
+    /// Whether the people and objects in the photo beneath a double exposure are known.
+    private var knowsSubjects: Bool {
+        guard let analysis = blend?.analysis, let photo = layer.style, let under = target?.style else { return false }
+        return analysis.partnerSubjectPlacement(photo, under) != nil
+    }
     /// Whether the match was made for the photos as they are now.
     private var isMatched: Bool {
         guard let blend, let analysis = blend.analysis, let photo = layer.style, let under = target?.style else { return false }
@@ -27,15 +32,21 @@ struct SeamBlendSections: View {
 
     var body: some View {
         Group {
-            Section("Seam Blend") {
+            Section(blend?.isExposure == true ? "Double Exposure" : "Seam Blend") {
                 if isGroupJoin {
                     LabeledContent("Blends with", value: target?.name ?? "No join")
                 } else {
                     partner
                 }
-                if let blend { look(blend) } else { empty }
+                if let blend {
+                    kind(blend)
+                    if blend.isExposure { exposure(blend) } else { look(blend) }
+                } else { empty }
             }
-            if let blend {
+            if let blend, blend.isExposure {
+                Section("Show Top Photo") { area(blend) }
+                Section("Placement") { exposureActions }
+            } else if let blend {
                 Section("Seam Shape") { shape(blend) }
                 Section("Seam Edge") { edge(blend) }
                 Section("Photo Aware") { aware(blend) }
@@ -65,13 +76,91 @@ struct SeamBlendSections: View {
         } else {
             Button("Blend with Nearest Layer", systemImage: "square.on.square") { send("blend", [:]) }
                 .controlSize(.small)
-            caption("Blend only the join between two layers. Touching layers get a small overlap automatically.")
+            Button("Double Exposure", systemImage: "square.2.layers.3d") { send("doubleExpose", [:]) }
+                .controlSize(.small)
+            caption("Blend only the join between two layers, or expose both photos on one frame.")
         }
+    }
+
+    private func kind(_ blend: SeamBlend) -> some View {
+        ExposureSwitch(isExposure: blend.isExposure) { send("blendKind", ["layer": layer.id, "value": $0]) }
+    }
+
+    @ViewBuilder private func exposure(_ blend: SeamBlend) -> some View {
+        HStack(spacing: 4) {
+            ForEach(ExposureMode.allCases, id: \.self) { mode in
+                Button { set("exposureMode", mode.rawValue) } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: mode.systemImage).font(.body).frame(height: 18)
+                        Text(mode.title).font(.caption2).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 5)
+                    .background(blend.exposureMode == mode ? Color.accentColor.opacity(0.18) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.borderless)
+                .help(mode.summary)
+                .accessibilityLabel("\(mode.title) exposure")
+                .accessibilityAddTraits(blend.exposureMode == mode ? .isSelected : [])
+            }
+        }
+        caption(mode(blend))
+        slider("Mix", "exposureMix", blend.exposureMix, 0...1) { value in
+            abs(value - 0.5) < 0.005 ? "Even" : value > 0.5 ? "Top \(percent(value))" : "Bottom \(percent(1 - value))"
+        }
+        slider("Silhouette", "exposureContrast", blend.exposureContrast, 0...1, percent)
+            .help("Deepens the photo beneath, so the top photo gathers in its dark shapes.")
+        slider("Top Photo Color", "exposureColor", blend.exposureColor, 0...1) { $0 < 0.005 ? "B&W" : percent($0) }
+        slider("Fade Edges", "exposureFade", blend.exposureFade, 0...1, percent)
+    }
+
+    private func mode(_ blend: SeamBlend) -> String {
+        let drawn = model.layers.filter { $0.slide == layer.slide && $0.visible && $0.opacity > 0 }
+        if let above = drawn.firstIndex(where: { $0.id == layer.id }), above == 0 || drawn[above - 1].id != target?.id {
+            return "Place this photo directly above its partner in Layers to expose them together."
+        }
+        return blend.exposureMode.summary
+    }
+
+    @ViewBuilder private func area(_ blend: SeamBlend) -> some View {
+        Picker("Show In", selection: setting("exposureArea", blend.exposureArea)) {
+            ForEach(ExposureArea.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+        switch blend.exposureArea {
+        case .everywhere: caption("The photos show through each other wherever they overlap.")
+        case .subject, .background:
+            caption(matching ? "Looking for people and objects…"
+                    : !knowsSubjects ? "No people or objects were found in the photo beneath, so the top photo shows everywhere."
+                    : blend.exposureArea == .subject ? "The top photo fills the people and objects in the photo beneath."
+                    : "The top photo shows around the people and objects in the photo beneath.")
+            matchButton("Find Again")
+        }
+    }
+
+    @ViewBuilder private var exposureActions: some View {
+        HStack {
+            Button("Line Up", systemImage: "square.on.square.squareshape.controlhandles") { send("exposureLineUp", ["layer": layer.id]) }
+                .help("Give the top photo the same frame as the one beneath")
+            Button("Swap", systemImage: "arrow.up.arrow.down") { send("exposureSwap", ["layer": layer.id]) }
+                .help("Put the photo beneath on top")
+                .disabled(target?.locked ?? true)
+            Button("Remove") { send("blendWith", ["layer": layer.id, "target": ""]) }
+        }
+        .controlSize(.small)
+        caption("Select one photo to move, resize or crop it inside the exposure.")
+    }
+
+    private func matchButton(_ title: String) -> some View {
+        Button { send("blendMatch", ["layer": layer.id]) } label: {
+            if matching { Label("Matching…", systemImage: "hourglass") }
+            else { Label(title, systemImage: "wand.and.stars") }
+        }
+        .controlSize(.small)
     }
 
     @ViewBuilder private func look(_ blend: SeamBlend) -> some View {
         Picker("Blend Style", selection: setting("style", blend.style)) {
-            ForEach(SeamStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+            ForEach(SeamStyle.seams, id: \.self) { Text($0.title).tag($0) }
         }
         if !blend.isRefined {
             caption("This blend keeps its original look until you edit it.")
@@ -82,6 +171,14 @@ struct SeamBlendSections: View {
         }
         slider("Width", "width", blend.width, 1...max(2, min(1024, blend.edge.isHorizontal ? layer.width : layer.height)), pixels)
         slider("Position", "position", blend.position, 0...1, percent)
+        if blend.isRefined, blend.resolvedStyle == .soft {
+            slider("Match Light", "toneMatch", blend.toneMatch, 0...1, percent)
+            if blend.toneMatch > 0, !isMatched || blend.analysis?.regionTone.isEmpty != false {
+                caption("Choose Update Match to measure the light in both photos.")
+            } else {
+                caption("Brings this photo’s light and color toward its partner’s near the seam.")
+            }
+        }
     }
 
     @ViewBuilder private func shape(_ blend: SeamBlend) -> some View {
@@ -134,6 +231,9 @@ struct SeamBlendSections: View {
             ForEach(SeamEdgeStyle.allCases, id: \.self) { Text($0.title).tag($0) }
         }
         caption(edgeDescription(blend.edgeStyle))
+        if blend.isRefined, blend.version < SeamBlend.currentVersion, [.brush, .glow].contains(blend.edgeStyle) {
+            caption("This blend keeps its earlier \(blend.edgeStyle.title) until you edit it.")
+        }
         if blend.edgeStyle.isTextured {
             slider("Roughness", "roughness", blend.roughness, 0...2, percent)
             slider("Texture Size", "textureScale", blend.textureScale, 0.25...4) {
@@ -167,16 +267,13 @@ struct SeamBlendSections: View {
 
     @ViewBuilder private func match(_ blend: SeamBlend) -> some View {
         HStack {
-            Button { send("blendMatch", ["layer": layer.id]) } label: {
-                if matching { Label("Matching…", systemImage: "hourglass") }
-                else { Label("Update Match", systemImage: "wand.and.stars") }
-            }
+            matchButton("Update Match")
             Button("Remove") { send("blendWith", ["layer": layer.id, "target": ""]) }
         }
         .controlSize(.small)
         if let target {
             caption(!isMatched ? "Update Match after moving, resizing, or cropping either layer."
-                    : blend.resolvedStyle == .soft && blend.isRefined ? "Match is current. Soft blending preserves each photo's colors."
+                    : blend.resolvedStyle == .soft && blend.isRefined ? "Match is current. The seam runs through calm parts of both photos."
                     : "Match is current. Shared detail and colors follow the seam.")
             let drawn = model.layers.filter { $0.slide == layer.slide && $0.visible && $0.opacity > 0 }
             if let above = drawn.firstIndex(where: { $0.id == layer.id }), above == 0 || drawn[above - 1].id != target.id {
@@ -215,9 +312,10 @@ struct SeamBlendSections: View {
         switch style {
         case .clean: "A smooth, even transition."
         case .organic: "Drifts like mist across the seam."
-        case .brush: "Streaks across the seam like a dry brush."
+        case .brush: "Paints one photo over the other with a dry, bristly brush."
         case .grain: "Dissolves the photos into each other in fine, scattered specks."
         case .glow: "Adds a soft light along the seam."
+        case .leak: "Lets warm light in along the seam, like film that was opened early."
         }
     }
 
@@ -243,6 +341,35 @@ struct SeamBlendSections: View {
     private func slider(_ title: String, _ key: String, _ value: Double, _ range: ClosedRange<Double>, step: Double? = nil,
                         _ display: @escaping (Double) -> String) -> some View {
         StudioSlider(title: title, value: value, range: range, step: step, display: display, onChange: { set(key, $0) })
+    }
+}
+
+/// Chooses between joining photos at a seam and exposing them over each other.
+private struct ExposureSwitch: View {
+    /// Nil when the joins of a group differ.
+    var isExposure: Bool?
+    var choose: (String) -> Void
+
+    var body: some View {
+        Picker("Join", selection: Binding(get: { isExposure.map { $0 ? "doubleExposure" : "seam" } ?? "" }, set: { choose($0) })) {
+            Text("Seam").tag("seam")
+            Text("Double Exposure").tag("doubleExposure")
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .accessibilityLabel("Join")
+    }
+}
+
+extension ExposureMode {
+    var summary: String {
+        switch self {
+        case .film: "Adds the light of both photos, like two shots on one frame of film."
+        case .screen: "Brightens both, so light areas of each glow through the other."
+        case .lighten: "Keeps the lighter photo at every point, for crisp shapes on dark backgrounds."
+        case .multiply: "Darkens both, like two slides stacked on a light table."
+        case .overlay: "Adds contrast, with deep shadows and bright light areas."
+        }
     }
 }
 
@@ -313,10 +440,21 @@ struct BlendGroupSections: View {
             .disabled(matching || locked)
         }
         Section("Group Look") {
-            look("All Join Styles", "style", shared(\.style.rawValue), SeamStyle.allCases.map { ($0.rawValue, $0.title) })
-            look("All Edge Styles", "edgeStyle", shared(\.edgeStyle.rawValue), SeamEdgeStyle.allCases.map { ($0.rawValue, $0.title) })
-            look("All Shapes", "shape", shared { blend in SeamShapePreset.allCases.first { $0.matches(blend) }?.rawValue ?? "" },
-                 mixed: "Custom", SeamShapePreset.allCases.map { ($0.rawValue, $0.title) })
+            let exposures = blends.filter(\.isExposure).count
+            if joins.count > 1, !blends.isEmpty {
+                ExposureSwitch(isExposure: exposures == 0 ? false : exposures == blends.count ? true : nil) {
+                    send("blendKind", ["layers": members.map(\.id), "value": $0])
+                }
+            }
+            if exposures == 0 {
+                look("All Join Styles", "style", shared(\.style.rawValue), SeamStyle.seams.map { ($0.rawValue, $0.title) })
+                look("All Edge Styles", "edgeStyle", shared(\.edgeStyle.rawValue), SeamEdgeStyle.allCases.map { ($0.rawValue, $0.title) })
+                look("All Shapes", "shape", shared { blend in SeamShapePreset.allCases.first { $0.matches(blend) }?.rawValue ?? "" },
+                     mixed: "Custom", SeamShapePreset.allCases.map { ($0.rawValue, $0.title) })
+            } else if exposures == blends.count {
+                look("All Exposures", "exposureMode", shared(\.exposureMode.rawValue), ExposureMode.allCases.map { ($0.rawValue, $0.title) })
+                look("Show Top Photos In", "exposureArea", shared(\.exposureArea.rawValue), ExposureArea.allCases.map { ($0.rawValue, $0.title) })
+            }
             Button(matching ? "Matching All Joins…" : "Update All Matches", systemImage: "wand.and.stars") {
                 send("blendMatch", ["layers": members.map(\.id)])
             }

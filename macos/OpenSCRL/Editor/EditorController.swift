@@ -149,7 +149,7 @@ final class EditorController {
                     let partnerChanged = previous.layer(old.targetLayerID).map(SeamSource.init)
                         != next.layer(blend.targetLayerID).map(SeamSource.init)
                     if !old.isRefined && (old != blend || SeamSource(oldLayer) != SeamSource(layer) || partnerChanged) {
-                        next.slides[slide].layers[index].image?.seamBlend?.version = SeamBlend.refinedVersion
+                        next.slides[slide].layers[index].image?.seamBlend?.version = SeamBlend.currentVersion
                     }
                     if layer.groupKind == .blend, let group = layer.groupID,
                        old.edge == blend.edge, old.targetLayerID == blend.targetLayerID,

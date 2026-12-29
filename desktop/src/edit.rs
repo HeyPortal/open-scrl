@@ -2325,7 +2325,7 @@ mod tests {
 
         // Creating and separating blends preserves trim.
         let pair = vec![id_v.clone(), id_p.clone()];
-        assert!(blends::create(&mut deck, &pair, None, None).is_some());
+        assert!(blends::create(&mut deck, &pair, None, None, blends::Join::Seam).is_some());
         assert_eq!(
             deck.layers.iter().find(|l| l.id == id_v).unwrap().trim(),
             Some(cut)

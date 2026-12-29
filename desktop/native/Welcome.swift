@@ -49,7 +49,7 @@ private struct WelcomeView: View {
     @State private var format = Preferences.defaultFormat
     @State private var recents: [RecentProject] = []
     @State private var query = ""
-    private let formatColumns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
+    private let formatColumns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 2)
 
     var body: some View {
         HStack(spacing: 0) {
@@ -77,7 +77,7 @@ private struct WelcomeView: View {
             .padding(.bottom, 28)
 
             Text("New Project").font(.headline).padding(.bottom, 10)
-            LazyVGrid(columns: formatColumns, spacing: 8) {
+            LazyVGrid(columns: formatColumns, spacing: 6) {
                 ForEach(CanvasFormat.presets) { preset in
                     FormatCard(format: preset, selected: preset == format) { format = preset }
                         .simultaneousGesture(TapGesture(count: 2).onEnded { create(preset) })
@@ -210,14 +210,16 @@ private struct FormatCard: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 8) {
-                FormatGlyph(format: format, maxSize: CGSize(width: 30, height: 38), selected: selected)
-                VStack(spacing: 1) {
-                    Text(format.name).font(.callout.weight(.medium)).lineLimit(1).minimumScaleFactor(0.85)
+            HStack(spacing: 8) {
+                FormatGlyph(format: format, maxSize: CGSize(width: 24, height: 28), selected: selected)
+                    .frame(width: 24, height: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(format.name).font(.callout.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
                     Text("\(Int(format.width))×\(Int(format.height))").font(.caption2).monospacedDigit().foregroundStyle(.secondary)
                 }
+                Spacer(minLength: 0)
             }
-            .padding(.vertical, 6)
+            .padding(.horizontal, 2)
         }
         .buttonStyle(FormatCardStyle(selected: selected))
         .accessibilityAddTraits(selected ? .isSelected : [])

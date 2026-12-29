@@ -5,7 +5,7 @@ import { FORMATS } from '@/lib/format';
 import { fitBox } from '../../home/projectDisplay';
 
 /** Tiles are narrow, so drop the network prefix on screen. The stored name still goes to assistive tech and the document. */
-const SHORT_NAMES: Record<string, string> = { 'IG Portrait': 'Portrait', 'IG Square': 'Square', 'IG Story / Reels': 'Story / Reel', 'IG Landscape': 'Landscape' };
+const SHORT_NAMES: Record<string, string> = { 'IG Portrait': 'Portrait', 'IG Square': 'Square', 'IG Story / Reels': 'Story / Reel', 'IG Landscape': 'Landscape', 'IG Portrait 3:4': 'Portrait 3:4', 'IG Landscape 4:3': 'Landscape 4:3', 'IG Landscape 3:2': 'Landscape 3:2', 'IG Landscape 16:9': 'Landscape 16:9' };
 
 interface NewCarouselCardProps {
   /** Returning visitors get the name and a short Create button on one row; the first visit gets the full-width button. */

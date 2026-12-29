@@ -39,7 +39,7 @@
 .home-desktop .home-section-title { font-size: 19px; }
 
 /* New carousel ----------------------------------------------------------------------------------- */
-.home-desktop .home-formats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.home-desktop .home-formats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
 .home-desktop .home-format { padding: 6px 8px 16px; border-radius: 16px; background: rgb(var(--c-bg-panel) / .45); }
 .home-desktop .home-format:hover { background: rgb(var(--c-bg-panel) / .9); }
 .home-desktop .home-format[aria-checked='true'] { background: rgb(var(--c-bg-panel)); }
@@ -155,7 +155,6 @@
 }
 @media (max-width: 900px) {
   .home-header-inner, .home-main { padding-left: 24px; padding-right: 24px; }
-  .home-desktop .home-formats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .home-note { display: none; }
   .home-toolbar-controls { flex-wrap: wrap; }
   .home-search { flex: 1; min-width: 140px; }

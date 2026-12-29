@@ -6,6 +6,8 @@ import Foundation
 struct SeamRegions {
     var gain: [SIMD3<Double>]
     var bias: [SIMD3<Double>]
+    /// How much each region has to be exposed up or down to meet the partner, for soft blends.
+    var tone: [SIMD3<Double>]
     /// Translations in analysis pixels.
     var shift: [SIMD2<Double>]
     var path: [Double]
@@ -57,26 +59,30 @@ struct SeamRegions {
         let fallbackGain = SIMD3(globalGain[0], globalGain[1], globalGain[2])
         let fallbackBias = SIMD3(globalBias[0], globalBias[1], globalBias[2])
         let sigma = max(1, Double(rows) / 12)
-        var gain = [SIMD3<Double>](), bias = [SIMD3<Double>]()
+        var gain = [SIMD3<Double>](), bias = [SIMD3<Double>](), tone = [SIMD3<Double>]()
         for center in centers {
             var n = 0.0, sa = SIMD3<Double>.zero, sb = sa, saa = sa, sbb = sa
             for row in 0..<rows where sums[row].n > 0 {
                 let w = exp(-0.5 * pow((Double(row) - center) / sigma, 2))
                 n += w * sums[row].n; sa += w * sums[row].a; sb += w * sums[row].b; saa += w * sums[row].aa; sbb += w * sums[row].bb
             }
-            guard n >= 12 else { gain.append(fallbackGain); bias.append(fallbackBias); continue }
+            guard n >= 12 else { gain.append(fallbackGain); bias.append(fallbackBias); tone.append(.one); continue }
             let ma = sa / n, mb = sb / n
             let va = pointwiseMax(saa / n - ma * ma, .zero), vb = pointwiseMax(sbb / n - mb * mb, .zero)
-            var g = SIMD3<Double>.zero, o = SIMD3<Double>.zero
+            var g = SIMD3<Double>.zero, o = SIMD3<Double>.zero, t = SIMD3<Double>.one
             for c in 0..<3 {
                 // The floor keeps flat regions (sky) from inventing contrast; their offset
                 // carries the exposure and white-balance difference instead.
                 g[c] = clamp(sqrt((vb[c] + 4e-4) / (va[c] + 4e-4)), 0.5, 2)
                 o[c] = clamp(mb[c] - ma[c] * g[c], -0.5, 0.5)
+                // The curve toneCurve draws with this moves one average onto the other and
+                // keeps black black and white white, so different scenes don't turn hazy.
+                let from = clamp(ma[c], 0.01, 0.97), to = clamp(mb[c], 0.01, 0.97)
+                t[c] = clamp(to * (1 - from) / (from * (1 - to)), 0.125, 8)
             }
-            gain.append(g); bias.append(o)
+            gain.append(g); bias.append(o); tone.append(t)
         }
-        gain = smoothed(gain, sigma: 1.5); bias = smoothed(bias, sigma: 1.5)
+        gain = smoothed(gain, sigma: 1.5); bias = smoothed(bias, sigma: 1.5); tone = smoothed(tone, sigma: 1.5)
 
         let lumaA = luma(a), lumaB = luma(b)
         var shift = regionShifts(grid, centers: centers, lumaA: lumaA, lumaB: lumaB, global: globalShift)
@@ -174,7 +180,7 @@ struct SeamRegions {
         let sameScene = correlation > 0.15 && Double(plausible) >= Double(count) * 0.6
         // Different photos have no detail to align; local shifts there are coincidences.
         if !sameScene { shift = [SIMD2<Double>](repeating: globalShift, count: count) }
-        return SeamRegions(gain: gain, bias: bias, shift: shift, path: path, softPath: softPath, sameScene: sameScene,
+        return SeamRegions(gain: gain, bias: bias, tone: tone, shift: shift, path: path, softPath: softPath, sameScene: sameScene,
                            widthProfile: widthProfile)
     }
 

@@ -32,11 +32,11 @@ test.describe('desktop home', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Recent projects' })).toBeVisible();
 
     const formats = page.getByRole('radiogroup', { name: 'Canvas format' });
-    await expect(formats.getByRole('radio')).toHaveCount(6);
-    await expect(formats.getByRole('radio', { name: /IG Portrait/ })).toHaveAttribute('aria-checked', 'true');
+    await expect(formats.getByRole('radio')).toHaveCount(10);
+    await expect(formats.getByRole('radio', { name: /IG Portrait(?! 3:4)/ })).toHaveAttribute('aria-checked', 'true');
     await formats.getByRole('radio', { name: /IG Square/ }).click();
     await expect(formats.getByRole('radio', { name: /IG Square/ })).toHaveAttribute('aria-checked', 'true');
-    await expect(formats.getByRole('radio', { name: /IG Portrait/ })).toHaveAttribute('aria-checked', 'false');
+    await expect(formats.getByRole('radio', { name: /IG Portrait(?! 3:4)/ })).toHaveAttribute('aria-checked', 'false');
 
     await page.getByLabel('Project name').fill('New project test');
     await page.getByRole('button', { name: 'Create carousel', exact: true }).click();
@@ -48,7 +48,7 @@ test.describe('desktop home', () => {
   test('format cards move with the arrow keys', async ({ page }) => {
     await page.goto('/');
     const formats = page.getByRole('radiogroup', { name: 'Canvas format' });
-    await formats.getByRole('radio', { name: /IG Portrait/ }).focus();
+    await formats.getByRole('radio', { name: /IG Portrait(?! 3:4)/ }).focus();
     await page.keyboard.press('ArrowRight');
     await expect(formats.getByRole('radio', { name: /IG Square/ })).toHaveAttribute('aria-checked', 'true');
     await expect(formats.getByRole('radio', { name: /IG Square/ })).toBeFocused();

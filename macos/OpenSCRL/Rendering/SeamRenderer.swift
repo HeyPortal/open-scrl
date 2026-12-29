@@ -191,6 +191,8 @@ enum SeamRenderer {
                                   blend: blend, pixelScale: pixelScale, assets: assets, targetImage: targetImage, preparedTargetImage: preparedTargetImage) {
             return result
         }
+        // Without Metal, a double exposure is drawn translucent instead (`Renderer.drawImage`).
+        guard !blend.isExposure else { return nil }
         return imageCPU(image, asset: asset, foreground: foreground, target: target,
                         blend: blend, pixelScale: pixelScale, assets: assets, targetImage: targetImage)
     }
@@ -315,6 +317,7 @@ enum SeamRenderer {
                                           subjects: subjectCost) {
             result.regionGain = regions.gain.flatMap { [$0.x, $0.y, $0.z] }
             result.regionBias = regions.bias.flatMap { [$0.x, $0.y, $0.z] }
+            result.regionTone = regions.tone.flatMap { [$0.x, $0.y, $0.z] }
             result.regionShift = regions.shift.flatMap { [$0.x / scale, $0.y / scale] }
             result.path = regions.path
             result.softPath = regions.softPath

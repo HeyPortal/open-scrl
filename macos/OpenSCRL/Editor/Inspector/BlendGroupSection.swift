@@ -59,11 +59,11 @@ struct BlendGroupSection: View {
         }
         Section("Group Look") {
             Picker("All Join Styles", selection: Binding(get: {
-                let values = Set(members.compactMap { $0.image?.seamBlend?.style.rawValue })
+                let values = Set(members.compactMap { $0.image?.seamBlend?.style }.map { $0 == .doubleExposure ? "" : $0.rawValue })
                 return values.count == 1 ? values.first! : ""
             }, set: { if let value = SeamStyle(rawValue: $0) { controller.updateBlendGroup(\.style, value: value) } })) {
                 Text("Mixed").tag("")
-                ForEach(SeamStyle.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+                ForEach(SeamStyle.seams, id: \.self) { Text($0.title).tag($0.rawValue) }
             }
             Picker("All Edge Styles", selection: Binding(get: {
                 let values = Set(members.compactMap { $0.image?.seamBlend?.edgeStyle.rawValue })
