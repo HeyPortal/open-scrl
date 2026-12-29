@@ -107,7 +107,7 @@ function FeedScreen({ screenWidth, index, onIndex }: { screenWidth: number; inde
   const format = useEditor((s) => s.doc.format);
   const name = useEditor((s) => s.doc.name);
   const count = useEditor((s) => s.doc.slideOrder.length);
-  // Feed posts display between 1.91:1 and 4:5; taller formats are cropped to 4:5.
+  // Feed posts display between 1.91:1 and 3:4; taller formats are cropped to 3:4.
   const ratio = feedAspectRatio(format);
   const mediaHeight = screenWidth / ratio;
   const handle = handleFor(name);
@@ -127,7 +127,7 @@ function FeedScreen({ screenWidth, index, onIndex }: { screenWidth: number; inde
         </div>
         <Carousel width={screenWidth} height={mediaHeight} index={index} onIndex={onIndex}>
           {(slide, w, h) => {
-            // Cover-fit the slide in the feed frame (only taller-than-4:5 formats lose anything).
+            // Cover-fit the slide in the feed frame (only taller-than-3:4 formats lose anything).
             const scale = Math.max(w / format.width, h / format.height);
             return <SlidePreviewCanvas scene={slide.scene} format={format} width={format.width * scale} height={format.height * scale} checkerboard />;
           }}
