@@ -203,7 +203,7 @@ pub(crate) fn merge_into_library(deck: &mut Deck, found: Vec<Media>) -> Vec<Stri
     ids
 }
 
-fn parse_paths(v: &Value) -> Vec<PathBuf> {
+pub(crate) fn parse_paths(v: &Value) -> Vec<PathBuf> {
     v.as_array()
         .into_iter()
         .flatten()
@@ -315,17 +315,14 @@ impl Studio {
         cx.notify();
     }
 
+    /// Adds files to the library and leaves the slides alone.
     pub(crate) fn import_library_only(
         &mut self,
-        c: &Value,
+        paths: Vec<PathBuf>,
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy {
-            return;
-        }
-        let paths = parse_paths(&c["paths"]);
-        if paths.is_empty() {
+        if self.busy || paths.is_empty() {
             return;
         }
         self.busy = true;

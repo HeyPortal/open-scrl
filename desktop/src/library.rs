@@ -1,12 +1,10 @@
 //! The media library in the sidebar: removing items, and placing them in ways a click doesn't.
 //! What's shown follows `MediaPanel.swift`, and the edits follow `EditorController`.
 use crate::{
-    Studio,
-    drop::{merge_into_library, probe_media_files},
-    edit,
+    Studio, edit,
     scene::{Deck, Kind, Layer, Media, Origin},
 };
-use gpui::{AppContext as _, Context, Window};
+use gpui::{Context, Window};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -87,34 +85,6 @@ fn remove_unused_copies(deck: &mut Deck) -> usize {
     ids.len()
 }
 
-/// How many slides a photo fills to keep its proportions. Only panoramas at least 2.4 slides wide
-/// take more than one; ordinary landscape photos are cropped.
-fn span_of(m: &Media, deck: &Deck) -> usize {
-    let slides = (m.size[0] / m.size[1].max(1.)) / (deck.w as f32 / deck.h as f32);
-    if slides >= 2.4 {
-        slides.round().min(20.) as usize
-    } else {
-        1
-    }
-}
-
-/// Gives each item slides of its own, edge to edge, in a project that's still blank. Returns how
-/// many fit.
-fn fill_slides(deck: &mut Deck, ids: &[String]) -> usize {
-    let mut start = 0;
-    for (n, id) in ids.iter().enumerate() {
-        let Some(media) = deck.media.iter().find(|m| m.id == *id) else {
-            continue;
-        };
-        let span = span_of(media, deck);
-        if spread(deck, id, start, span).is_none() {
-            return n;
-        }
-        start += span;
-    }
-    ids.len()
-}
-
 /// Adds a photo that fills `span` slides from `start`, with more slides if there aren't enough.
 fn spread(deck: &mut Deck, id: &str, start: usize, span: usize) -> Option<String> {
     let media = deck.media.iter().find(|m| m.id == id)?.clone();
@@ -148,56 +118,6 @@ fn spread(deck: &mut Deck, id: &str, start: usize, span: usize) -> Option<String
 }
 
 impl Studio {
-    /// Starts a carousel from photos and videos opened with the app, one to a slide.
-    pub(crate) fn import_as_slides(
-        &mut self,
-        paths: Vec<PathBuf>,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.busy || paths.is_empty() {
-            return;
-        }
-        self.busy = true;
-        self.say("Importing…");
-        let job = cx.background_spawn(async move { probe_media_files(paths) });
-        cx.spawn_in(window, async move |this, cx| {
-            let (unread, found) = job.await;
-            this.update_in(cx, |s, _, cx| {
-                s.busy = false;
-                s.dirty = true;
-                cx.notify();
-                if found.is_empty() {
-                    return s.say("Couldn’t import those files.");
-                }
-                s.settle(cx);
-                let before = s.deck.clone();
-                let ids = merge_into_library(&mut s.deck, found);
-                let placed = fill_slides(&mut s.deck, &ids);
-                s.remember(before);
-                s.go(0);
-                s.fit();
-                let count =
-                    |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
-                let mut said = format!(
-                    "Created {} from {}",
-                    count(s.deck.slides.len(), "slide"),
-                    count(placed, "item")
-                );
-                if placed < ids.len() {
-                    said += &format!(" · projects have up to {MOST_SLIDES} slides");
-                }
-                if unread > 0 {
-                    said += &format!(" · {unread} couldn’t be read");
-                }
-                s.say(said);
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
     /// Runs one of the library's commands. False if it isn't one.
     pub(crate) fn library_command(
         &mut self,
@@ -284,7 +204,6 @@ impl Studio {
 mod tests {
     use super::*;
     use crate::grids;
-    use crate::scene::Format;
 
     fn item(id: &str, origin: Origin) -> Media {
         Media {
@@ -363,51 +282,5 @@ mod tests {
             (Some("a"), Some(f64::from(4. * w)))
         );
         assert!(spread(&mut d, "a", 0, 101).is_none());
-    }
-
-    #[test]
-    fn opened_files_get_a_slide_each_and_panoramas_more() {
-        let mut d = Deck::blank(Format {
-            name: "IG Portrait".into(),
-            w: 1080,
-            h: 1350,
-        });
-        let sized = |id: &str, size, mime: &str| Media {
-            size,
-            video: mime != "image/jpeg",
-            path: format!("/media/{id}.{}", &mime[6..]).into(),
-            mime: mime.into(),
-            ..item(id, Origin::default())
-        };
-        d.media = Arc::new(vec![
-            sized("photo", [3000., 2000.], "image/jpeg"),
-            sized("wide", [4000., 1250.], "image/jpeg"),
-            sized("clip", [1080., 1920.], "video/mp4"),
-            sized("gif", [400., 400.], "image/gif"),
-        ]);
-        let ids: Vec<String> = d.media.iter().map(|m| m.id.clone()).collect();
-        assert_eq!(fill_slides(&mut d, &ids), 4);
-        assert_eq!(d.slides.len(), 7);
-        let placed: Vec<_> = { d.layers.iter() }
-            .map(|l| (&*l.name, l.slide, l.x / 1080., l.w / 1080., l.h))
-            .collect();
-        assert_eq!(
-            placed,
-            [
-                ("Photo", 0, 0., 1., 1350.),
-                ("Panorama", 1, 1., 4., 1350.),
-                ("Video", 5, 5., 1., 1350.),
-                ("Animation", 6, 6., 1., 1350.),
-            ]
-        );
-        // The rest stay in the library once the project is full.
-        let mut full = Deck::blank(Format {
-            name: "IG Portrait".into(),
-            w: 1080,
-            h: 1350,
-        });
-        full.media = d.media.clone();
-        let many = vec!["photo".to_owned(); MOST_SLIDES + 5];
-        assert_eq!(fill_slides(&mut full, &many), MOST_SLIDES);
     }
 }

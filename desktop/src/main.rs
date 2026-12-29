@@ -955,7 +955,7 @@ impl Studio {
             "dropMedia" => self.drop_media(c),
             "dropFiles" => self.drop_files_on_canvas(c, window, cx),
             "locate" => self.locate_media(c, window, cx),
-            "importLibrary" => self.import_library_only(c, window, cx),
+            "importLibrary" => self.import_library_only(drop::parse_paths(&c["paths"]), window, cx),
             "reorderSlides" => self.reorder_slides(c),
             "reorderLayers" => self.reorder_layers(c),
             "save" => self.save(window, cx),

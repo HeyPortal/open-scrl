@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 pub enum Choice {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    /// A blank project, or a carousel made from these files.
+    /// A blank project, with these files in its library.
     New(Format, Vec<PathBuf>),
     Open(PathBuf),
 }
@@ -86,7 +86,7 @@ pub fn listen(rx: async_channel::Receiver<Choice>, cx: &mut App) {
     .detach();
 }
 
-/// Opens an editor for a project, and puts `files` on its slides.
+/// Opens an editor for a project, and adds `files` to its library.
 fn start(mut deck: Deck, files: Vec<PathBuf>, cx: &mut App) {
     native::close();
     if deck.project.is_none() {
@@ -96,7 +96,7 @@ fn start(mut deck: Deck, files: Vec<PathBuf>, cx: &mut App) {
         deck.name = free_name(&deck.name, &names);
     }
     open_editor(Some(deck), cx, |s, window, cx| {
-        s.import_as_slides(files, window, cx);
+        s.import_library_only(files, window, cx);
     });
 }
 

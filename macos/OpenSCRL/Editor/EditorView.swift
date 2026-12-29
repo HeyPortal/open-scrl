@@ -32,7 +32,7 @@ struct ProjectWindow: View {
                 if !document.pendingMedia.isEmpty {
                     let urls = document.pendingMedia
                     document.pendingMedia = []
-                    Task { await controller.importAsSlides(urls) }
+                    controller.importMedia(urls)
                 }
             }
     }
