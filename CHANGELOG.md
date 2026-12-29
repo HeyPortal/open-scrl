@@ -4,6 +4,39 @@ Every release of Open-SCRL for Mac, newest first. Each version is published on t
 [Releases page](https://github.com/HeyPortal/open-scrl/releases) with its disk image,
 checksums, and a copy of this changelog.
 
+## 0.8.0 — 2026-12-29 (build 12)
+
+Show two photos through each other with Double Exposure, blend with better light and color, start from four more Instagram sizes, and type without doubled letters.
+
+### Typing
+
+- Each key now types once. In 0.7.0, letters, Backspace, arrow keys, and paste could all happen twice in text boxes, the inspector's fields, and the command palette. Check text you wrote in 0.7.0 for doubled letters.
+
+### Double Exposure
+
+- Select two photos or videos and choose **Arrange ▸ Double Exposure** (**⌥⌘B**) to show them through each other. **Film**, **Screen**, **Lighten**, **Multiply**, and **Overlay** each combine them differently.
+- **Mix** favors one photo, **Silhouette** gathers the top one in the dark shapes of the one beneath, **Top Photo Color** goes down to black and white, and **Fade Edges** softens the edges.
+- **Show Top Photo** can keep the top photo inside the people and objects in the photo beneath, or only around them.
+- Switch any join between **Seam** and **Double Exposure** in the inspector. Exposures with a video play on the canvas and export as MP4.
+
+### Blends
+
+- **Match Light** brings the light and color of two photos together near the seam, without lifting blacks or dimming whites.
+- A new **Light Leak** edge adds warm light along the seam, and **Brush** and **Glow** are redrawn.
+- Blends you've already made look the same until you change one of their settings.
+
+### Sizes and importing
+
+- New canvas sizes for Instagram: **3:4** (1080 × 1440), **4:3** (1080 × 810), **3:2** (1080 × 720), and **16:9** (1080 × 608). The phone preview shows 3:4 posts in full.
+- Photos and videos opened from the Dock or with Finder's **Open With** go to the Media sidebar instead of each making a slide.
+
+### Before you update
+
+- Earlier versions of Open-SCRL draw a double exposure as an ordinary blend.
+- Post 3:4 slides from the Instagram app. Scheduling tools may only accept shapes up to 4:5.
+
+[Changes since 0.7.0](https://github.com/HeyPortal/open-scrl/compare/macos-v0.7.0...macos-v0.8.0)
+
 ## 0.7.0 — 2026-12-22 (build 11)
 
 Open-SCRL for Mac is rebuilt on a new, much faster canvas. It saves as you go, opens each project in its own window, trims videos, and goes further with text, shapes, and backgrounds.
