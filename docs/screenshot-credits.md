@@ -27,9 +27,10 @@ are covered by the project's [MIT license](../LICENSE).
 
 ## How they were made
 
-All were captured from the running apps on 2026-12-22.
+All were captured from the running apps on 2026-12-22, except the Mac welcome window (2026-12-29).
 
-- `images/mac-*.webp`: the Mac app 0.7.0 on macOS 27, in a 1440 × 920 window.
+- `images/mac-*.webp`: the Mac app 0.7.0 on macOS 27, in a 1440 × 920 window. The welcome window is
+  from 0.8.0.
 - `images/web-editor.webp`, `web-grids.webp`, `web-home.webp`, `web-preview.webp` (cropped to
   the phone) and `web-export.webp`: Chromium at 1440 × 900.
 - `images/mobile-home.webp`, `mobile-editor.webp`, `mobile-grid.webp` and `mobile-export.webp`:

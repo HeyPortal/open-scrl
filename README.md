@@ -24,7 +24,7 @@ web app for everything else, phones included. It's early, so expect rough edges.
 
 | | |
 | --- | --- |
-| **Mac** | [Download Open-SCRL for Mac](https://github.com/HeyPortal/open-scrl/releases/tag/macos-v0.7.0). Needs macOS 27 and Apple silicon. |
+| **Mac** | [Download Open-SCRL for Mac](https://github.com/HeyPortal/open-scrl/releases/tag/macos-v0.8.0). Needs macOS 27 and Apple silicon. |
 | **Web and phones** | [Open the web app](https://heyportal.github.io/open-scrl/). Nothing to install, and it works offline after the first visit. |
 
 ![Seven slides exported from the sample project.](docs/images/export-strip.webp)
@@ -41,15 +41,15 @@ web app for everything else, phones included. It's early, so expect rough edges.
 
 ## Mac app
 
-Version 0.7 is a new app. The canvas is rebuilt in Rust on [GPUI](https://www.gpui.rs/),
-under the same Liquid Glass panels, and it opens the projects you already have.
+The canvas is built in Rust on [GPUI](https://www.gpui.rs/), under Liquid Glass panels. It
+opens the projects you already have.
 
 - **A faster canvas.** On a 20-slide test project, resizing a photo runs at 120 frames a second
   instead of about 60, and moving one takes about a sixth of the processor time.
 - **It saves as you go.** Every project has its own window, **File ▸ Revert To…** goes back
   to an earlier version, and unsaved work comes back after a crash.
 - **Blend Photos** joins pictures across slides, matching their light and color and keeping
-  people whole.
+  people whole. **Double Exposure** shows two photos or videos through each other.
 - **At home on a Mac.** Import from Photos, share with AirDrop, and export
   [HDR](docs/mac.md#adaptive-hdr-still-export) JPEG and HEIC.
 
@@ -104,9 +104,9 @@ supports it. [Mobile controls and limitations](docs/mobile.md).
 
 ## What's new
 
-**[Open-SCRL for Mac 0.7.0](https://github.com/HeyPortal/open-scrl/releases/tag/macos-v0.7.0)**
-is the rebuilt app described above, with better text boxes, more in the Shapes and Background
-panels, and video trimming. Every Mac release is in the [changelog](./CHANGELOG.md).
+**[Open-SCRL for Mac 0.8.0](https://github.com/HeyPortal/open-scrl/releases/tag/macos-v0.8.0)**
+adds Double Exposure, better blends, and 3:4, 4:3, 3:2, and 16:9 canvas sizes, and fixes keys
+typing twice. Every Mac release is in the [changelog](./CHANGELOG.md).
 
 **[Open-SCRL 2.2 for Web](https://github.com/HeyPortal/open-scrl/releases/tag/web-v2.2.0)**
 trims videos and overhauls the phone editor: a full-screen export page, an edge-to-edge
