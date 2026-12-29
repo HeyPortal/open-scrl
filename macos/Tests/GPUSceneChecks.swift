@@ -177,6 +177,46 @@ struct GPUSceneChecks {
                 }
             }
         }
+        func exposure(_ mode: ExposureMode, mix: Double, area: ExposureArea = .everywhere, fade: Double = 0, x: Double = 0) -> Project {
+            var exposed = project
+            let under = layer("red", x: 0, y: 0)
+            var over = layer("blue", x: 0, y: 0)
+            // The left half of the photo beneath is a person or object.
+            let found = SeamAnalysis(foreground: SeamSource(over), background: SeamSource(under), edge: .left, subjectWidth: 8, subjectHeight: 1,
+                                     partnerSubjects: Data([255, 255, 255, 255, 0, 0, 0, 0]))
+            over.x = x
+            over.image?.seamBlend = SeamBlend(targetLayerID: under.id, analysis: found, style: .doubleExposure, exposureMode: mode,
+                                              exposureMix: mix, exposureFade: fade, exposureArea: area)
+            exposed.slides[0].layers = [under, over]
+            return exposed
+        }
+        for mode in ExposureMode.allCases {
+            let bottom = gpu(exposure(mode, mix: 0), images).sample(32, 32), top = gpu(exposure(mode, mix: 1), images).sample(32, 32)
+            expect(bottom.x > 250 && bottom.z < 5, "\(mode) with no top photo shows the one beneath")
+            expect(top.x < 5 && top.z > 250, "\(mode) with only the top photo shows it as it is")
+            for area in ExposureArea.allCases {
+                try compare("exposure-\(mode)-\(area)", project: exposure(mode, mix: 0.5, area: area, fade: 0.3, x: 12), images: images,
+                            scale: 2, output: output)
+            }
+        }
+        let both = gpu(exposure(.screen, mix: 0.5), images).sample(32, 32)
+        expect(both.x > 250 && both.z > 250, "Both photos show through each other")
+        let inside = gpu(exposure(.film, mix: 1, area: .subject), images), outside = gpu(exposure(.film, mix: 1, area: .background), images)
+        expect(inside.sample(16, 32).z > 250 && inside.sample(80, 32).x > 250, "The top photo can show only inside a subject")
+        expect(outside.sample(16, 32).x > 250 && outside.sample(80, 32).z > 250, "The top photo can show only around a subject")
+        let slid = gpu(exposure(.film, mix: 1, area: .subject, x: 16), images)
+        expect(slid.sample(8, 32).x > 250 && slid.sample(24, 32).z > 250 && slid.sample(80, 32).x > 250,
+               "A subject stays with its photo when the top one moves")
+        var alone = exposure(.film, mix: 1, area: .subject, x: 16)
+        alone.slides[0].layers.removeLast()
+        expect(slid.sample(104, 32) == gpu(alone, images).sample(104, 32), "Past the photo beneath there's no subject to fill")
+        expect(gpu(exposure(.film, mix: 1, x: 16), images).sample(104, 32).z > 250, "Shown everywhere, the top photo continues past the one beneath")
+        var apart = exposure(.film, mix: 0.5)
+        apart.slides[0].layers.insert(Layer(id: "between", name: "Between", x: 0, y: 0, width: 64, height: 64,
+                                            content: .shape(ShapeProperties(shape: .rect, fill: "#00ff00"))), at: 1)
+        let standIn = gpu(apart, images).sample(32, 32)
+        expect(abs(Int(standIn.y) - 128) < 4 && abs(Int(standIn.z) - 128) < 4, "Artwork between the photos leaves the top one translucent")
+        try compare("exposure-apart", project: apart, images: images, output: output)
         var stacked = project
         let intervening = Layer(id: "between", name: "Between", x: 48, y: 0, width: 48, height: 64,
                                 content: .shape(ShapeProperties(shape: .rect, fill: "#00ff00")))

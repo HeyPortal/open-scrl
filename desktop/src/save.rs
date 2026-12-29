@@ -2487,7 +2487,14 @@ mod tests {
         };
         let under = photo(None);
         let over = photo(Some(&under));
-        crate::blends::create(&mut deck, &[under, over.clone()], Some(&over), None).unwrap();
+        crate::blends::create(
+            &mut deck,
+            &[under, over.clone()],
+            Some(&over),
+            None,
+            crate::blends::Join::Seam,
+        )
+        .unwrap();
         let shapes: Vec<String> = ["rect", "ellipse"]
             .map(|kind| {
                 let shape = edit::make_shape(&deck, 0, kind, None).unwrap();

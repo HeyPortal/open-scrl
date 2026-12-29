@@ -189,7 +189,17 @@ struct SeamBlendChecks {
         for key in ["version", "style", "edgeStyle", "colorReach"] { oldJSON.removeValue(forKey: key) }
         let originalBlend = try JSONDecoder().decode(SeamBlend.self, from: JSONSerialization.data(withJSONObject: oldJSON))
         expect(originalBlend.version == 1 && !originalBlend.isRefined, "Versionless saved blends retain their original look")
+        for key in ["toneMatch", "exposureMode", "exposureMix", "exposureContrast", "exposureColor", "exposureFade", "exposureArea"] {
+            oldJSON.removeValue(forKey: key)
+        }
         oldJSON["version"] = SeamBlend.refinedVersion
+        let firstRefined = try JSONDecoder().decode(SeamBlend.self, from: JSONSerialization.data(withJSONObject: oldJSON)).sanitized
+        expect(firstRefined.version == SeamBlend.refinedVersion && firstRefined.toneMatch == 0 && !firstRefined.isExposure,
+               "Blends saved before light matching keep their version and colors")
+        var firstBrush = firstRefined, newBrush = firstRefined
+        firstBrush.edgeStyle = .brush; newBrush.edgeStyle = .brush; newBrush.version = SeamBlend.currentVersion
+        expect(SeamTexture(firstBrush, width: 40, soft: true).kind == 3 && SeamTexture(newBrush, width: 40, soft: true).kind == 5,
+               "Only new and edited blends draw the current Brush")
         oldJSON["edgeStyle"] = "torn"
         let removedEdge = try JSONDecoder().decode(SeamBlend.self, from: JSONSerialization.data(withJSONObject: oldJSON))
         expect(removedEdge.edgeStyle == .clean && removedEdge.isRefined && removedEdge.targetLayerID == "red",
@@ -201,6 +211,32 @@ struct SeamBlendChecks {
                                                              seed: 7, luminosity: 0.5, protectSubjects: true, adaptiveWidth: true)
         expect(try ProjectFile.decode(ProjectFile(project: styled).encoded()).makeProject().hasSameContent(as: styled),
                "Style overrides, glow edges, whole-photo matching, shapes, textures, photo awareness, and regional data survive project saves")
+        var double = blended
+        double.slides[0].layers[1].image?.seamBlend = SeamBlend(targetLayerID: "red", analysis: match, style: .doubleExposure, toneMatch: 0.4,
+                                                             exposureMode: .overlay, exposureMix: 0.3, exposureContrast: 0.6,
+                                                             exposureColor: 0.1, exposureFade: 0.2, exposureArea: .background)
+        expect(try ProjectFile.decode(ProjectFile(project: double).encoded()).makeProject().hasSameContent(as: double),
+               "Double exposures survive project saves")
+        do {
+            var found = match
+            found.foregroundSubjects = nil
+            (found.subjectWidth, found.subjectHeight, found.partnerSubjects) = (1, 1, Data([255]))
+            let over = double.slides[0].layers[1], beneath = double.slides[0].layers[0]
+            found.foreground = SeamSource(over); found.background = SeamSource(beneath)
+            func place(_ x: Double, _ y: Double, _ layer: Layer, _ target: Layer) -> CGPoint? {
+                found.partnerSubjectPlacement(layer, target).map { CGPoint(x: x, y: y).applying($0) }
+            }
+            let still = place(0.25, 0.75, over, beneath)!
+            expect(abs(still.x - 0.25) < 1e-9 && abs(still.y - 0.75) < 1e-9, "Subjects stay put while the photos do")
+            var dragged = over; dragged.x += dragged.width / 2; dragged.y -= dragged.height / 4
+            let shifted = place(0.25, 0.75, dragged, beneath)!
+            expect(abs(shifted.x + 0.25) < 1e-9 && abs(shifted.y - 1) < 1e-9, "Subjects stay with the photo beneath when the top one moves")
+            var under = beneath; under.x += 30; under.rotation += 40
+            var together = over; together.x += 30
+            expect(place(0.5, 0.5, together, under) != nil, "Subjects follow a rotated photo")
+            under.image?.cropScale = 2
+            expect(place(0.5, 0.5, over, under) == nil, "Cropping the photo beneath needs a new search")
+        }
         let upgradeDocument = ProjectDocument(format: project.format)
         upgradeDocument.perform("Legacy fixture", undoManager: nil) {
             $0 = project; $0.slides[0].layers[1].image?.seamBlend = originalBlend
@@ -292,7 +328,8 @@ struct SeamBlendChecks {
             for y in stride(from: 2, to: 94, by: 4) {
                 for x in stride(from: 50, to: 94, by: 4) {
                     let pixel: SIMD4<Double> = pixels.sample(Double(x), Double(y))
-                    if pixel.y > 12 || pixel.w < 250 { leaks += 1 }
+                    // The canvas is green. A light leak adds some green of its own, but always more red.
+                    if pixel.y > (style == .leak ? max(12, pixel.x) : 12) || pixel.w < 250 { leaks += 1 }
                 }
             }
             expect(leaks == 0, "\(style.title) edges with a wave never expose the canvas")

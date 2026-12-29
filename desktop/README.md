@@ -97,6 +97,10 @@ Clicking a photo that is blended with others selects the whole blend, and makes 
 
 ⌘B blends the selected photos into a group, or one photo with its nearest neighbor, moving them to overlap if they don't. On a selected blend it separates them. The inspector has the original's controls for each join and for the whole group.
 
+⌥⌘B makes a double exposure instead: a join with the style `doubleExposure`, where both photos show through each other wherever they overlap. It can turn a seam into one, and the inspector turns it back.
+
+A join's `version` is what it's drawn as. Moving a blend keeps its version, and changing a setting brings it up to date, so saved blends don't change on their own. The math both renderers share is in `../macos/OpenSCRL/Rendering/BlendMath.h`.
+
 `src/blends.rs` follows `EditorController+SeamBlend.swift`. The matching itself is the original's own code, run off the main thread by `studio_match_seams`, and it joins the undo step of the edit that asked for it. A match names the exact place of both photos, so `keep_matches` moves it along when a whole blend moves or scales.
 
 Double-click a photo to crop it: drag to move it in its frame, scroll to zoom, Return to finish. Hold Space to move around the canvas. Grids are in the sidebar, and their spacing is in the inspector's Slide tab.

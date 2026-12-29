@@ -115,8 +115,10 @@ in a photo's **Seam Blend** inspector. The photos become a **Blend Group** with 
 between each neighboring pair. Touching layers get a small overlap without changing
 their aspect ratios. **Automatic** chooses **Seamless** for shared scenes or **Soft** for
 different scenes; either style can be selected manually. Seamless aligns and color-matches
-regions along the join, while Soft blends several levels of detail and preserves each
-photo's colors. Both preserve the original media.
+regions along the join, while Soft blends several levels of detail and keeps each photo's
+colors away from the join. Its **Match Light** setting brings the photo's light and color
+toward its partner's near the seam, without lifting blacks or dimming whites. The original
+media is never changed.
 
 Click a blend to select and move or resize the whole group. Its inspector includes a photo
 strip, **Add Photo**, group style controls, and a **Photo Pair** chooser for tuning one join
@@ -132,8 +134,9 @@ Each join has its own controls:
   in the blend, to give a shape more room, then matches the join again in the same undo
   step. **Flip Shape** mirrors the tilt, curve, and taper. A Blend Group's **All Shapes**
   applies one shape to every join.
-- **Edge.** Choose **Clean**, **Organic** (drifts like mist), **Brush** (dry-brush streaks),
-  **Grain** (a fine dissolve), or **Glow**. Textured edges have **Roughness**,
+- **Edge.** Choose **Clean**, **Organic** (drifts like mist), **Brush** (dry, bristly
+  strokes), **Grain** (a fine dissolve), **Glow**, or **Light Leak** (warm light along the
+  seam, like film that was opened early). Textured edges have **Roughness**,
   **Texture Size**, and **Vary Texture**, which draws a new variation of the texture and
   wave. Textures stay attached to the photo at every zoom and export size.
 - **Photo Aware.** **Protect People and Objects** keeps subjects found by **Update Match**
@@ -149,9 +152,30 @@ New blends turn on both photo-aware options. Matching runs Vision's subject and 
 segmentation once, on each photo in its own frame, and saves small masks with the join.
 Playback and export never run Vision. Existing saved blends keep their original appearance
 until the blend settings or either photo's geometry are edited, or **Update Match** is
-used. They open with a straight seam and photo awareness off. The upgrade and edit undo
+used. Blends from 0.4 to 0.7 keep their Brush and Glow when they only move. The oldest open with a straight seam and photo awareness off. The upgrade and edit undo
 together. Keep the foreground directly above its partner in Layers for the new effects; an
 intervening visible layer uses the original feather to preserve it.
+
+### Double exposure
+
+Select two photos or videos and choose **Arrange ▸ Double Exposure** (`⌥ ⌘ B`), or switch a
+join from **Seam** to **Double Exposure** in its inspector. Photos that don't share most of
+their area are lined up in one frame first. Doing it again on a double exposure separates it.
+
+- **Film** adds the light of both photos, **Screen** brightens, **Lighten** keeps the lighter
+  photo at every point, **Multiply** darkens, and **Overlay** adds contrast.
+- **Mix** favors the top or bottom photo. **Silhouette** deepens the photo beneath, so the top
+  one gathers in its dark shapes. **Top Photo Color** goes down to black and white, and
+  **Fade Edges** softens the edges of the area they share.
+- **Show Top Photo** limits the top photo to the people and objects in the photo beneath, or to
+  everything around them. They're found when the photos are joined, and stay with their photo
+  when either one moves.
+- **Line Up** gives the top photo the frame of the one beneath, and **Swap** trades their places.
+
+Select one photo to move, resize or crop it inside the exposure. Older versions of Open-SCRL
+draw a double exposure as an ordinary blend.
+
+### Matches
 
 Moving the whole group preserves its matches; uniform group resizing also scales them.
 Choose **Update Match** after changing an individual photo's placement, crop, or mask.

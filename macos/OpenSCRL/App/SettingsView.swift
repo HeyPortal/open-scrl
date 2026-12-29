@@ -88,6 +88,7 @@ struct ShortcutsView: View {
         ]),
         ("Arrange", [
             ("Select all layers", "⌘A"), ("Group / Ungroup", "⌘G  ⇧⌘G"),
+            ("Blend / Double exposure", "⌘B  ⌥⌘B"),
             ("Add to selection", "⇧-click or ⌘-click"), ("Enter a group", "Double-click"),
             ("Bring forward / Send backward", "⌘]  ⌘["), ("Bring to front / Send to back", "⌥⌘]  ⌥⌘["),
         ]),

@@ -56,9 +56,16 @@ struct StudioToolbar: ToolbarContent {
             }
             .help("Replace this slide’s layers with a photo grid")
 
-            Button { model.send("blend") } label: { Label("Blend", systemImage: "rectangle.split.2x1") }
-                .help("Blend photos, or separate a blend (⌘B)")
-                .disabled(!canBlend)
+            Menu {
+                Button { model.send("blend") } label: { Label("Blend at the Seam", systemImage: "rectangle.split.2x1") }
+                Button { model.send("doubleExpose") } label: { Label("Double Exposure", systemImage: "square.2.layers.3d") }
+            } label: {
+                Label("Blend", systemImage: "rectangle.split.2x1")
+            } primaryAction: {
+                model.send("blend")
+            }
+            .help("Blend photos, or separate a blend (⌘B). Hold for a double exposure (⌥⌘B).")
+            .disabled(!canBlend)
 
             Button { model.send("play") } label: {
                 Label(state.playing ? "Pause" : "Play", systemImage: state.playing ? "pause.fill" : "play.fill")

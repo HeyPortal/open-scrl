@@ -1,5 +1,6 @@
 #include <metal_stdlib>
 using namespace metal;
+#include "../../macos/OpenSCRL/Rendering/BlendMath.h"
 
 // Direct Metal live compositor for plain opaque photo/video layers and refined seam blends.
 // Matches the math of macos/OpenSCRL/Rendering/SeamBlend.metal in y-down output pixel space
@@ -73,14 +74,6 @@ struct BlurParams {
     float weights[25];
 };
 
-static inline float3 srgbToLinear(float3 s) {
-    return select(pow((s + 0.055f) / 1.055f, float3(2.4f)), s / 12.92f, s <= 0.04045f);
-}
-
-static inline float3 linearToSrgb(float3 s) {
-    return select(1.055f * pow(s, float3(1.0f / 2.4f)) - 0.055f, s * 12.92f, s <= 0.0031308f);
-}
-
 static inline float smoother(float t) {
     t = clamp(t, 0.0f, 1.0f);
     return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
@@ -88,40 +81,6 @@ static inline float smoother(float t) {
 
 static inline float seamStep(float d, float width) {
     return smoothstep(0.0f, 1.0f, d / width + 0.5f);
-}
-
-static inline float seamHash(int2 p) {
-    uint h = uint(p.x) * 0x8da6b343u ^ uint(p.y) * 0xd8163841u;
-    h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
-    return float(h & 0xffffu) / 32767.5f - 1.0f;
-}
-
-static inline float seamValueNoise(float2 p) {
-    float2 i = floor(p), f = p - i;
-    float2 u = f * f * (3.0f - 2.0f * f);
-    int2 c = int2(i);
-    return mix(mix(seamHash(c), seamHash(c + int2(1, 0)), u.x),
-               mix(seamHash(c + int2(0, 1)), seamHash(c + int2(1, 1)), u.x), u.y);
-}
-
-static inline float seamFBM(float2 p) {
-    float sum = 0.0f, amplitude = 0.5f;
-    for (int i = 0; i < 4; ++i) {
-        sum += amplitude * seamValueNoise(p);
-        p = float2(p.x * 1.6f - p.y * 1.2f, p.x * 1.2f + p.y * 1.6f) + 17.0f;
-        amplitude *= 0.5f;
-    }
-    return sum / 0.9375f;
-}
-
-static inline float seamStreaks(float2 p) {
-    float sum = 0.0f, amplitude = 0.5f;
-    for (int i = 0; i < 4; ++i) {
-        sum += amplitude * seamValueNoise(p);
-        p = p * float2(2.0f, 1.3f) + 11.0f;
-        amplitude *= 0.5f;
-    }
-    return sum / 0.9375f;
 }
 
 // Looks up a movie's color in sRGB.
@@ -248,11 +207,13 @@ static inline float4 samplePrepared(
         }
     }
     if (p.prepare.z > 0.0f && colorRamp > 0.0f) {
-        float3 lin = srgbToLinear(clamp(pixel.rgb / pixel.a, 0.0f, 1.0f));
+        float3 lin = blendLinear(clamp(pixel.rgb / pixel.a, 0.0f, 1.0f));
         float3 gain = mix(profileBuf[r0].rgb, profileBuf[r1].rgb, rfrac);
         float3 bias = mix(profileBuf[regions + r0].rgb, profileBuf[regions + r1].rgb, rfrac);
-        lin = mix(lin, clamp(lin * gain + bias, 0.0f, 1.0f), colorRamp * p.prepare.z);
-        pixel.rgb = clamp(linearToSrgb(lin), 0.0f, 1.0f) * pixel.a;
+        // A soft blend changes the exposure instead.
+        float3 matched = p.seam.w > 0.5f ? toneCurve(lin, gain) : lin * gain + bias;
+        lin = mix(lin, clamp(matched, 0.0f, 1.0f), colorRamp * p.prepare.z);
+        pixel.rgb = clamp(blendEncoded(lin), 0.0f, 1.0f) * pixel.a;
     }
     return pixel;
 }
@@ -459,19 +420,7 @@ kernel void liveSeamComposite(
 
     int kind = int(p.style.x + 0.5f);
     if (kind != 0) {
-        float2 localUnits = local / p.unit;
-        float2 q = localUnits + float2(fmod(p.style.w, 97.0f) * 37.0f, fmod(p.style.w, 89.0f) * 53.0f);
-        float tex = 0.0f;
-        if (kind == 1) {
-            tex = seamFBM(q / p.style.z);
-        } else if (kind == 3) {
-            float2 bq = p.size.z > 0.5f ? float2(q.y, q.x) : q;
-            tex = seamStreaks(float2(bq.x / (p.style.z * 0.15f), bq.y / (p.style.z * 2.0f)));
-        } else if (kind == 4) {
-            float2 r = float2(q.x * 0.8f - q.y * 0.6f, q.x * 0.6f + q.y * 0.8f) / p.style.z;
-            float fine = 0.6f * seamValueNoise(r) + 0.4f * seamValueNoise(r * 2.3f + 31.0f);
-            tex = clamp(1.1f * fine + 0.35f * seamValueNoise(q / (p.style.z * 4.0f)), -1.0f, 1.0f);
-        }
+        float tex = seamTexture(kind, local / p.unit, p.style.z, p.style.w, p.size.z > 0.5f);
         d += p.style.y * tex * smoothstep(0.0f, max(reach, p.style.y), ends);
     }
 
@@ -506,6 +455,43 @@ kernel void liveSeamComposite(
     // Composite `out` over `b` (matches GPUSceneRenderer output = image.composited(over: output)).
     float4 blended = out + b * (1.0f - out.a);
     canvasTex.write(half4(blended), uint2(sx, sy));
+}
+
+struct ExposureParams {
+    // Foreground frame, media cover rect and pixel clip rect, as in LayerParams.
+    float4 frame;
+    float4 media;
+    uint4 clip;
+    // The overlap in foreground local y-down output pixels: (minX, minY, w, h).
+    float4 bounds;
+    // look: (mode, mix, partner contrast, foreground color), as in doubleExposure.
+    float4 look;
+    float fade;
+    uint isVideo;
+    float4x4 ycbcrToRGB;
+};
+
+// Draws a photo over its partner as a double exposure, as seamExposure does.
+kernel void liveExposure(
+    texture2d<half, access::read_write> dst [[texture(0)]],
+    texture2d<float> rgbaTex [[texture(1)]],
+    texture2d<float> yTex [[texture(2)]],
+    texture2d<float> cbcrTex [[texture(3)]],
+    texture3d<float> colors [[texture(14)]],
+    constant ExposureParams& p [[buffer(0)]],
+    uint2 gid [[thread_position_in_grid]]
+) {
+    uint2 at = p.clip.xy + gid;
+    if (at.x >= p.clip.z || at.y >= p.clip.w) return;
+    float2 slidePx = float2(at) + 0.5f, local = slidePx - p.frame.xy;
+    if (any(local < float2(0.0f)) || any(local >= p.frame.zw)) return;
+    float4 a = sampleMedia(slidePx, p.media, p.isVideo, p.ycbcrToRGB, rgbaTex, yTex, cbcrTex, colors)
+             * frameCoverage(local, p.frame.zw);
+    float4 b = float4(dst.read(at));
+    // The canvas holds the slide too, so how much of the partner is here comes from its frame.
+    float covered = frameCoverage(local - p.bounds.xy, p.bounds.zw);
+    float4 out = exposureOver(a, b * covered, p.look, exposureFade(local, p.bounds, p.fade));
+    dst.write(half4(out + b * (1.0f - out.a)), at);
 }
 
 // Writes 2x2 pixels of sRGB canvasTex into full-range BT.601 NV12 (matching GPUI's surface_fragment).

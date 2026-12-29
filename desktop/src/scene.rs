@@ -694,12 +694,17 @@ impl Layer {
         x + bw > left && x < left + w && y + bh > 0. && y < h
     }
     /// Whether this layer's seam blend can alter pixels outside its overlap with the partner
-    /// (glow bloom, manual offset, or a still-matching saved analysis for alignment/color match).
+    /// (glow and light leaks, manual offset, or a still-matching saved analysis for
+    /// alignment/color match). A double exposure only changes the overlap itself, unless it shows
+    /// just the subjects in its partner and hides the rest.
     fn seam_affects_outside_overlap(&self, deck_w: f32) -> bool {
         let Some(seam) = self.seam.as_deref() else {
             return false;
         };
-        if seam["edgeStyle"].as_str() == Some("glow") {
+        if seam["style"] == "doubleExposure" {
+            return seam["exposureArea"] == "subject";
+        }
+        if matches!(seam["edgeStyle"].as_str(), Some("glow" | "leak")) {
             return true;
         }
         if seam["offsetX"].as_f64().is_some_and(|v| v.abs() > 0.01)
@@ -1325,6 +1330,16 @@ impl Deck {
         let full = layers.iter().any(|l| !l.simple());
         (full || !self.slides[i].plain).then(|| self.describe(i, &layers, full))
     }
+    /// Whether other artwork sits between a double exposure's photos. Their pixels can't be mixed
+    /// then, so the renderer draws all of the upper one translucent instead.
+    fn is_translucent_exposure(&self, partner: usize, at: usize) -> bool {
+        let exposure =
+            { self.layers[at].seam.as_ref() }.is_some_and(|s| s["style"] == "doubleExposure");
+        exposure
+            && self.layers[partner + 1..at]
+                .iter()
+                .any(|l| l.visible && l.opacity > 0.)
+    }
     /// Partitions a slide into bottom-to-top paint steps so GPUI places plain photos and cached
     /// standalone layers directly, while only seam-blend groups, videos, and non-plain backgrounds
     /// use the scene compositor.
@@ -1347,7 +1362,8 @@ impl Deck {
                     .iter()
                     .position(|l| l.visible && l.id == target)
                 && (self.layers[partner].intersects_slide(i, sw, sh)
-                    || self.layers[at].seam_affects_outside_overlap(sw))
+                    || self.layers[at].seam_affects_outside_overlap(sw)
+                    || self.is_translucent_exposure(partner, at))
             {
                 show[partner] = true;
                 active_blend[at] = true;
@@ -1901,6 +1917,20 @@ mod tests {
         assert!(matches!(p1[1], Part::Photo(1)));
         assert_eq!(p1.len(), 2);
 
+        // A double exposure only changes the overlap, unless it hides all but its partner's subjects.
+        let seam = deck.layers[1].seam.clone();
+        for (area, parts) in [("everywhere", false), ("subject", true)] {
+            deck.layers[1].seam = Some(Arc::new(json!({
+                "targetLayerID": "a", "style": "doubleExposure", "exposureArea": area
+            })));
+            assert_eq!(
+                matches!(deck.plan(1)[0], Part::Group { .. }),
+                parts,
+                "{area}"
+            );
+        }
+        deck.layers[1].seam = seam;
+
         // Once the partner also reaches slide 1, slide 1 forms a blend group.
         deck.layers[0].x = 20.;
         let p1_overlap = deck.plan(1);
@@ -1939,6 +1969,27 @@ mod tests {
             json!({"offsetX": 12, "offsetY": -7, "seed": 3, "roughness": 0.6, "textureScale": 1.7}),
             json!({"analysis": true}),
             json!({"analysis": true, "colorReach": "wholePhoto", "colorMatch": 0.7, "alignment": 0.5, "adaptiveWidth": true}),
+            json!({"analysis": true, "toneMatch": 0.6}),
+        ];
+        let exposures = [
+            json!({}),
+            json!({"exposureMode": "screen", "exposureMix": 0.3, "exposureColor": 0}),
+            json!({"exposureMode": "lighten", "exposureMix": 0.7, "exposureContrast": 1}),
+            json!({"exposureMode": "multiply", "exposureFade": 0.6}),
+            json!({"exposureMode": "overlay", "exposureMix": 0.4, "exposureContrast": 0.4, "exposureColor": 0.5}),
+        ];
+        // Version 2 is the first refined look, which saved blends keep. The Brush changed since.
+        let seams: &[(i32, &str)] = &[
+            (2, "clean"),
+            (2, "organic"),
+            (2, "brush"),
+            (2, "grain"),
+            (3, "brush"),
+        ];
+        let styles: &[(&str, &[(i32, &str)])] = &[
+            ("soft", seams),
+            ("seamless", seams),
+            ("doubleExposure", &[(3, "clean")]),
         ];
         for (edge, x, y) in [
             ("top", 0, 240),
@@ -1946,10 +1997,14 @@ mod tests {
             ("left", 300, 0),
             ("right", -300, 0),
         ] {
-            for style in ["soft", "seamless"] {
-                for texture in ["clean", "organic", "brush", "grain"] {
-                    for shape in &shapes {
-                        let mut blend = json!({"version": 2, "targetLayerID": "a", "edge": edge,
+            for (style, textures) in styles {
+                for (version, texture) in *textures {
+                    for shape in if *style == "doubleExposure" {
+                        &exposures[..]
+                    } else {
+                        &shapes[..]
+                    } {
+                        let mut blend = json!({"version": version, "targetLayerID": "a", "edge": edge,
                             "style": style, "edgeStyle": texture, "width": 120, "position": 0.5});
                         for (k, v) in shape.as_object().unwrap() {
                             blend[k] = v.clone();
@@ -1964,10 +2019,11 @@ mod tests {
                                 "gain": [1.1, 0.9, 1.2], "bias": [0.01, 0., -0.01], "shiftX": 4, "shiftY": -3,
                                 "alignmentFound": true, "path": [0.4, 0.55, 0.6, 0.45], "softPath": [0.6, 0.5, 0.4],
                                 "regionGain": [1.1, 0.9, 1.2, 0.8, 1.1, 1.0], "regionBias": [0.01, 0, 0, 0, 0.02, 0],
+                                "regionTone": [1.8, 1.5, 1.2, 0.6, 0.7, 0.9],
                                 "regionShift": [4, -3, -2, 5], "widthProfile": [0.6, 1.4, 1.0]
                             });
                         }
-                        let name = format!("{edge} {style} {texture} {shape}");
+                        let name = format!("{edge} {style} {texture} v{version} {shape}");
                         change(&root, |p| {
                             p["format"] = json!({"name": "Test", "width": 600, "height": 720});
                             p["assets"] = json!([asset("a"), asset("b")]);
