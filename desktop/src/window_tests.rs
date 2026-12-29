@@ -1,8 +1,8 @@
 //! Saving, closing and quitting, in windows that draw nowhere and with a clock the tests move.
 use crate::{
     Studio, autosave, open_editor, save,
-    scene::{Deck, uid},
-    welcome::{self, Choices},
+    scene::{Deck, Format, uid},
+    welcome::{self, Choice, Choices},
 };
 use gpui::{TestAppContext, WindowHandle};
 use serde_json::{Value, json};
@@ -610,4 +610,35 @@ fn a_new_project_can_take_the_place_of_another(cx: &mut TestAppContext) {
     assert!(is_open(other, cx));
     assert_eq!(save_at(&old, cx), "Saved A");
     assert_eq!((layers(&old), state(editor, cx).0), (1, false));
+}
+
+#[gpui::test]
+fn opened_photos_wait_in_the_library(cx: &mut TestAppContext) {
+    let folder = Folder::new(cx);
+    // The last one is a panorama.
+    let photos: Vec<PathBuf> = { [(8, 8), (8, 10), (80, 10)].iter().enumerate() }
+        .map(|(n, &(w, h))| {
+            let path = folder.0.join(format!("{n}.png"));
+            image::RgbaImage::new(w, h).save(&path).unwrap();
+            path
+        })
+        .collect();
+    let format = Format {
+        name: "IG Portrait".into(),
+        w: 1080,
+        h: 1350,
+    };
+    cx.update(|cx| {
+        let choices = &cx.global::<Choices>().0;
+        choices.try_send(Choice::New(format, photos)).unwrap();
+    });
+    cx.run_until_parked();
+    let editor = cx.update(|cx| welcome::editors(cx))[0];
+    let counts = editor
+        .read_with(cx, |s, _| {
+            (s.deck.media.len(), s.deck.slides.len(), s.deck.layers.len())
+        })
+        .unwrap();
+    assert_eq!(counts, (3, 1, 0));
+    assert_eq!(state(editor, cx).1, "Added 3 items to Media");
 }

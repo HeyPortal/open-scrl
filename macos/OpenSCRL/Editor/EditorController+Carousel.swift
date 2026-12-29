@@ -1,6 +1,6 @@
 import Foundation
 
-/// Seamless-carousel helpers: photos that span several slides, and building slides from media.
+/// Seamless-carousel helpers: photos that span several slides.
 extension EditorController {
     /// How many slides a photo should span to keep its proportions (1 for ordinary photos).
     func slideSpan(for asset: MediaAsset) -> Int {
@@ -29,53 +29,5 @@ extension EditorController {
         }
         selectLayer(layer.id)
         show("Spread across slides \(start + 1)–\(start + span). Move it to choose what lands on each slide.", style: .success)
-    }
-
-    /// Imports media and gives each item its own full-bleed slide. Wide panoramas span as many
-    /// slides as their proportions need.
-    func importAsSlides(_ urls: [URL]) async {
-        isImporting = true
-        defer { isImporting = false }
-        var assets: [MediaAsset] = []
-        var added: [MediaAsset] = []
-        var failed = 0
-        for url in urls where MediaImporter.isSupported(url) {
-            do {
-                let asset = try await MediaImporter.importFile(at: url, into: document.media)
-                if let existing = (project.assets + added).first(where: { $0.hash == asset.hash }) {
-                    document.media.discard(asset.id)
-                    assets.append(existing)
-                } else {
-                    added.append(asset)
-                    assets.append(asset)
-                }
-            } catch {
-                failed += 1
-            }
-        }
-        guard !assets.isEmpty else {
-            if failed > 0 { show("Couldn’t import those files.", style: .error) }
-            return
-        }
-        var slides: [Slide] = []
-        for asset in assets {
-            let span = slideSpan(for: asset)
-            var group = (0..<span).map { _ in Slide.blank() }
-            group[0].layers = [spanningLayer(asset, span: span)]
-            slides += group
-        }
-        let insertAt = selectedSlideIndex + 1
-        perform(added.count == 1 ? "Import Media" : "Import \(max(1, added.count)) Media Files") { p in
-            p.assets += added
-            if p.slides.count == 1 && p.slides[0].layers.isEmpty {
-                slides[0].background = p.slides[0].background
-                p.slides = slides
-            } else {
-                p.slides.insert(contentsOf: slides, at: min(insertAt, p.slides.count))
-            }
-        }
-        if let first = slides.first { focusSlide(first.id) }
-        let count = slides.count
-        show("Created \(count) slide\(count == 1 ? "" : "s") from \(assets.count) item\(assets.count == 1 ? "" : "s")\(failed > 0 ? " · \(failed) couldn’t be read" : "").", style: failed > 0 ? .warning : .success)
     }
 }

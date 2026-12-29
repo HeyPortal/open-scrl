@@ -67,7 +67,7 @@ Before the first write after opening, after each **Save** and every hour, the pr
 - **Settings (⌘,)** and **Help > Keyboard Shortcuts (⌘/)** are the original's own views, in windows from `native/AppWindows.swift`. They open without a project too. The General settings go to Rust as a `preferences` command, when the editor opens and when one changes.
 - **Share Carousel:** the toolbar's Share button exports every slide to a temporary folder, then opens the system's share menu.
 - **Dragging a slide** from the filmstrip to Finder, Messages or another app gives a full-size PNG, drawn when it's dropped. Moving slides give their first frame.
-- **Opening photos and videos with the app**, from the Dock or Finder's **Open With**, starts a new carousel in the default format. Each item fills its own slide, and wide panoramas span several, as in the original.
+- **Opening photos and videos with the app**, from the Dock or Finder's **Open With**, starts a new carousel in the default format. The items go to the media library, and the carousel keeps its one blank slide.
 - **Panels:** ⌘1 to ⌘5 show the sidebar's panels, ⌥⌘L the layers list and ⌥⌘I hides the inspector.
 - Exports show their progress on the Dock icon. Ones with video that take over 10 seconds send a notification if you've switched away, using the original's `ExportActivity.swift`.
 

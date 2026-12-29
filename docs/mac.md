@@ -48,7 +48,8 @@ installed Open-SCRL, so use it while you work on the code.
 - Move, resize, and rotate with smart guides. Option-drag duplicates. Double-click text to
   type in place, or a photo to reposition its crop. Pinch or `⌘`-scroll to zoom, Space-drag
   to pan. Copy and paste layers and images, and drag photos in from Finder.
-- Drop photos or videos on the Dock icon to start a carousel with one slide per item.
+- Drop photos or videos on the Dock icon to start a carousel with them in the
+  sidebar's media library, ready to place on slides.
   Import straight from your Photos library, HEIC included.
 - Export to a folder or ZIP as PNG, JPEG, or HEIC at 1× or 2×. Slides with GIFs or videos
   render to H.264 MP4 faster than real time. **Share Carousel** sends every slide with
