@@ -260,7 +260,11 @@ enum StudioSidebarTab: String, CaseIterable, Identifiable {
     func attach(to window: NSWindow, canvas: NSView, _ callback: @escaping @convention(c) (UInt64, UnsafePointer<CChar>) -> Void) {
         (self.window, editor, self.callback) = (window, canvas, callback)
         keys = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .smartMagnify]) { [weak self] event in
-            MainActor.assumeIsolated { self?.take(event) ?? event }
+            MainActor.assumeIsolated {
+                // `take` returns nil for a key it handled. Falling back to the event would type it twice.
+                guard let self else { return event }
+                return self.take(event)
+            }
         }
         closing = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.close() }
