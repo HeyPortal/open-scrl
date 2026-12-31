@@ -533,6 +533,23 @@ private struct SlideCellView: View {
 
 // MARK: - Banner
 
+/// Caps a view's proposed width without expanding shorter content beyond its intrinsic width.
+private struct MaxWidthLayout: Layout {
+    var maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let width = proposal.width.map { min($0, maxWidth) } ?? maxWidth
+        return child.sizeThatFits(ProposedViewSize(width: width, height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        let width = min(bounds.width, maxWidth)
+        child.place(at: bounds.origin, proposal: ProposedViewSize(width: width, height: bounds.height))
+    }
+}
+
 struct StudioBanner: View {
     var message: String
     var busy: Bool
@@ -545,42 +562,43 @@ struct StudioBanner: View {
 
     var body: some View {
         if !message.isEmpty {
-            HStack(spacing: 10) {
-                if busy {
-                    ProgressView().controlSize(.small)
-                } else if let symbol {
-                    Image(systemName: symbol)
-                        .foregroundStyle(isError ? AnyShapeStyle(.red) : AnyShapeStyle(.tint))
-                        .imageScale(.large)
-                } else {
-                    Image(systemName: isError ? "exclamationmark.triangle.fill" : (actionTitle != nil ? "checkmark.circle.fill" : "info.circle.fill"))
-                        .foregroundStyle(isError ? AnyShapeStyle(.red) : (actionTitle != nil ? AnyShapeStyle(.green) : AnyShapeStyle(.tint)))
-                        .imageScale(.large)
-                }
-                Text(message)
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let actionTitle, let onAction {
-                    Button(actionTitle) {
-                        onAction()
-                        onDismiss()
+            MaxWidthLayout(maxWidth: 520) {
+                HStack(spacing: 10) {
+                    if busy {
+                        ProgressView().controlSize(.small)
+                    } else if let symbol {
+                        Image(systemName: symbol)
+                            .foregroundStyle(isError ? AnyShapeStyle(.red) : AnyShapeStyle(.tint))
+                            .imageScale(.large)
+                    } else {
+                        Image(systemName: isError ? "exclamationmark.triangle.fill" : (actionTitle != nil ? "checkmark.circle.fill" : "info.circle.fill"))
+                            .foregroundStyle(isError ? AnyShapeStyle(.red) : (actionTitle != nil ? AnyShapeStyle(.green) : AnyShapeStyle(.tint)))
+                            .imageScale(.large)
                     }
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
+                    Text(message)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let actionTitle, let onAction {
+                        Button(actionTitle) {
+                            onAction()
+                            onDismiss()
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                    }
+                    Button(action: onDismiss) {
+                        Image(systemName: "xmark").font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Dismiss")
+                    .accessibilityLabel("Dismiss")
                 }
-                Button(action: onDismiss) {
-                    Image(systemName: "xmark").font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .help("Dismiss")
-                .accessibilityLabel("Dismiss")
+                .padding(.leading, 14)
+                .padding(.trailing, 12)
+                .padding(.vertical, 9)
+                .glassEffect(.regular, in: .capsule)
             }
-            .padding(.leading, 14)
-            .padding(.trailing, 12)
-            .padding(.vertical, 9)
-            .frame(maxWidth: 520)
-            .glassEffect(.regular, in: .capsule)
             // Goes away by itself, unless it's about something still going on. What can't be
             // dismissed yet, such as during a drag, is tried again.
             .task(id: "\(busy)\(message)\(autoDismiss)") {

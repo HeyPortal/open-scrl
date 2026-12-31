@@ -566,10 +566,15 @@ struct UpdateSettingsView: View {
         }()
 
         Form {
-            Toggle("Automatically check for updates", isOn: $autoCheck)
-            Text("Checks GitHub Releases for new Mac builds. No project data is sent.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Toggle(isOn: $autoCheck) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Automatically check for updates")
+                    Text("Checks GitHub Releases for new Mac builds. No project data is sent.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
 
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {

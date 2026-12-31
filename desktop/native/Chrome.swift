@@ -510,7 +510,7 @@ private struct StudioBannerContainer: View {
                 StudioBanner(message: state.message, busy: state.busy) { model.send("dismiss") }
             } else if let release = updater.bannerRelease {
                 StudioBanner(
-                    message: "Open-SCRL \(release.version) is available",
+                    message: "Open-SCRL \(release.version.description) is available",
                     busy: false,
                     symbol: "arrow.down.circle.fill",
                     autoDismiss: false,
