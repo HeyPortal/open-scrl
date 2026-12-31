@@ -32,6 +32,7 @@ The Mac app. Its document, history, canvas and input are Rust on [GPUI](https://
 | `src/panels.rs`, `native/Chrome.swift` | State out to the panels, commands back as JSON |
 | `native/Inspector*.swift` | The inspector: design, slide and layers |
 | `native/Images.swift` | Decodes each photo once and shares it between the canvas, filmstrip and library |
+| `native/UpdaterCore.swift`, `native/Updater.swift`, `native/UpdateViews.swift` | Checks GitHub Releases for Mac updates, verifies SHA-256 and signatures, and installs them |
 | `src/gesture.rs` | Scripted benchmarks and checks |
 
 Photos appear right away from a decoded or embedded preview, and the full size replaces it when it's ready. Photos on other slides load in the background. Moving slides stay on the GPU as video surfaces from the renderer to the window.

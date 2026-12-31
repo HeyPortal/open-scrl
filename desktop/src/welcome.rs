@@ -11,6 +11,35 @@ pub enum Choice {
     /// A blank project, with these files in its library.
     New(Format, Vec<PathBuf>),
     Open(PathBuf),
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Quit,
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn parse_choice(text: &[u8]) -> Option<Choice> {
+    let c = serde_json::from_slice::<serde_json::Value>(text).ok()?;
+    let size = |key: &str| c[key].as_f64().unwrap_or_default() as u32;
+    if c["kind"].as_str() == Some("quit") || c["command"].as_str() == Some("quit") {
+        return Some(Choice::Quit);
+    }
+    match (c["command"].as_str(), c["path"].as_str()) {
+        (Some("open"), Some(path)) => Some(Choice::Open(path.into())),
+        (Some("new"), _) => {
+            let files = c["files"].as_array().into_iter().flatten();
+            Some(Choice::New(
+                Format {
+                    name: c["name"].as_str().unwrap_or_default().into(),
+                    w: size("width"),
+                    h: size("height"),
+                },
+                files
+                    .filter_map(serde_json::Value::as_str)
+                    .map(Into::into)
+                    .collect(),
+            ))
+        }
+        _ => None,
+    }
 }
 
 /// Takes choices made anywhere in the app.
@@ -53,6 +82,10 @@ pub fn listen(rx: async_channel::Receiver<Choice>, cx: &mut App) {
                     continue;
                 }
                 Choice::Open(path) => path,
+                Choice::Quit => {
+                    cx.update(crate::save::quit);
+                    continue;
+                }
             };
             let shown = cx.update(|cx| {
                 // It may have been open under another name.
@@ -144,12 +177,14 @@ pub fn show(cx: &mut App) {
     }
 }
 
-pub use native::{close, connect, recent, recent_menu, settings, shortcuts, start_with, system};
+pub use native::{
+    close, connect, quit_cancelled, recent, recent_menu, settings, shortcuts, start_updater,
+    start_with, system,
+};
 
 #[cfg(target_os = "macos")]
 mod native {
-    use super::{Choice, Format};
-    use serde_json::Value;
+    use super::{Choice, parse_choice};
     use std::{
         cell::RefCell,
         ffi::{CStr, CString, c_char},
@@ -168,6 +203,8 @@ mod native {
         fn studio_settings();
         fn studio_shortcuts();
         fn studio_system(what: *const c_char);
+        fn studio_start_updater();
+        fn studio_quit_cancelled();
     }
     thread_local! {
         static CHOICES: RefCell<Option<async_channel::Sender<Choice>>> = const { RefCell::new(None) };
@@ -175,24 +212,8 @@ mod native {
     extern "C" fn receive(message: *const c_char) {
         // SAFETY: Swift passes a null-terminated string that lives for this call.
         let text = unsafe { CStr::from_ptr(message) }.to_bytes();
-        let Ok(c) = serde_json::from_slice::<Value>(text) else {
+        let Some(choice) = parse_choice(text) else {
             return;
-        };
-        let size = |key: &str| c[key].as_f64().unwrap_or_default() as u32;
-        let choice = match (c["command"].as_str(), c["path"].as_str()) {
-            (Some("open"), Some(path)) => Choice::Open(path.into()),
-            (Some("new"), _) => {
-                let files = c["files"].as_array().into_iter().flatten();
-                Choice::New(
-                    Format {
-                        name: c["name"].as_str().unwrap_or_default().into(),
-                        w: size("width"),
-                        h: size("height"),
-                    },
-                    files.filter_map(Value::as_str).map(Into::into).collect(),
-                )
-            }
-            _ => return,
         };
         CHOICES.with_borrow(|tx| tx.as_ref().map(|tx| tx.try_send(choice)));
     }
@@ -231,6 +252,18 @@ mod native {
             unsafe { studio_system(what.as_ptr()) }
         }
     }
+    pub fn start_updater() {
+        if cfg!(test) {
+            return;
+        }
+        unsafe { studio_start_updater() }
+    }
+    pub fn quit_cancelled() {
+        if cfg!(test) {
+            return;
+        }
+        unsafe { studio_quit_cancelled() }
+    }
     pub fn fail(message: &str) {
         if let Ok(message) = CString::new(message) {
             unsafe { studio_welcome_error(message.as_ptr()) }
@@ -259,6 +292,8 @@ mod native {
     pub fn settings() {}
     pub fn shortcuts() {}
     pub fn system(_: &str) {}
+    pub fn start_updater() {}
+    pub fn quit_cancelled() {}
     pub fn fail(message: &str) {
         eprintln!("{message}");
     }
@@ -274,5 +309,20 @@ mod tests {
         let taken = ["Untitled".to_owned(), "Untitled 2".to_owned()];
         assert_eq!(free_name("Untitled", &[]), "Untitled");
         assert_eq!(free_name("Untitled", &taken), "Untitled 3");
+    }
+
+    #[test]
+    fn parses_quit_and_project_choices() {
+        assert!(matches!(parse_choice(br#"{"kind":"quit"}"#), Some(Choice::Quit)));
+        assert!(matches!(parse_choice(br#"{"command":"quit"}"#), Some(Choice::Quit)));
+        assert!(matches!(
+            parse_choice(br#"{"command":"open","path":"/tmp/demo.openscrl"}"#),
+            Some(Choice::Open(p)) if p == Path::new("/tmp/demo.openscrl")
+        ));
+        assert!(matches!(
+            parse_choice(br#"{"command":"new","name":"IG Portrait","width":1080,"height":1350}"#),
+            Some(Choice::New(f, files)) if f.name == "IG Portrait" && f.w == 1080 && f.h == 1350 && files.is_empty()
+        ));
+        assert!(parse_choice(br#"{"kind":"unknown"}"#).is_none());
     }
 }

@@ -13,6 +13,9 @@ enum Preferences {
         static let exportScale = "exportScale"
         static let packaging = "exportPackaging"
         static let videoFrameRate = "exportVideoFrameRate"
+        static let automaticallyCheckForUpdates = "automaticallyCheckForUpdates"
+        static let skippedUpdateVersion = "skippedUpdateVersion"
+        static let lastUpdateCheckTimestamp = "lastUpdateCheckTimestamp"
     }
 
     enum StillFormat: String, CaseIterable, Identifiable {
@@ -41,6 +44,9 @@ enum Preferences {
             Key.exportScale: 1.0,
             Key.packaging: Packaging.folder.rawValue,
             Key.videoFrameRate: 30,
+            Key.automaticallyCheckForUpdates: true,
+            Key.skippedUpdateVersion: "",
+            Key.lastUpdateCheckTimestamp: 0.0,
         ])
     }
 
@@ -57,4 +63,31 @@ enum Preferences {
     static var exportScale: Double { max(1, UserDefaults.standard.double(forKey: Key.exportScale)) }
     static var packaging: Packaging { Packaging(rawValue: UserDefaults.standard.string(forKey: Key.packaging) ?? "") ?? .folder }
     static var videoFrameRate: Int { [24, 30, 60].contains(UserDefaults.standard.integer(forKey: Key.videoFrameRate)) ? UserDefaults.standard.integer(forKey: Key.videoFrameRate) : 30 }
+
+    static var automaticallyCheckForUpdates: Bool {
+        get {
+            guard UserDefaults.standard.object(forKey: Key.automaticallyCheckForUpdates) != nil else { return true }
+            return UserDefaults.standard.bool(forKey: Key.automaticallyCheckForUpdates)
+        }
+        set { UserDefaults.standard.set(newValue, forKey: Key.automaticallyCheckForUpdates) }
+    }
+
+    static var skippedUpdateVersion: String {
+        get { UserDefaults.standard.string(forKey: Key.skippedUpdateVersion) ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: Key.skippedUpdateVersion) }
+    }
+
+    static var lastUpdateCheckDate: Date? {
+        get {
+            let timestamp = UserDefaults.standard.double(forKey: Key.lastUpdateCheckTimestamp)
+            return timestamp > 0 ? Date(timeIntervalSince1970: timestamp) : nil
+        }
+        set {
+            if let newValue {
+                UserDefaults.standard.set(newValue.timeIntervalSince1970, forKey: Key.lastUpdateCheckTimestamp)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Key.lastUpdateCheckTimestamp)
+            }
+        }
+    }
 }

@@ -2635,6 +2635,7 @@ fn main() -> anyhow::Result<()> {
         cx.set_menus([
             Menu::new("Open-SCRL").items([
                 MenuItem::action("About Open-SCRL", System("about")),
+                MenuItem::action("Check for Updates…", System("checkForUpdates")),
                 MenuItem::Separator,
                 MenuItem::action("Settings…", Settings),
                 MenuItem::Separator,
@@ -2800,6 +2801,7 @@ fn main() -> anyhow::Result<()> {
             }
         })
         .detach();
+        let allow_updates = script.is_none();
         let recovered = autosave::recover(cx);
         if recovered == 0 && args.is_empty() && preload.is_none() && script.is_none() {
             // Finder may have opened the app with a project, which is then waiting in `rx`.
@@ -2848,6 +2850,9 @@ fn main() -> anyhow::Result<()> {
             });
         }
         welcome::listen(rx, cx);
+        if allow_updates {
+            welcome::start_updater();
+        }
         cx.activate(true);
     });
     Ok(())

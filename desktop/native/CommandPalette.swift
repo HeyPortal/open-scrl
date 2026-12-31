@@ -4,7 +4,7 @@ import SwiftUI
 
 struct PaletteCommand: Identifiable {
     enum Group: String, CaseIterable {
-        case insert = "Insert", edit = "Edit", arrange = "Arrange", slide = "Slide", view = "View", panels = "Panels", export = "Export", grids = "Grids"
+        case insert = "Insert", edit = "Edit", arrange = "Arrange", slide = "Slide", view = "View", panels = "Panels", export = "Export", app = "App", grids = "Grids"
     }
 
     var id: String
@@ -162,6 +162,12 @@ extension StudioModel {
             .init(id: "export-carousel", title: "Export Carousel…", group: .export, symbol: "square.and.arrow.down.on.square", shortcut: "⇧⌘E", keywords: "zip instagram download png mp4", isEnabled: !exporting, run: send("export")),
             .init(id: "export-slide", title: "Export Slide…", group: .export, symbol: "square.and.arrow.down", shortcut: "⌥⇧⌘E", keywords: "image png save", isEnabled: !exporting, run: send("exportSlide")),
             .init(id: "share", title: "Share Carousel…", group: .export, symbol: "square.and.arrow.up", keywords: "airdrop messages", isEnabled: !exporting, run: send("share")),
+
+            .init(id: "check-updates", title: "Check for Updates…", group: .app, symbol: "arrow.down.circle", keywords: "update upgrade version release", run: {
+                Preferences.register()
+                wireUpdater()
+                UpdateController.shared.checkManually()
+            }),
         ]
         commands += StudioSidebarTab.allCases.enumerated().map { n, panel in
             .init(id: "panel-\(panel.rawValue)", title: "Show \(panel.title)", group: .panels, symbol: panel.symbol, shortcut: "⌘\(n + 1)", run: { self.show(panel.rawValue) })

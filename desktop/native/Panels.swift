@@ -537,6 +537,8 @@ struct StudioBanner: View {
     var message: String
     var busy: Bool
     var isError = false
+    var symbol: String? = nil
+    var autoDismiss = true
     var actionTitle: String? = nil
     var onAction: (() -> Void)? = nil
     var onDismiss: () -> Void
@@ -546,6 +548,10 @@ struct StudioBanner: View {
             HStack(spacing: 10) {
                 if busy {
                     ProgressView().controlSize(.small)
+                } else if let symbol {
+                    Image(systemName: symbol)
+                        .foregroundStyle(isError ? AnyShapeStyle(.red) : AnyShapeStyle(.tint))
+                        .imageScale(.large)
                 } else {
                     Image(systemName: isError ? "exclamationmark.triangle.fill" : (actionTitle != nil ? "checkmark.circle.fill" : "info.circle.fill"))
                         .foregroundStyle(isError ? AnyShapeStyle(.red) : (actionTitle != nil ? AnyShapeStyle(.green) : AnyShapeStyle(.tint)))
@@ -577,8 +583,8 @@ struct StudioBanner: View {
             .glassEffect(.regular, in: .capsule)
             // Goes away by itself, unless it's about something still going on. What can't be
             // dismissed yet, such as during a drag, is tried again.
-            .task(id: "\(busy)\(message)") {
-                guard !busy, !message.hasSuffix("…") else { return }
+            .task(id: "\(busy)\(message)\(autoDismiss)") {
+                guard autoDismiss, !busy, !message.hasSuffix("…") else { return }
                 let long = isError || actionTitle != nil || message.count > 60
                 while (try? await Task.sleep(for: .seconds(long ? 6 : 3.2))) != nil { onDismiss() }
             }

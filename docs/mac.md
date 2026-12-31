@@ -14,6 +14,20 @@ ad-hoc signed and not notarized, so macOS blocks the first launch: click **Open 
 xattr -dr com.apple.quarantine /Applications/Open-SCRL.app
 ```
 
+### Updates
+
+Open-SCRL checks [GitHub Releases](https://github.com/HeyPortal/open-scrl/releases) for new
+Mac builds once a day and shows a banner when one is ready. Choose **Open-SCRL ▸ Check for
+Updates…** (or search for it in `⌘ K`) to check at any time, or turn automatic checks off in
+**Settings ▸ Updates**.
+
+Before installing, Open-SCRL verifies the downloaded disk image against the release's
+`SHA256SUMS.txt`, checks the app's bundle metadata and code signature, saves any open
+projects, and relaunches into the new version. If the running app can't be replaced in place
+(for example on a read-only volume or in a dev build), Open-SCRL saves the verified disk
+image to Downloads so you can drag it to Applications yourself. Update checks only fetch
+public GitHub Release metadata and never upload project data.
+
 ### Coming from 0.6 or earlier
 
 Version 0.7 replaces the earlier app and keeps its settings. Save any untitled project before
