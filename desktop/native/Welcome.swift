@@ -114,6 +114,7 @@ private struct WelcomeView: View {
 
     private var recentsColumn: some View {
         VStack(alignment: .leading, spacing: 14) {
+            WelcomeUpdateBanner()
             HStack {
                 Text("Recent Projects").font(.headline)
                 Spacer()
@@ -148,6 +149,7 @@ private struct WelcomeView: View {
             }
         }
         .padding(24)
+        .animation(.snappy, value: UpdateController.shared.bannerRelease?.tagName)
     }
 
     private func loadRecents() async {
@@ -274,10 +276,18 @@ private struct FormatCardStyle: ButtonStyle {
     }
 }
 
-@MainActor private final class WelcomeWindow {
+@MainActor final class WelcomeWindow {
     static let shared = WelcomeWindow()
     var callback: (@convention(c) (UnsafePointer<CChar>) -> Void)?
     private var window: NSWindow?
+
+    static func requestQuit() {
+        if shared.callback != nil {
+            shared.send(["kind": "quit", "command": "quit"])
+        } else {
+            NSApp.terminate(nil)
+        }
+    }
 
     func show() {
         if let window { return window.makeKeyAndOrderFront(nil) }

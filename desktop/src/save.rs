@@ -1762,12 +1762,18 @@ impl Studio {
             (Some(_), Some(stamp)) => Ok(stamp.clone()),
             (Some(_), None) => {
                 self.say("Save failed. Missing project disk state; use Save a Copy.");
+                if matches!(after, Some(PendingAction::Quit)) {
+                    crate::welcome::quit_cancelled();
+                }
                 return cx.notify();
             }
             (None, _) => match self.make_scratch() {
                 Ok(dest) => Err(dest),
                 Err(e) => {
                     let now = cx.background_executor().now();
+                    if matches!(after, Some(PendingAction::Quit)) {
+                        crate::welcome::quit_cancelled();
+                    }
                     return self.could_not_write(saved, format!("{e:#}"), now);
                 }
             },
@@ -1825,7 +1831,12 @@ impl Studio {
                     }
                     Err(e) => {
                         s.say(format!("Save failed. {e:#}"));
+                        let cancelling_quit = matches!(after, Some(PendingAction::Quit))
+                            || matches!(s.save.auto.next, Some(PendingAction::Quit));
                         s.save.auto.next = None;
+                        if cancelling_quit {
+                            crate::welcome::quit_cancelled();
+                        }
                         return cx.notify();
                     }
                 }
@@ -1851,6 +1862,9 @@ impl Studio {
         cx: &mut Context<Self>,
     ) {
         if self.busy {
+            if matches!(after, Some(PendingAction::Quit)) {
+                crate::welcome::quit_cancelled();
+            }
             return;
         }
         if self.save.auto.writing {
@@ -1870,6 +1884,9 @@ impl Studio {
         let prompt = cx.prompt_for_new_path(&dir, Some(&suggested));
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(mut dest))) = prompt.await else {
+                if matches!(after, Some(PendingAction::Quit)) {
+                    crate::welcome::quit_cancelled();
+                }
                 return;
             };
             ensure_openscrl_extension(&mut dest);
@@ -1897,6 +1914,9 @@ impl Studio {
                     s.save.last_updated_at,
                 ))
             }) else {
+                if matches!(after, Some(PendingAction::Quit)) {
+                    crate::welcome::quit_cancelled();
+                }
                 return;
             };
             let started = cx.background_executor().now();
@@ -1918,7 +1938,12 @@ impl Studio {
                             s.finish_first(action, window, cx);
                         }
                     }
-                    Err(e) => s.say(format!("Save failed. {e:#}")),
+                    Err(e) => {
+                        s.say(format!("Save failed. {e:#}"));
+                        if matches!(after, Some(PendingAction::Quit)) {
+                            crate::welcome::quit_cancelled();
+                        }
+                    }
                 }
                 cx.notify();
             })
@@ -1936,6 +1961,9 @@ impl Studio {
         cx: &mut Context<Self>,
     ) {
         if self.save.prompting {
+            if matches!(action, PendingAction::Quit) {
+                crate::welcome::quit_cancelled();
+            }
             return window.activate_window();
         }
         let leaving = matches!(action, PendingAction::Close | PendingAction::Quit);
@@ -1990,7 +2018,11 @@ impl Studio {
                         s.save.let_go = Some((attempt, s.save.state_id, s.revision));
                         s.run_pending(action, window, cx);
                     }
-                    _ => {}
+                    _ => {
+                        if matches!(action, PendingAction::Quit) {
+                            crate::welcome::quit_cancelled();
+                        }
+                    }
                 }
             })
             .ok();

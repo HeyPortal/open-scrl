@@ -4,10 +4,25 @@ import SwiftUI
 // The app's own windows besides the editor: Settings and Keyboard Shortcuts. Their contents are
 // the original app's views.
 
+/// Wires the updater's UI and safe-quit hooks. Idempotent and safe to call from any entry point.
+@MainActor func wireUpdater() {
+    let updater = UpdateController.shared
+    if updater.onRequestShowWindow == nil {
+        updater.onRequestShowWindow = { UpdateWindow.show() }
+    }
+    if updater.onRequestSafeQuit == nil {
+        updater.onRequestSafeQuit = { WelcomeWindow.requestQuit() }
+    }
+}
+
 /// The original's Settings scene, which macOS gives its toolbar tabs and remembers in place.
 @MainActor private enum SettingsWindow {
     private static let scene = {
-        let scene = NSHostingSceneRepresentation { Settings { SettingsView() } }
+        let scene = NSHostingSceneRepresentation {
+            Settings {
+                SettingsView(updatesTab: { AnyView(UpdateSettingsView()) })
+            }
+        }
         NSApp.addSceneRepresentation(scene)
         return scene
     }()
@@ -15,6 +30,7 @@ import SwiftUI
 
     static func show() {
         Preferences.register()
+        wireUpdater()
         scene.environment.openSettings()
         guard keys == nil else { return }
         keys = closingKeys { $0.identifier?.rawValue.contains("Settings") == true }
@@ -85,6 +101,22 @@ public func studioSettings() { DispatchQueue.main.async { SettingsWindow.show() 
 @MainActor @_cdecl("studio_shortcuts")
 public func studioShortcuts() { DispatchQueue.main.async { ShortcutsWindow.show() } }
 
+@MainActor @_cdecl("studio_start_updater")
+public func studioStartUpdater() {
+    DispatchQueue.main.async {
+        Preferences.register()
+        wireUpdater()
+        UpdateController.shared.startAutomaticChecksIfNeeded()
+    }
+}
+
+@MainActor @_cdecl("studio_quit_cancelled")
+public func studioQuitCancelled() {
+    DispatchQueue.main.async {
+        UpdateController.shared.handleQuitCancelled()
+    }
+}
+
 /// What every Mac app does with itself and the window in front. GPUI's menus have none of these.
 @MainActor @_cdecl("studio_system")
 public func studioSystem(_ what: UnsafePointer<CChar>) {
@@ -93,6 +125,10 @@ public func studioSystem(_ what: UnsafePointer<CChar>) {
         let window = NSApp.keyWindow
         switch what {
         case "about": NSApp.orderFrontStandardAboutPanel(nil)
+        case "checkForUpdates":
+            Preferences.register()
+            wireUpdater()
+            UpdateController.shared.checkManually()
         case "hide": NSApp.hide(nil)
         case "hideOthers": NSApp.hideOtherApplications(nil)
         case "showAll": NSApp.unhideAllApplications(nil)

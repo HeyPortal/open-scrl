@@ -492,6 +492,7 @@ private struct StudioBannerContainer: View {
     var model: StudioModel
     var body: some View {
         let export = model.export
+        let updater = UpdateController.shared
         VStack(spacing: 8) {
             if let notice = export.notice {
                 StudioBanner(
@@ -504,9 +505,22 @@ private struct StudioBannerContainer: View {
                     },
                     onDismiss: { export.dismissNotice() }
                 )
-            } else {
+            } else if !model.state.message.isEmpty {
                 let state = model.state
                 StudioBanner(message: state.message, busy: state.busy) { model.send("dismiss") }
+            } else if let release = updater.bannerRelease {
+                StudioBanner(
+                    message: "Open-SCRL \(release.version.description) is available",
+                    busy: false,
+                    symbol: "arrow.down.circle.fill",
+                    autoDismiss: false,
+                    actionTitle: "View Update",
+                    onAction: {
+                        wireUpdater()
+                        updater.showWindow()
+                    },
+                    onDismiss: { updater.dismissBanner() }
+                )
             }
             if model.state.cropping != nil {
                 HStack(spacing: 8) {

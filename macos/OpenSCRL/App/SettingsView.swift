@@ -1,10 +1,19 @@
 import SwiftUI
 
 struct SettingsView: View {
+    private let updatesTab: (() -> AnyView)?
+
+    init(updatesTab: (() -> AnyView)? = nil) {
+        self.updatesTab = updatesTab
+    }
+
     var body: some View {
         TabView {
             Tab("General", systemImage: "gearshape") { GeneralSettings() }
             Tab("Export", systemImage: "square.and.arrow.up") { ExportSettings() }
+            if let updatesTab {
+                Tab("Updates", systemImage: "arrow.down.circle") { updatesTab() }
+            }
         }
         .frame(width: 480)
         .scenePadding()
