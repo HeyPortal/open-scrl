@@ -107,17 +107,17 @@ final class UpdateController {
         launchCheckTimer?.invalidate()
         launchCheckTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: false) { [weak self] _ in
             Task { @MainActor in
-                self?.checkInBackground(force: false)
-            }
-        }
-
-        periodicCheckTimer?.invalidate()
-        periodicCheckTimer = Timer.scheduledTimer(
-            withTimeInterval: UpdateCore.defaultCheckInterval,
-            repeats: true
-        ) { [weak self] _ in
-            Task { @MainActor in
-                self?.checkInBackground(force: false)
+                guard let self else { return }
+                self.checkInBackground()
+                self.periodicCheckTimer?.invalidate()
+                self.periodicCheckTimer = Timer.scheduledTimer(
+                    withTimeInterval: UpdateCore.defaultCheckInterval,
+                    repeats: true
+                ) { [weak self] _ in
+                    Task { @MainActor in
+                        self?.checkInBackground()
+                    }
+                }
             }
         }
     }
@@ -138,7 +138,7 @@ final class UpdateController {
         startCheck(interactive: true)
     }
 
-    func checkInBackground(force: Bool = false) {
+    func checkInBackground() {
         switch state {
         case .checking, .downloading, .verifying, .installing, .readyForManualInstall:
             return
@@ -146,14 +146,11 @@ final class UpdateController {
             break
         }
 
-        if !force {
-            guard UpdateCore.shouldRunAutomaticCheck(
-                enabled: Preferences.automaticallyCheckForUpdates,
-                lastChecked: Preferences.lastUpdateCheckDate,
-                disabledByEnv: isDisabledByEnv
-            ) else {
-                return
-            }
+        guard UpdateCore.shouldRunAutomaticCheck(
+            enabled: Preferences.automaticallyCheckForUpdates,
+            disabledByEnv: isDisabledByEnv
+        ) else {
+            return
         }
 
         startCheck(interactive: false)

@@ -492,20 +492,11 @@ private func testInstallEligibility() throws {
 // MARK: - 7. shouldRunAutomaticCheck
 
 private func testShouldRunAutomaticCheck() {
-    let now = Date(timeIntervalSince1970: 1_800_100_000)
-
-    expect(!UpdateCore.shouldRunAutomaticCheck(enabled: false, lastChecked: nil, now: now), "Disabled pref returns false")
-    expect(!UpdateCore.shouldRunAutomaticCheck(enabled: true, lastChecked: nil, now: now, disabledByEnv: true), "Disabled by env returns false")
-    expect(UpdateCore.shouldRunAutomaticCheck(enabled: true, lastChecked: nil, now: now), "Never checked returns true")
-
-    let oneHourAgo = now.addingTimeInterval(-3600)
-    expect(!UpdateCore.shouldRunAutomaticCheck(enabled: true, lastChecked: oneHourAgo, now: now), "1h ago throttled")
-
-    let exactly24HoursAgo = now.addingTimeInterval(-UpdateCore.defaultCheckInterval)
-    expect(UpdateCore.shouldRunAutomaticCheck(enabled: true, lastChecked: exactly24HoursAgo, now: now), "24h ago allowed")
-
-    let twoDaysAgo = now.addingTimeInterval(-2 * UpdateCore.defaultCheckInterval)
-    expect(UpdateCore.shouldRunAutomaticCheck(enabled: true, lastChecked: twoDaysAgo, now: now), "48h ago allowed")
+    expect(!UpdateCore.shouldRunAutomaticCheck(enabled: false), "Disabled pref returns false")
+    expect(!UpdateCore.shouldRunAutomaticCheck(enabled: true, disabledByEnv: true), "Disabled by env returns false")
+    expect(!UpdateCore.shouldRunAutomaticCheck(enabled: false, disabledByEnv: true), "Both disabled returns false")
+    expect(UpdateCore.shouldRunAutomaticCheck(enabled: true), "Enabled pref returns true")
+    expect(UpdateCore.shouldRunAutomaticCheck(enabled: true, disabledByEnv: false), "Enabled and not disabled by env returns true")
 }
 
 // MARK: - 8. replaceAndRelaunchShellScript end-to-end swap & rollback
@@ -587,6 +578,56 @@ private func testReplaceAndRelaunchScript() throws {
     let restoredVersion = try String(contentsOf: currentApp.appendingPathComponent("Contents/version.txt"), encoding: .utf8)
     expectEqual(restoredVersion, "0.9.0", "Restored app retains pre-swap contents")
     expect(!fm.fileExists(atPath: rollbackStaging.path), "Staging root cleaned up after rollback")
+
+    // 8c. Double-move failure: both staged move AND backup restore fail -> backup preserved intact
+    if geteuid() != 0 {
+        let doubleFailDir = root.appendingPathComponent("DoubleFail", isDirectory: true)
+        let doubleFailApp = doubleFailDir.appendingPathComponent("Open-SCRL.app", isDirectory: true)
+        let doubleFailStaging = doubleFailDir.appendingPathComponent(".OpenSCRL-update-doublefail", isDirectory: true)
+        let doubleFailBackupBox = doubleFailStaging.appendingPathComponent("BackupBox", isDirectory: true)
+        let doubleFailMissingStaged = doubleFailStaging.appendingPathComponent("DoesNotExist.app", isDirectory: true)
+
+        try fm.createDirectory(at: doubleFailApp.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        try "0.9.0-preserved".write(
+            to: doubleFailApp.appendingPathComponent("Contents/version.txt"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try fm.createDirectory(at: doubleFailBackupBox, withIntermediateDirectories: true)
+
+        // Lock stagingRoot (0555) while keeping BackupBox writable (0755):
+        // - `rm -rf BackupBox` fails to unlink BackupBox from stagingRoot
+        // - `mv currentApp BackupBox` succeeds (moves Open-SCRL.app into BackupBox)
+        // - `mv missingStaged currentApp` fails
+        // - `mv BackupBox currentApp` fails (cannot unlink BackupBox from 0555 stagingRoot)
+        // - stagingRoot must NOT be rm -rf'd, otherwise writable BackupBox/Open-SCRL.app would be wiped!
+        try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: doubleFailStaging.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: doubleFailStaging.path) }
+
+        let doubleFailProc = Process()
+        doubleFailProc.executableURL = URL(fileURLWithPath: "/bin/sh")
+        doubleFailProc.arguments = [
+            "-c",
+            UpdateCore.replaceAndRelaunchShellScript(),
+            "_",
+            String(dummyPID),
+            doubleFailApp.path,
+            doubleFailMissingStaged.path,
+            doubleFailStaging.path,
+            doubleFailBackupBox.path,
+        ]
+        doubleFailProc.environment = env
+        doubleFailProc.standardError = FileHandle.nullDevice
+        try doubleFailProc.run()
+        doubleFailProc.waitUntilExit()
+
+        expect(doubleFailProc.terminationStatus != 0, "Double-fail script exits non-zero")
+        expect(fm.fileExists(atPath: doubleFailStaging.path), "Staging root preserved when restore fails")
+        let preservedBackupVersion = doubleFailBackupBox.appendingPathComponent("Open-SCRL.app/Contents/version.txt")
+        expect(fm.fileExists(atPath: preservedBackupVersion.path), "Backup app contents preserved intact when restore fails")
+        let preservedText = try String(contentsOf: preservedBackupVersion, encoding: .utf8)
+        expectEqual(preservedText, "0.9.0-preserved", "Preserved backup matches original app")
+    }
 }
 
 // MARK: - Main

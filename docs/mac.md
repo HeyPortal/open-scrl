@@ -17,9 +17,9 @@ xattr -dr com.apple.quarantine /Applications/Open-SCRL.app
 ### Updates
 
 Open-SCRL checks [GitHub Releases](https://github.com/HeyPortal/open-scrl/releases) for new
-Mac builds once a day and shows a banner when one is ready. Choose **Open-SCRL ▸ Check for
-Updates…** (or search for it in `⌘ K`) to check at any time, or turn automatic checks off in
-**Settings ▸ Updates**.
+Mac builds when the app opens and every 24 hours while it stays open, and shows a banner when
+one is ready. Choose **Open-SCRL ▸ Check for Updates…** (or search for it in `⌘ K`) to check
+at any time, or turn automatic checks off in **Settings ▸ Updates**.
 
 Before installing, Open-SCRL verifies the downloaded disk image against the release's
 `SHA256SUMS.txt`, checks the app's bundle metadata and code signature, saves any open

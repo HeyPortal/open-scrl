@@ -449,17 +449,12 @@ enum UpdateCore {
         return .inPlaceReplaceable
     }
 
-    /// Determines whether an automatic background update check should run now.
+    /// Determines whether an automatic background update check should run.
     static func shouldRunAutomaticCheck(
         enabled: Bool,
-        lastChecked: Date?,
-        now: Date = Date(),
-        interval: TimeInterval = defaultCheckInterval,
         disabledByEnv: Bool = false
     ) -> Bool {
-        guard enabled, !disabledByEnv else { return false }
-        guard let lastChecked else { return true }
-        return now.timeIntervalSince(lastChecked) >= interval
+        enabled && !disabledByEnv
     }
 
     /// Fixed shell script that swaps the staged `.app` into place after the current app PID exits
@@ -501,8 +496,9 @@ enum UpdateCore {
         fi
 
         if ! /bin/mv "$staged_app" "$current_app"; then
-            /bin/mv "$backup_app" "$current_app" 2>/dev/null || true
-            /bin/rm -rf "$staging_root" 2>/dev/null || true
+            if /bin/mv "$backup_app" "$current_app" 2>/dev/null; then
+                /bin/rm -rf "$staging_root" 2>/dev/null || true
+            fi
             exit 1
         fi
 
